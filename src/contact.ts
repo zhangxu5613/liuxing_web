@@ -1,14 +1,17 @@
 import * as T from 'three'
 import { data, Rig, V } from './assets'
 
-const boxes = data.weapons.map(
+const parts = [
+  ...data.weapons,
+  ...data.weapons.flatMap((w) => [w.left, ...(w.forms || [])].filter(Boolean)),
+]
+export const partIndex = (model: any) => parts.indexOf(model)
+const boxes = parts.map(
   ({ box: { lo, hi } }) => new T.Box3(new V().fromArray(lo), new V().fromArray(hi)),
 )
 // Outside an Attack interval only the visible weapon can keep contact
 // alive. The extra padding of *at would otherwise join successive thrusts.
-const solidBounds = data.weapons.map(({ v }) =>
-  new T.Box3().setFromPoints(v.map((p) => new V().fromArray(p))),
-)
+const solidBounds = parts.map(({ v }) => new T.Box3().setFromPoints(v.map((p) => new V().fromArray(p))))
 // The oversized hbat box extends beyond the end of the grip. Keep the
 // original edge reach, but the empty space past the pommel cannot strike.
 boxes[2].max.y = solidBounds[2].max.y
@@ -28,11 +31,12 @@ class Surface {
   codes: Uint8Array
   indices: ArrayLike<number>
   constructor(mesh: T.SkinnedMesh) {
-    const n = mesh.geometry.attributes.position.count
+    const contact = mesh.geometry.userData.contact
+    const n = contact?.count ?? mesh.geometry.attributes.position.count
     this.points = Array.from({ length: n }, () => new V())
     this.local = this.points.map(() => new V())
     this.codes = new Uint8Array(n)
-    this.indices = mesh.geometry.index!.array
+    this.indices = contact?.indices ?? mesh.geometry.index!.array
   }
   read(mesh: T.SkinnedMesh) {
     this.points.forEach((p, i) => mesh.getVertexPosition(i, p).applyMatrix4(mesh.matrixWorld))
@@ -125,6 +129,7 @@ export class WeaponSensor {
     const steps = Math.max(1, Math.ceil((from.distanceTo(to) + arc) / Math.min(dims.x, dims.z)))
     let inside = this.touching,
       point: T.Vector3 | null = null,
+      overlap: T.Vector3 | null = null,
       entered = false
     for (let i = 1; i <= steps; i++) {
       const t = i / steps
@@ -133,13 +138,16 @@ export class WeaponSensor {
       world.compose(at, q, scale)
       inverse.copy(world).invert()
       const p = this.current.test(box, continuous ? this.previous : undefined, t)
+      if (p && !overlap) overlap = p
       if (p && !inside && (weapon !== 2 || !this.touching)) {
         entered = true
         point = p
       }
-      inside = !!p || (weapon === 2 && active && inside && !this.current.separated)
+      // Keep a single sweep through a torso and its limbs latched while
+      // there is no separating plane, even on substeps between triangles.
+      inside = !!p || (weapon >= 2 && active && inside && !this.current.separated)
     }
     this.touching = inside
-    return { point, entered }
+    return { point, entered, overlap }
   }
 }

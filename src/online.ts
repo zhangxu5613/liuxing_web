@@ -1,6 +1,6 @@
 import { Directions } from './commands'
 import { type Fighter, type Input, angle } from './combat'
-import { V } from './assets'
+import { V, weapons } from './assets'
 
 export type Loadout = { actor: number; weapon: number; seconds: number }
 type Events = {
@@ -10,7 +10,11 @@ type Events = {
   stop: (message: string) => void
 }
 export const invitation = /^MJ1-[a-zA-Z0-9_-]{67}$/
-const version = '907-duel-1'
+export const hosted =
+  typeof document !== 'undefined' &&
+  document.querySelector('meta[name="meteor-tox"]')?.getAttribute('content') === 'hosted'
+// The animated pose also supplies body contact points on both peers.
+const version = '907-duel-5'
 const maxLead = 12
 const enc = new TextEncoder()
 const dec = new TextDecoder('utf-8', { fatal: true })
@@ -44,7 +48,7 @@ function valid(keys: unknown): keys is Buttons {
     typeof hop === 'string' &&
     /^[WASD]?$/.test(hop) &&
     typeof command === 'string' &&
-    /^(?:![WASD]{0,3}|thrust|heavy|ult|jump|dodge|switch)?$/.test(command)
+    /^(?:![WASD]{0,4}|thrust|heavy|ult|jump|dodge|switch)?$/.test(command)
   )
 }
 export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input {
@@ -60,6 +64,7 @@ export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input
       self.wi,
       self.jumps > 0 && self.jump > 0,
       self.state === 'attack' ? self.id : 0,
+      self.rig.form,
     ).command
   }
   return {
@@ -96,7 +101,9 @@ export class Match {
     room: string,
     private events: Events,
   ) {
-    const ws = (this.socket = new WebSocket('ws://' + location.host + '/bridge'))
+    const protocol = location.protocol === 'https:' ? 'wss://' : 'ws://'
+    const path = hosted ? '/liuxing/bridge' : '/bridge'
+    const ws = (this.socket = new WebSocket(protocol + location.host + path))
     ws.binaryType = 'arraybuffer'
     ws.onopen = () => ws.send(JSON.stringify({ room }))
     ws.onmessage = ({ data }) => {
@@ -108,7 +115,10 @@ export class Match {
         this.fail('联机数据异常，请确认双方使用相同的游戏版本。')
       }
     }
-    ws.onerror = ws.onclose = () => this.fail('本机联机服务已断开，请重新启动联机版。')
+    ws.onerror = ws.onclose = () =>
+      this.fail(
+        hosted ? '网站联机连接已断开，请重新进入联机大厅。' : '本机联机服务已断开，请重新启动联机版。',
+      )
     this.timer = window.setInterval(() => {
       const now = performance.now()
       if (
@@ -117,7 +127,11 @@ export class Match {
       )
         this.fail('对方长时间未响应，对战已结束。')
       else if (!this.linked && !host && now - this.opened > 95000)
-        this.fail('未能加入。请检查房间 ID、房间是否已满，以及双方的 Tox 网络连接。')
+        this.fail(
+          hosted
+            ? '未能加入。请确认房间仍在等待，并使用本站生成的房间 ID。'
+            : '未能加入。请检查房间 ID、房间是否已满，以及双方的 Tox 网络连接。',
+        )
       else if (!this.linked && now - this.opened > 600000) this.fail('房间等待已超时，请重新创建。')
     }, 1000)
   }
@@ -136,7 +150,7 @@ export class Match {
     if (event === 'pairing') this.events.status('对手已加入，正在建立加密连接…')
     if (event === 'connected' && !this.linked) {
       this.linked = true
-      this.link = value
+      this.link = hosted ? '网站房间' : value
       this.lastPacket = performance.now()
       this.events.status('连接成功，正在同步对战…')
       this.send(['hello', version, this.host, this.me.actor, this.me.weapon, this.me.seconds])
@@ -157,7 +171,7 @@ export class Match {
         actor >= 20 ||
         !Number.isInteger(weapon) ||
         weapon < 0 ||
-        weapon >= 3 ||
+        weapon >= weapons.length ||
         ![60, 120, 300].includes(seconds)
       )
         throw Error()

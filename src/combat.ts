@@ -1,9 +1,9 @@
-import { costs, direct, follow, names, entry, chainTarget } from './commands'
+import { airPose, formLight, costs, direct, follow, names, entry, chainTarget } from './commands'
 import * as T from 'three'
 import { data, clipFor, V, Rig, weapons, flat, tex } from './assets'
 import { sample } from './effect'
 import { BladeFinisher, landingWave } from './blade'
-import { WeaponSensor } from './contact'
+import { partIndex, WeaponSensor } from './contact'
 import { PoseFx } from './posefx'
 import { SpearBurst } from './spear'
 import { scene, floor } from './terrain'
@@ -20,6 +20,9 @@ const reactionBlend = 0.1
 // Both are approximations from sparse position packets, in arena units and units/s.
 const bodyGap = 7
 const pushSpeed = 23
+// Fractional horizontal speed loss per second during jump attacks, estimated
+// from the first four airborne snapshots of each pose in tools/motion907.py.
+const airAttackDrag = 0.2
 const normalCut = (id: number) => id >= 295 && id <= 297
 const wideSweep = (id: number) => [270, 273, 374, 375, 572, 573].includes(id)
 // Immobilization is reserved for collision probes in the test harness.
@@ -35,10 +38,10 @@ export function settleHit(
   rage: number,
   blocked: boolean,
 ) {
-  // The original truncates the signed stat adjustment, before applying defense.
-  // Keep integral percentages exact. The float32 0.01 constant promoted
-  // to JS double made 130 x 200% - 15 come out as 244 instead of 245.
-  const delta = Math.trunc((attack * (move.attackPercent - 100)) / 100)
+  // 9.07 multiplies the percentage by its single-precision scale before
+  // subtracting one. P07 291 truncates +22.99999 to +22, P08 331 gives +130.
+  const rate = Math.fround(move.attackPercent * rules.percent)
+  const delta = Math.trunc(Math.fround(attack * Math.fround(rate - 1)))
   const potential = Math.max(0, attack + delta - defense)
   const lost = blocked ? 0 : Math.min(hp, potential)
   const gain = Math.floor(
@@ -171,7 +174,12 @@ function baseAt(clip, t: number) {
 }
 // Ground-started attacks with authored vertical translation. Player-initiated
 // aerial cuts use the current jump and gravity instead of absolute AMB heights.
-const rising = (id: number) => id === 304 || id === 314 || id === 562 || id === 563
+const rising = (id: number) =>
+  [244, 253, 325, 326, 327, 328, 350, 357, 358, 425, 426, 471, 558].includes(id) ||
+  id === 304 ||
+  id === 314 ||
+  id === 562 ||
+  id === 563
 const spinning = (id: number) => id === 312 || id === 313
 function attackDuration(id: number) {
   return data.moves[id].rates.reduce((seconds, [a, b, rate]) => seconds + (b - a + 1) / (rate * 30), 0)
@@ -216,6 +224,8 @@ export class Fighter {
     this.hpUnits = Math.round(value * rules.hpScale)
   }
   poseFx?: PoseFx
+  private lingering?: PoseFx
+  private lingeringAge = 0
   spear?: SpearBurst
   bladeFinish?: BladeFinisher
   rage = 0
@@ -227,6 +237,7 @@ export class Fighter {
   private airborneLaunch = false
   private takeoff = 151
   private drift = new V()
+  private kickStartAngle = 0
   state = 'idle'
   id = 6
   f = 0
@@ -258,12 +269,25 @@ export class Fighter {
   edge = new V()
   oldEdge = new V()
   private sensor = new WeaponSensor()
+  private leftSensor = new WeaponSensor()
+  private leftHilt = new V()
+  private oldLeftHilt = new V()
+  private leftRotation = new T.Quaternion()
+  private oldLeftRotation = new T.Quaternion()
+  buffs = new Map<number, { amount: number; frames: number }>()
+  bonus(attribute: number) {
+    return this.buffs.get(attribute)?.amount ?? 0
+  }
+  get label() {
+    return this.weapon.name + (this.wi === 6 ? '·' + ['持刀', '持枪', '拔刀'][this.rig.form] : '')
+  }
   private inContact = false
   private hadWeapon = false
   private pulseAt = -Infinity
   private reactionLead = 0
   private clearContact() {
     this.sensor.reset()
+    this.leftSensor.reset()
     this.hadWeapon = this.inContact = false
   }
   guardVariant?: number
@@ -288,7 +312,7 @@ export class Fighter {
     scene.add(this.rig.group, this.shadow, this.marker)
     this.marker.visible = enemy
     this.marker.material.opacity = 0.35
-    this.id = 6 + wi
+    this.id = this.rig.idle
   }
   get weapon() {
     return weapons[this.wi]
@@ -330,6 +354,7 @@ export class Fighter {
     return ['idle', 'move', 'run', 'guard', 'air', 'land'].includes(this.state)
   }
   dispose() {
+    this.lingering?.dispose()
     this.poseFx?.dispose()
     this.spear?.dispose()
     this.bladeFinish?.dispose()
@@ -345,16 +370,33 @@ export class Fighter {
     this.p.set(x, y, floor(x, y))
     this.previousPosition.copy(this.p)
     this.face = face
+    this.buffs.clear()
+    this.rig.mesh.visible = this.rig.blade.visible = this.rig.leftBlade.visible = true
+    if (this.rig.form) this.rig.equip(this.wi)
     this.hp = this.maxHp
     this.rage = 0
     this.hold = this.vz = this.jump = this.jumps = this.cool = 0
     this.drift.set(0, 0, 0)
     this.chain = this.chainTime = this.think = this.damageUnits = this.strikes = 0
     this.plan = ''
-    this.start('idle', 6 + this.wi)
+    this.start('idle', this.rig.idle)
     this.sync(true)
   }
   start(state, id, speed = 30, duration = 0) {
+    if (state === 'attack' && this.wi === 6) {
+      const form = [430, 448].includes(id)
+        ? 1
+        : [431, 441, 451].includes(id)
+          ? 2
+          : [440, 447].includes(id)
+            ? 0
+            : this.rig.form
+      if (this.rig.form !== form) {
+        this.rig.equip(this.wi, form)
+        this.clearContact()
+      }
+    }
+    if (id === 338) this.kickStartAngle = this.rig.group.rotation.z
     // Reset authored lifts on interruption, including between adjacent tracks.
     if (rising(this.id) || spinning(this.id) || rising(id) || spinning(id)) {
       this.vz = this.jumps = 0
@@ -375,7 +417,14 @@ export class Fighter {
     if (state === 'attack' && (id === 293 || id === 294)) {
       this.spear ??= new SpearBurst()
     } else if (this.spear) this.spear.root.visible = false
-    this.poseFx?.dispose()
+    this.lingering?.dispose()
+    this.lingering = undefined
+    // The attack volumes from 326 and 456 have keys well beyond their
+    // AMB clips. 327 and 487 explicitly test "effect" without a new volume.
+    if (state === 'attack' && ((this.id === 326 && id === 327) || (this.id === 456 && id === 487))) {
+      this.lingering = this.poseFx
+      this.lingeringAge = this.clipTime()
+    } else this.poseFx?.dispose()
     this.poseFx = undefined
     if (state === 'attack' && data.moves[id].rates) {
       const clip = data.moves[id]
@@ -387,7 +436,10 @@ export class Fighter {
     this.outgoing = undefined
     this.runSpeed = 0
     this.link = undefined
-    if (state !== 'attack' || this.state !== 'attack') this.clearContact()
+    // Each new ACT thrust has its own contact. A wrist still intersecting
+    // the shaft during the draw-back must not cancel the next stab.
+    const stab = id >= 279 && id <= 281
+    if (state !== 'attack' || this.state !== 'attack' || stab) this.clearContact()
     this.airborneLaunch = state === 'launch' && this.jumps > 0
     this.state = state
     if (!this.free) this.hold = 0
@@ -426,6 +478,26 @@ export class Fighter {
     const lift = this.bladeSpin ? 0 : this.jump
     g.position.z += lift + 0.35
     g.rotation.z = Math.PI - this.face
+    let poseFrame = this.f
+    if (this.id === 338 && !instant) {
+      const [first, last] = this.clip.hits[0]
+      const frame = this.clip.start + this.f
+      if (frame < first) {
+        // Aim is already resolved. Turn the model during wind-up and reach
+        // the exact strike orientation before testing the kicking foot.
+        const u = this.f / (first - this.clip.start)
+        g.rotation.z =
+          this.kickStartAngle + diff(g.rotation.z, this.kickStartAngle) * u * u * (3 - 2 * u)
+      } else if (this.jumps && frame > last + 1) {
+        // The last two recovery keys retract the leg. Spread them over the
+        // remaining flight instead of holding the final pose until landing.
+        const from = last + 1 - this.clip.start
+        const elapsed = this.time - (from * this.span) / (this.length + 1)
+        const gravity = rules.jump.gravity
+        const remaining = (this.vz + Math.sqrt(this.vz ** 2 + 2 * gravity * this.jump)) / gravity
+        poseFrame = from + (this.length - from) * (elapsed / (elapsed + remaining))
+      }
+    }
     const link = this.outgoing
     if (link && this.time < link.duration && !instant) {
       // NextPose blends directly into the next Action. The opening Blend
@@ -438,17 +510,28 @@ export class Fighter {
     } else {
       this.rig.pose(
         this.id,
-        this.f,
+        poseFrame,
         dt,
         instant || !!link || !!this.bladeFinish || this.id === 294 || this.id === 375,
       )
       this.outgoing = undefined
     }
+    this.lingering?.update(this.lingeringAge + this.clipTime())
     this.poseFx?.update(this.clipTime())
     this.bladeFinish?.update(this.id, this.clipTime())
     // Use the animated feet for the shadow even on attacks whose base is flat.
     this.clearance = this.state === 'attack' ? lift + this.rig.soleHeight : this.jump
     if (this.bladeSpin) this.jump = this.clearance
+    if (this.rig.model.left) {
+      this.oldLeftRotation.copy(this.leftRotation)
+      this.oldLeftHilt.copy(this.leftHilt)
+      this.leftRotation.setFromRotationMatrix(this.rig.leftBlade.matrixWorld)
+      this.leftHilt.setFromMatrixPosition(this.rig.leftBlade.matrixWorld)
+      if (instant) {
+        this.oldLeftHilt.copy(this.leftHilt)
+        this.oldLeftRotation.copy(this.leftRotation)
+      }
+    }
     this.oldRotation.copy(this.bladeRotation)
     this.bladeRotation.setFromRotationMatrix(this.rig.blade.matrixWorld)
     this.oldHilt.copy(this.hilt)
@@ -485,9 +568,9 @@ export class Fighter {
   }
   equip() {
     if (!this.free || this.jump > 0) return
-    this.wi = (this.wi + 1) % 3
+    this.wi = (this.wi + 1) % weapons.length
     this.rig.equip(this.wi)
-    this.start('switch', 6 + this.wi, 30, 0.22)
+    this.start('switch', this.rig.idle, 30, 0.22)
     this.emit('sound', 'changewp')
   }
   get prone() {
@@ -499,6 +582,11 @@ export class Fighter {
   }
   request(cmd: string) {
     if (direct(cmd)) return entry(Number(cmd.slice(1)))
+    if (this.wi === 6) {
+      if (cmd === 'light') return formLight[this.rig.form]
+      if (cmd === 'heavy') return [438, 445, 450][this.rig.form]
+      if (cmd === 'thrust') return [430, 443, 449][this.rig.form]
+    }
     if (cmd === 'light') return this.weapon.light[0]
     return this.weapon[cmd] as number
   }
@@ -522,10 +610,11 @@ export class Fighter {
         ? angle(delta)
         : aim
     this.origin = entry(id)
+    if (this.bonus(10) && id !== 535) this.buffs.delete(10)
     // Back cuts point along local +Y. The side cut already steps laterally in AMB.
     // In target-lock mode align the striking side to the opponent.
     if (this.locked) {
-      if (id === 267 || id === 287) this.face += Math.PI
+      if (id === 267 || id === 287 || id === 343 || id === 419) this.face += Math.PI
     }
     if (cost) {
       this.emit('note', this.name + ' · ' + names[id])
@@ -554,6 +643,10 @@ export class Fighter {
     }
   }
   tick(input: Input, other: Fighter) {
+    for (const [key, buff] of this.buffs) if (--buff.frames <= 0) this.buffs.delete(key)
+    const visible = !this.bonus(10)
+    this.rig.mesh.visible = visible
+    this.rig.blade.visible = this.rig.leftBlade.visible = visible
     this.previousPosition.copy(this.p)
     const move = input.move,
       dist = move.length(),
@@ -642,7 +735,8 @@ export class Fighter {
     if (this.jumps) {
       // Offset the airborne arc by the relative AMB motion. Never snap a
       // diving attack to its captured start altitude, even after a double jump.
-      if (this.state === 'attack' && [260, 261, 265, 282, 298, 338].includes(this.id)) {
+      const aerial = this.state === 'attack' && airPose(this.id)
+      if (aerial) {
         const next = trackedFrame(this.clip, this.clipTime(this.time + dt))
         this.jump += baseAt(this.clip, next).z - baseAt(this.clip, this.f).z
       }
@@ -653,11 +747,12 @@ export class Fighter {
         this.drift.addScaledVector(move, dt * air.accel * Math.max(0, 1 - ratio ** 4))
       }
       const damping = 1 - dt * air.drag * Math.hypot(this.drift.length(), this.vz)
-      this.drift.multiplyScalar(damping)
+      this.drift.multiplyScalar(aerial ? 1 - dt * airAttackDrag : damping)
       this.vz *= damping
-      // In the 9.07 replays, a jumper hit by 571 keeps travelling during
-      // 103. Let gravity and drift finish while the knockback plays.
-      if (this.state === 'air' || this.airborneLaunch) this.move(this.drift.clone().multiplyScalar(dt))
+      // Aerial attacks, links and knockback (571 → 103) carry the jump's
+      // original heading. The clip's own translation is applied below.
+      if (this.state === 'air' || this.state === 'attack' || this.airborneLaunch)
+        this.move(this.drift.clone().multiplyScalar(dt))
       this.jump += dt * this.vz
       if (this.jump <= 0) {
         this.vz = this.jump = this.jumps = 0
@@ -680,7 +775,11 @@ export class Fighter {
     }
     // Follow a displaced target during the locked whirlwind. The rig still
     // supplies all rotation of the blade. In free view keep the initial axis.
-    if ([374, 375, 572].includes(this.id) && this.locked && other.state !== 'dodge') {
+    if (
+      [237, 238, 353, 359, 374, 375, 572].includes(this.id) &&
+      this.locked &&
+      other.state !== 'dodge'
+    ) {
       this.face = angle(other.p.clone().sub(this.p))
     }
     const previous = this.f
@@ -736,11 +835,18 @@ export class Fighter {
       ) {
         const relative = other.p.clone().sub(this.p)
         relative.z = 0
-        // The three blade cuts step through weapon range, down to body
-        // contact. Let the shared solver transfer the last step to the other
-        // fighter. Keep the stand-off of longer thrusts and the spear burst.
+        // Normal cuts and the final spear rush can close to body contact.
+        // The spinning shaft needs room before that rush.
         if (movement.dot(relative) > 0 && Math.abs(this.jump - other.jump) < 28) {
-          const stop = normalCut(this.id) ? bodyGap - 2 * pushSpeed * dt : spear ? 21 : 19
+          const stop = normalCut(this.id)
+            ? bodyGap - 2 * pushSpeed * dt
+            : this.id === 294
+              ? bodyGap
+              : spear
+                ? 21
+                : this.wi >= 3
+                  ? bodyGap
+                  : 19
           movement.clampLength(0, Math.max(0, relative.length() - stop))
         }
       }
@@ -824,12 +930,28 @@ export class Fighter {
       (this.time >= this.span ||
         ((!!this.bladeFinish || this.state === 'hop') && this.span - this.time < 1e-8))
     ) {
+      if (this.state === 'attack') {
+        const buff = this.clip.combat?.status
+        if (buff?.frames > 0)
+          this.buffs.set(buff.attribute, { amount: buff.amount, frames: buff.frames })
+        if (this.id === 469) {
+          this.hp = 0
+          this.start('dead', 98, 25)
+          return
+        }
+      }
       if (this.state === 'attack' && follow[this.id]) {
         if (this.id === 374) {
           const join = baseAt(data.moves[375], 0).sub(baseAt(this.clip, this.length))
           this.move(join.applyAxisAngle(new V(0, 0, 1), Math.PI - this.face))
         }
-        if ([339, 340, 341, 342].includes(follow[this.id]) && this.jumps) return
+        if (
+          [
+            332, 333, 334, 336, 339, 340, 341, 342, 344, 345, 346, 347, 427, 428, 429, 459, 483, 484,
+          ].includes(follow[this.id]) &&
+          this.jumps
+        )
+          return
         // Aim once at takeoff. The target can still move out of the way.
         const turn = this.id === 312 && this.locked && other.state !== 'dodge'
         if ((this.id === 313 || this.id === 572) && this.locked && other.state !== 'dodge')
@@ -839,11 +961,25 @@ export class Fighter {
           const heading = angle(delta)
           if (Math.abs(diff(heading, this.face)) < 1.15) this.face = heading
         }
+        if (
+          this.locked &&
+          other.state !== 'dodge' &&
+          ((this.id >= 350 && this.id < 364) || (this.id >= 452 && this.id <= 455))
+        ) {
+          this.face = angle(other.p.clone().sub(this.p))
+        }
+        const transfer = this.id === 293 ? this.clip.transition : 0
         this.start('attack', follow[this.id])
+        if (transfer) {
+          // Include the first sample of the 293 → 294 transition. The
+          // finisher is already live on that sample, including its body.
+          this.blendSeconds = transfer + dt
+          this.span += this.blendSeconds - this.clip.intro
+        }
         if (turn) this.secondHeading = angle(other.p.clone().sub(this.p))
         return
       }
-      this.start('idle', 6 + this.wi)
+      this.start('idle', this.rig.idle)
     }
     if (!this.free) return
     if (cmd === 'switch') {
@@ -906,7 +1042,7 @@ export class Fighter {
           : rel > 0
             ? 1
             : 2
-    let id = 6 + this.wi,
+    let id = this.rig.idle,
       state = 'idle'
     if (this.jumps) {
       state = 'air'
@@ -929,7 +1065,8 @@ export class Fighter {
       const { loopStart } = this.clip
       if (this.f >= this.length)
         this.f = loopStart + ((this.f - this.length) % (this.length - loopStart))
-      const { limit, accel, drag, lateral } = rules.run
+      const { accel, drag, lateral } = rules.run
+      const limit = rules.run.limit * ((this.bonus(5) || 100) / 100)
       // Ground drive falls off with the fourth power of the speed ratio.
       const v = this.runSpeed + dt * accel * (1 - (this.runSpeed / limit) ** 4)
       this.runSpeed = v - dt * drag * v * v
@@ -944,7 +1081,8 @@ export class Fighter {
     }
     if (state === 'air' || state === 'land') this.f = Math.min(this.length, this.f)
     else this.f %= this.length
-    if (dist && !this.jumps) this.move(move.clone().multiplyScalar(dt * rules.walkSpeed[walk]))
+    if (dist && !this.jumps)
+      this.move(move.clone().multiplyScalar(dt * rules.walkSpeed[walk] * ((this.bonus(5) || 100) / 100)))
   }
   check(other: Fighter, probe?: Probe) {
     const dummy = probe === 'stationary-test-target'
@@ -960,15 +1098,18 @@ export class Fighter {
       thrust = this.id === 294
     for (const [from, to, duration, r, g, b] of this.clip.drags) {
       if (this.f > 0 && frame >= from && frame < to + 1) {
-        if (spin || thrust) streak(this.oldEdge, this.oldTip, this.edge, this.tip, 0x69baff, duration)
+        if (spin || thrust)
+          streak(this.oldEdge, this.oldTip, this.edge, this.tip, (r << 16) | (g << 8) | b, duration)
         else streak(this.oldHilt, this.oldTip, this.hilt, this.tip, (r << 16) | (g << 8) | b, duration)
       }
     }
     // A change of POS interval is not an exit. Keep observing an
     // existing overlap until the weapon actually clears the target.
-    const sweep = (activeStrike = true) =>
-      this.sensor.sweep(
-        this.wi,
+    const touching = () => this.sensor.touching || this.leftSensor.touching
+    const sweep = (activeStrike = true) => {
+      const pairedOverlap = !!this.rig.model.left && (this.sensor.touching || this.leftSensor.touching)
+      const right = this.sensor.sweep(
+        partIndex(this.rig.model),
         other.rig,
         this.oldHilt,
         this.hilt,
@@ -976,25 +1117,47 @@ export class Fighter {
         this.bladeRotation,
         activeStrike,
       )
-    if (active < 0 || (spin && !this.f) || (thrust && !this.spear.beamLength)) {
-      const reentered = this.sensor.touching && sweep(false).entered
-      if (reentered || !this.sensor.touching) this.clearContact()
+      if (!this.rig.model.left) return right
+      const left = this.leftSensor.sweep(
+        partIndex(this.rig.model.left),
+        other.rig,
+        this.oldLeftHilt,
+        this.leftHilt,
+        this.oldLeftRotation,
+        this.leftRotation,
+        activeStrike,
+      )
+      return {
+        point: right.point ?? left.point,
+        // Both hands participate in the same authored cut. A second tip
+        // touching while the first stays inside is still one crossing.
+        entered: !pairedOverlap && (right.entered || left.entered),
+        overlap: right.overlap ?? left.overlap,
+      }
+    }
+    if (active < 0 || (spin && !this.f)) {
+      const reentered = touching() && sweep(false).entered
+      if (reentered || !touching()) this.clearContact()
       return
     }
     const zones = this.clip.zones[active] || []
     const charging = this.id === 310,
       landing = this.id === 331
-    if (thrust && this.hits.has(active)) return
     const delta = other.p.clone().sub(this.p),
       w = this.weapon
     const wave = landing ? landingWave(this.clipTime(), this.rig.group) : null
-    const canCut = zones.includes('weapon') && !thrust && !charging
+    const canCut = zones.includes('weapon') && !charging
     const cut = canCut ? sweep() : null
-    if (!canCut) this.sensor.reset()
+    if (!canCut) {
+      this.sensor.reset()
+      this.leftSensor.reset()
+    }
     // Downed and rising opponents still have a moving skinned surface.
     // Neither state makes a real weapon crossing disappear.
     const prone = other.state === 'down' || other.state === 'rise'
     let hit = prone && zones.includes('effect') ? this.poseFx?.boxContact(this.sensor, other.rig) : null
+    if (!hit && zones.includes('effect') && this.lingering)
+      hit = this.lingering.boxContact(this.sensor, other.rig)
     if (!hit)
       for (const [bone, radius] of [
         [13, 7],
@@ -1009,7 +1172,6 @@ export class Fighter {
           hit = p
           break
         }
-        if (thrust) continue
         if (charging) {
           if (
             this.clipTime() >= this.clip.fx.AttackWave01.keys[0][0] &&
@@ -1039,33 +1201,61 @@ export class Fighter {
               break
             }
           }
-        if (!hit && zones.includes('effect') && this.poseFx?.contact(p, radius, prone)) hit = p
+        if (
+          !hit &&
+          zones.includes('effect') &&
+          (this.poseFx?.contact(p, radius, prone) || this.lingering?.contact(p, radius))
+        )
+          hit = p
         if (hit) break
       }
     // Coalesce simultaneous body, weapon and effect contacts.
+    if (this.id === 468 && this.hits.has(active)) return
     const enter = cut?.entered && (!this.inContact || this.hadWeapon)
-    // P08: overlapping lightning, whirl and slam effects can pulse again
-    // after six 30 Hz frames. Require a live volume on every pulse. Never
-    // carry this clock into another attack or gate ordinary blade re-entry.
-    const sustained = charging || landing || this.bladeSpin || this.id === 565 || this.id === 572
+    // P07 and P08: a continuous strike can overlap through several
+    // weapon sweeps, body parts or effects. Recheck live contact each time.
+    // The pulse clock ends with this pose. Basic stabs use actual re-entry.
+    const poleContact =
+      (this.id >= 283 && this.id <= 291) || spin || thrust || [562, 563, 571].includes(this.id)
+    const sustained =
+      [
+        226, 230, 231, 235, 239, 240, 244, 258, 262, 267, 271, 272, 273, 274, 276, 277, 319, 325, 326,
+        327, 368, 369, 372, 420, 422, 423, 424, 425, 426, 444, 466, 472, 473, 474, 556, 566, 570,
+      ].includes(this.id) ||
+      poleContact ||
+      charging ||
+      landing ||
+      this.bladeSpin ||
+      this.id === 565 ||
+      this.id === 572
     // The wrist and forearm can trail the edge through the same cut.
     // Only a fresh weapon crossing may repeat that cut in its POS window.
-    const limbOnly = this.hits.has(active) && !zones.includes('effect') && (!canCut || this.wi === 2)
-    const fresh = sustained
-      ? !!(hit || cut?.point) &&
-        this.time + 1e-8 >= this.pulseAt &&
-        (this.id !== 572 || !this.hits.size || this.poseFx.volumes.some((layer) => layer.active))
-      : enter || (!limbOnly && !this.inContact && !!hit)
+    // Generic POS zones often list effect without an EF attack volume.
+    // An arm in such a move must not score again as its fist follows.
+    const effectHitbox =
+      zones.includes('effect') &&
+      (this.wi < 3 || this.poseFx?.volumes.length || this.lingering?.volumes.length)
+    const limbOnly = this.hits.has(active) && !effectHitbox && (!canCut || this.wi >= 2)
+    // Each independently authored strike in the shadow cuts, thrusts and
+    // hammer follow-through is allowed to make contact in its own window.
+    const windowHit =
+      (this.id >= 350 && this.id <= 364) || (this.id >= 451 && this.id <= 456) || this.id === 487
+    const fresh = windowHit
+      ? !this.hits.has(active) && !!(hit || cut?.point || cut?.overlap)
+      : sustained
+        ? !!(hit || cut?.point || (poleContact && cut?.overlap)) &&
+          this.time + 1e-8 >= this.pulseAt &&
+          (this.id !== 572 || !this.hits.size || this.poseFx.volumes.some((layer) => layer.active))
+        : enter || (!limbOnly && !this.inContact && !!hit)
     if (cut?.entered) this.hadWeapon = true
     // If the forearm arrived first, keep that overlap until the limb clears
     // or the weapon takes over. A subsequent blade exit still re-arms it.
-    this.inContact =
-      this.sensor.touching || (!!hit && (!limbOnly || (this.inContact && !this.hadWeapon)))
+    this.inContact = touching() || (!!hit && (!limbOnly || (this.inContact && !this.hadWeapon)))
     if (!this.inContact) this.hadWeapon = false
     if (!fresh || (other.state === 'dodge' && other.time < 0.31)) return
-    hit = cut?.point ?? hit
+    hit = cut?.point ?? hit ?? cut?.overlap
     if (!hit) return
-    if (sustained) this.pulseAt = this.time + 6 / 30
+    if (sustained) this.pulseAt = this.time + rules.contactPeriod
     this.hits.add(active)
     const [, , fallback, push, pierce, stun, front, back, left, right, guardMove, guardHold] =
       this.clip.hits[active]
@@ -1079,8 +1269,8 @@ export class Fighter {
     const guarding = other.state === 'guard' || other.state === 'block'
     const blocked = guarding && !pierce
     const result = settleHit(
-      w.stats.attack,
-      other.weapon.stats.defense,
+      w.stats.attack + this.bonus(3),
+      other.weapon.stats.defense + other.bonus(4),
       this.clip.combat,
       other.hpUnits,
       other.rage,
@@ -1114,6 +1304,13 @@ export class Fighter {
       if (!other.jumps || !(other.state === 'air' || other.state === 'attack' || other.airborneLaunch))
         other.jump = other.jumps = other.vz = 0
       other.start('launch', pose)
+      if (spin && !other.airborneLaunch) {
+        // The victim is suspended through the first part of each P07
+        // sphere impact. Allow one AMB step before the next live check.
+        // Timing estimate from 6676–6694. Keep the full unbroken launch.
+        other.reactionLead = rules.contactPeriod - 1 / other.speed
+        other.span += other.reactionLead - reactionBlend
+      }
       other.reactionScale = push
     } else if (!other.hp && !dummy) {
       other.start('dead', 98, 25)
@@ -1121,16 +1318,23 @@ export class Fighter {
     } else if (!other.castingUltimate) {
       const knockdown = !dummy && pose >= 95 && pose <= 99
       if (knockdown) {
+        // On the final turn of 562, 100 transitions into the fall while
+        // the victim is still in the air. Preserve height, then let gravity
+        // land the victim before the separate strike of 563.
+        const drop = this.id === 562 && other.id === 100 ? other.jump : 0
         other.start('down', pose)
-        other.jump = other.jumps = other.vz = 0
+        other.jump = drop
+        other.vz = 0
+        other.jumps = drop > 0 ? 1 : 0
+        if (drop) other.drift.set(0, 0, 0)
       } else {
         const motion = data.moves[pose] ? pose : 91
         other.start('hurt', motion)
-        if (this.wi === 2 && motion >= 90 && motion <= 99) other.reactionLead = reactionBlend
-        if (this.wi === 2 && motion >= 90 && motion <= 94) {
+        if (this.wi !== 0 && motion >= 90 && motion <= 99) other.reactionLead = reactionBlend
+        if (this.wi !== 0 && motion >= 90 && motion <= 94) {
           // The POS 90–94 loops hold their final key. 9.07 samples from
           // 295/296 show ~0.55s until a free action, including the lead-in.
-          const hold = normalCut(this.id) ? stun + 0.15 : stun
+          const hold = this.wi === 1 ? Math.max(0.4, stun) : normalCut(this.id) ? stun + 0.15 : stun
           other.span = Math.max((other.length + 1) / other.speed + reactionBlend, hold)
         } else if (motion === 109 || motion === 110) {
           other.reactionLead = reactionBlend
@@ -1140,8 +1344,20 @@ export class Fighter {
       }
       other.reactionScale = dummy ? 0 : push
     }
-    spark(hit, blocked)
-    this.emit('sound', 'w0' + w.id + (blocked ? 'grd0' + (1 + Math.floor(rand() * 3)) : 'hit01'))
+    // POS090 etc. describe the victim's flash and particles. W07BL
+    // chooses a different impact sound for staggers, falls and launches.
+    const impact = this.wi === 1 && !blocked ? data.fx.spearImpacts[pose] : undefined
+    if (impact && other.id === pose && !other.castingUltimate) {
+      other.poseFx = new PoseFx(other.rig, impact)
+      other.poseFx.update(0)
+    } else spark(hit, blocked)
+    this.emit(
+      'sound',
+      impact?.sound ??
+        'w' +
+          String(w.id).padStart(2, '0') +
+          (blocked ? 'grd0' + (1 + Math.floor(rand() * 3)) : 'hit01'),
+    )
     this.emit('hit', {
       other,
       attackPose: this.id,

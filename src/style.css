@@ -414,6 +414,7 @@ select {
   border-color: #df9477;
 }
 #notice {
+  pointer-events: none;
   position: absolute;
   bottom: 12%;
   left: 50%;
@@ -426,6 +427,18 @@ select {
 #hud {
   pointer-events: none;
   text-shadow: 1px 2px 4px #000;
+}
+#hud.captured::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ivory);
+  box-shadow: 0 0 0 1px #0b1821aa, 0 0 4px #0008;
 }
 header {
   display: grid;

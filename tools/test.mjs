@@ -1,3 +1,4 @@
+import { owner } from './inputs.mjs'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {
@@ -75,13 +76,16 @@ for (const [wi, book] of books.entries())
     assert.equal(a.id, pose)
     if (cost) assert.equal(a.rage, 100 - cost)
     const ids = new Set()
-    for (let t = 0; t < 600; t++) {
+    for (let t = 0; t < (pose === 325 ? 740 : 600); t++) {
       step('')
       ids.add(a.id)
     }
     console.log(wi, seq, label, Array.from(ids).join('/'), a.damage)
-    assert.ok(a.damage > 0, label)
-    assert.equal(a.state, 'idle')
+    // The original three books are all attacks aimed at the fixed 36-unit probe.
+    // Lateral attacks, buffs, suicide and form changes have separate checks.
+    if (wi < 3) assert.ok(a.damage > 0, label)
+    if (pose === 468) assert.equal(a.hp, 0)
+    else assert.equal(a.state, 'idle', label)
     end()
   }
 let dir = new Directions()
@@ -169,7 +173,7 @@ for (const [cmd, fixed, npc] of [
   assert.equal(victim.rage, 0)
   assert.equal(caster.spear.burst.visible, false)
   const spinDamage = caster.damage
-  for (let k = 0; k < 14; k++) advance()
+  for (let k = 0; k < 17; k++) advance()
   assert.equal(caster.spear.beamLength, 0)
   assert.equal(caster.damage, spinDamage)
   advance()
@@ -181,13 +185,21 @@ for (const [cmd, fixed, npc] of [
   assert.equal(victim.rage, 16)
   assert.equal(victim.id, 103)
   assert.equal(victim.reactionScale, 2)
+  // P07 6790, 6796, 6802, 6808. Recheck the live shock, then
+  // measure the full uninterrupted 103 track from the last contact.
+  for (let k = 1; k <= 36; k++) {
+    advance()
+    const extra = Math.floor(k / 12)
+    assert.equal(caster.damageUnits, 154 + extra * 117)
+    assert.equal(victim.rage, 16 * (extra + 1))
+  }
   const start = victim.p.clone()
-  for (let k = 0; k < 66; k++) advance()
+  for (let k = 0; k < 42; k++) advance()
   const moved = Math.hypot(victim.p.x - start.x, victim.p.y - start.y)
   assert.ok(Math.abs(moved - 136.944) < 0.005, String(moved))
   assert.equal(caster.spear.shock.visible, false)
   assert.equal(caster.spear.wake.visible, true)
-  assert.equal(caster.damageUnits, 154)
+  assert.equal(caster.damageUnits, 505)
   assert.ok(caster.clip.start + caster.f >= 3487)
   for (let k = 0; k < 55; k++) advance()
   assert.equal(caster.spear.root.visible, false)
@@ -209,7 +221,7 @@ for (const [cmd, fixed, npc] of [
   assert.equal(scene.children.length, 0)
 }
 for (const [x, y, expected] of [
-  [0, 230, 11.7],
+  [0, 230, 46.8],
   [100, 210, 0],
 ]) {
   const { a, b, step, end } = duel(0, 1)
@@ -275,8 +287,18 @@ assert.deepEqual(
     [110, 15],
     [115, 15],
     [130, 15],
+    [85, 15],
+    [90, 15],
+    [140, 15],
+    [112, 15],
+    [87, 15],
+    [100, 15],
   ],
 )
+// 9.07 rec1164-000 705.908s, rec20-000 117.530s and P08 slam.
+assert.equal(settleHit(115, 15, data.moves[291].combat, 1632, 0, false).lost, 122)
+assert.equal(settleHit(110, 15, data.moves[560].combat, 366, 0, false).lost, 127)
+assert.equal(settleHit(130, 15, data.moves[331].combat, 2000, 0, false).lost, 245)
 assert.deepEqual(settleHit(115, 15, data.moves[293].combat, 2000, 99, false), { lost: 37, rage: 95 })
 assert.deepEqual(settleHit(115, 15, data.moves[294].combat, 10, 0, false), { lost: 10, rage: 1 })
 assert.deepEqual(settleHit(130, 15, data.moves[310].combat, 2000, 8, false), { lost: 0, rage: 0 })
@@ -398,8 +420,11 @@ console.log('Leng Yan player and AI, cast and recovery at zero rage')
     if (b.state === 'launch' && !b.f) atImpact = a.p.distanceTo(b.p)
   }
   assert.ok(atImpact > 550)
-  assert.equal(a.damageUnits, 117)
-  assert.ok(Math.abs(b.p.y - 330 - 136.94) < 0.01)
+  assert.equal(a.strikes, 2)
+  assert.equal(a.damageUnits, 234)
+  // The short shock is gone at this range. The long wave still overlaps
+  // twice. The stage edge stops the second launch.
+  assert.ok(Math.abs(b.p.y - 330 - 173.3) < 0.02)
   console.log(
     'Long-range strike from 660, range on impact',
     atImpact.toFixed(2),
@@ -427,7 +452,7 @@ console.log('Independent long and short shock tracks passed')
 // Judge each sweep from the live pose. No total hit count is fixed in combat.
 assert.deepEqual(
   data.weapons.map((w) => w.box.name),
-  ['lsat', 'hgat', 'hbat'],
+  ['lsat', 'hgat', 'hbat', 'Rlnat', 'ldat', 'hmat', 'atBox', 'RatBox', 'AtBox'],
 )
 assert.deepEqual(data.moves[374].hits[0].slice(0, 2), [6797, 6830])
 assert.deepEqual(data.moves[375].hits[0].slice(0, 2), [6842, 6845])
@@ -668,7 +693,11 @@ console.log('Walking, alternating feet, single hops, held input and attack prior
 // Scan every exported attack on each build. Ground-started vertical tracks
 // must reach the rig at the POS speed. Absolute heights on air-only cuts
 // belong to a jump already in progress, so classify them separately.
-const jumpInputs = [260, 261, 265, 282, 298, 338]
+const jumpInputs = [
+  226, 227, 228, 229, 235, 236, 245, 246, 247, 252, 256, 260, 261, 265, 282, 298, 318, 332, 333, 334,
+  336, 338, 344, 345, 346, 347, 405, 406, 410, 427, 428, 429, 446, 458, 465, 478, 479, 483, 484, 488,
+  530, 531, 532, 533, 559,
+]
 const verticalTracks = []
 let attackCount = 0
 const frameValue = (clip, f, index) => {
@@ -685,12 +714,7 @@ for (const [key, clip] of Object.entries(data.moves)) {
   assert.equal(heights.length, clip.end - clip.start + 1)
   const absolute = Math.max(...heights) - Math.min(...heights) >= 0.1 && !jumpInputs.includes(id)
   if (absolute) verticalTracks.push(id)
-  const wi =
-    id <= 277 || [340, 341, 342, 368, 369, 560, 561].includes(id)
-      ? 0
-      : id <= 294 || [338, 562, 563, 571].includes(id)
-        ? 1
-        : 2
+  const wi = owner(id)
   const { a, step, end } = duel(0, wi, 650)
   a.rage = 100
   step('@' + key)
@@ -716,7 +740,7 @@ for (const [key, clip] of Object.entries(data.moves)) {
     step('')
   }
   assert.notEqual(a.id, id)
-  assert.ok(samples > 0, 'no samples ' + key)
+  assert.ok(samples > 0 || (a.rig && clip.end - clip.start < 3), 'no samples ' + key)
   if (absolute) assert.ok(peak >= Math.max(...heights) - 1, 'low peak ' + id)
   if (feet > 2) solePeaks.set(id, feet)
   a.reset(0, 0, 0)
@@ -726,7 +750,10 @@ for (const [key, clip] of Object.entries(data.moves)) {
 reference.end()
 assert.ok(solePeaks.has(312) && solePeaks.has(313))
 console.log('Local foot peaks over two units', [...solePeaks.keys()].join(','))
-assert.deepEqual(verticalTracks, [304, 314, 562, 563])
+assert.deepEqual(
+  verticalTracks,
+  [244, 253, 304, 314, 325, 326, 327, 328, 350, 357, 358, 425, 426, 471, 558, 562, 563],
+)
 console.log('Vertical movement scan', attackCount, 'attacks, ground takeoffs', verticalTracks)
 const bladePeaks = [[], []]
 const charge = data.moves[310]
@@ -1027,8 +1054,8 @@ if (process.argv.includes('--report')) {
     '## 试招结果',
     '',
     '- 大刀旋风在 6797–6830 帧按刀路和身体接触判定，6842–6845 帧单独判定破防落地斩。每次独立旋转接触扣 3.7，落地命中扣 5。对手离开攻击范围可以减少命中次数。',
-    '- 长枪万圣龙王破起手清空 100 怒。近距离测试中，旋转命中一次扣 3.7，末击再扣 11.7。动作 293 关联道具 37，受击加 5 怒后再减 5。动作 294 命中加 16 怒。攻击方各段均不回怒。',
-    '- 末击正面受击动作 103 的水平位移约 68.47，乘以 TargetMove 2 得约 136.94 个场景单位。两层冲击分别读取 pos294.ef 的 AttackShock 和 AttackWave01。双方起始距离 660 的测试可以命中，这个距离只代表测试条件。场地边界、侧向偏移和朝向都会影响结果。',
+    '- 长枪万圣龙王破起手清空 100 怒。起距 36 的正面测试中，旋转命中一次扣 3.7，末段冲击四击各扣 11.7。第 7 集贴墙测试为气罩 15 击、末段 8 击。动作 293 关联道具 37，受击加 5 怒后再减 5。动作 294 命中加 16 怒。攻击方各段均不回怒。',
+    '- 末击正面受击动作 103 的水平位移约 68.47，乘以 TargetMove 2 得约 136.94 个场景单位。两层冲击分别读取 pos294.ef 的 AttackShock 和 AttackWave01。双方起始距离 660 的测试中冲击命中两次，这个距离只代表测试条件。场地边界、侧向偏移和朝向都会影响结果。',
     '',
     '## 大刀腥风逐段检查',
     '',
@@ -1077,7 +1104,7 @@ if (process.argv.includes('--report')) {
     '## 数据来源与换算',
     '',
     '- Meteor.res 的武器条目提供攻击和防御，动作条目提供百分比和关联道具。下表末列为原文件的字节偏移。Pmodel/P0.POS 提供攻击帧、攻击类型、受击动作和位移参数。Common/character.amb 提供骨架与根位移。武器判定盒来自 Cmodel 的 lsat、hgat 和 hbat。',
-    '- 从本机 Meteor.exe 静态读取常量，按其战斗逻辑实现。内部 10 单位气血等于显示的 1 点。攻击修正量为攻击值乘以「动作百分比减一」，先向零取整，再加回攻击值并扣除防御。最低伤害为零，实际扣血最多为当前剩余气血。',
+    '- 从本机 Meteor.exe 静态读取常量，按其战斗逻辑实现。内部 10 单位气血等于显示的 1 点。动作倍率按单精度乘以原包百分比常量。攻击值乘以「倍率减一」后向零取整，再加回攻击值并扣除防御。最低伤害为零，实际扣血最多为当前剩余气血。',
     '- 攻击者不因命中、被挡或挥空获得怒气。受击方按实际扣血的内部数值乘 14 再除 100，格挡按挡住的内部伤害乘 14 再除 500，均向下取整。先限制在 0 到 100 之间，存活且未格挡时再处理命中附加值。怒气条已满时附加扣怒仍可生效。',
     '- 按指定的接触规则，攻击帧内武器持续接触只算一次，离开后再次碰到即可重新结算。倒地和起身时依然检测兵器。格挡后移由 DefenseMove 和格挡动作共同决定。表中移动栏是原文件的系数，实际移动还取决于受击方向和动作。',
     '- 受击体积、旋转时的锁定跟随、冲击特效碰撞和格挡停顿是网页实现。未在 Windows 原版中逐帧比对。本表不包含其他版本、装备增益或剧情加成。',
@@ -1095,14 +1122,7 @@ if (process.argv.includes('--report')) {
       const id = Number(key),
         move = m.combat
       if (!move) continue
-      const wi =
-        id === 338 || id === 339
-          ? [1, 2]
-          : id <= 277 || [340, 341, 342, 368, 369, 560, 561].includes(id)
-            ? [0]
-            : id <= 294 || [562, 563, 571].includes(id)
-              ? [1]
-              : [2]
+      const wi = [338, 339].includes(id) ? [1, 2, 5] : [owner(id)]
       if (!wi.includes(index)) continue
       const hit = settleHit(attack, defense, move, 2000, 0, false),
         block = settleHit(attack, defense, move, 2000, 0, true)

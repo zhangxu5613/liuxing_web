@@ -45,8 +45,184 @@ export const books: Technique[][] = [
     ['SSW', 565, '雷斩', specialCost],
     ['ADS', 310, '腥风', ultimateCost],
   ],
+  [
+    ['W', 233, '进撵猴'],
+    ['D', 237, '右揽鹊尾'],
+    ['A', 238, '左揽鹊尾'],
+    ['AD', 239, '双龙通臂掌'],
+    ['SW', 240, '玉女穿梭'],
+    ['S', 241, '七星踏'],
+    ['WW', 243, '十字鞭'],
+    ['ADW', 556, '祥龙摆尾', 60],
+    ['SSW', 557, '乘风', 60],
+    ['SAD', 244, '合太极', 100],
+  ],
+  [
+    ['W', 250, '夜叉'],
+    ['WW', 253, '曹沫举鼎'],
+    ['A', 370, '荆轲现匕'],
+    ['D', 255, '聂政屠犬'],
+    ['S', 343, '专诸鱼肠'],
+    ['SW', 257, '豫让三伏'],
+    ['SS', 558, '暗犽', 60],
+    ['SWW', 259, '阎罗', 100],
+  ],
+  [
+    ['W', 316, '金刚抱拳'],
+    ['S', 317, '金刚拜塔'],
+    ['SW', 319, '下山虎'],
+    ['WW', 320, '墨云鹤游空'],
+    ['SS', 321, '奔雷炎华光'],
+    ['AD', 323, '双连金钟破'],
+    ['DA', 322, '三击铜鼓冲'],
+    ['ADS', 372, '伏虎腾翔跌'],
+    ['ADW', 566, '焚雷震八方', 60],
+    ['SWW', 567, '金钟罩', 100],
+    ['SSW', 325, '俯爆压头灯', 100],
+  ],
+  [
+    ['A', 430, '持枪式'],
+    ['SS', 431, '拔刀式'],
+    ['S', 438, '邪蛇'],
+    ['WW', 568, '霸王落', 60],
+  ],
+  [
+    ['AD', 411, '虎爪旋破'],
+    ['AA', 412, '左打虎'],
+    ['DD', 413, '右打虎'],
+    ['S', 414, '虎扫尾'],
+    ['SS', 415, '奔虎箭疾'],
+    ['ADW', 416, '虎啸波', 60],
+    ['SW', 417, '虎扬头'],
+    ['WW', 418, '虎王崩击'],
+    ['WS', 419, '猛虎靠山'],
+    ['SWW', 420, '疯虎百烈'],
+    ['SSW', 489, '饿虎嗜血', 100],
+    ['ADS', 421, '虎王虐袭杀', 100],
+  ],
+  [
+    ['W', 463, '忍跃斩'],
+    ['S', 464, '忍横斩'],
+    ['WS', 466, '忍刀插地'],
+    ['SSW', 470, '忍刀夹头'],
+    ['SW', 471, '忍升龙腿'],
+    ['ADW', 472, '忍剪刀脚'],
+    ['WW', 526, '忍瞬移·前'],
+    ['DD', 527, '忍瞬移·右'],
+    ['AA', 528, '忍瞬移·左'],
+    ['SS', 529, '忍瞬移·后'],
+    ['AD', 540, '忍刀压制', 10],
+    ['ADWS', 468, '忍同归于尽', 50],
+    ['ADS', 535, '忍法隐身', 50],
+    ['SWW', 473, '忍暴怒爆弹', 50],
+  ],
 ]
+export const forms: Technique[][] = [
+  books[6],
+  [
+    ['D', 440, '持刀式'],
+    ['SS', 441, '拔刀式'],
+    ['W', 443, '勾'],
+    ['WW', 444, '轮'],
+    ['S', 445, '回'],
+    ['SW', 570, '勾魂锁', 60],
+  ],
+  [
+    ['D', 447, '持刀式'],
+    ['A', 448, '持枪式'],
+    ['SW', 449, '一闪'],
+    ['WS', 450, '一减'],
+    ['SSW', 451, '死斗', 100],
+  ],
+]
+export const skies: Technique[][] = [
+  [
+    ['', 260, '轻行'],
+    ['S', 265, '刻铭'],
+  ],
+  [
+    ['', 338, '空踢'],
+    ['S', 282, '坠'],
+  ],
+  [
+    ['', 338, '空踢'],
+    ['S', 298, '落崖险'],
+  ],
+  [
+    ['', 226, '小狮戏珠'],
+    ['W', 228, '穿云脚'],
+    ['S', 235, '湖探月'],
+  ],
+  [
+    ['', 245, '姑获'],
+    ['S', 252, '罗刹'],
+    ['WS', 256, '鬼弹'],
+    ['SS', 559, '降神', 60],
+  ],
+  [
+    ['', 338, '空踢'],
+    ['S', 318, '金刚叩首'],
+  ],
+  [
+    ['', 458, '空踢'],
+    ['S', 446, '封灵之击'],
+  ],
+  [
+    ['', 405, '跃虎脚'],
+    ['S', 410, '虎出栅'],
+  ],
+  [
+    ['', 478, '忍空竖劈'],
+    ['S', 465, '忍空下踏'],
+    ['WW', 530, '忍空移·前'],
+    ['DD', 531, '忍空移·右'],
+    ['AA', 532, '忍空移·左'],
+    ['SS', 533, '忍空移·后'],
+  ],
+]
+export const airPose = (id: number) => skies.some((rows) => rows.some((row) => row[1] === entry(id)))
+export const formLight = [432, 442, 520]
+export const listFor = (wi: number, form = 0) => (wi === 6 ? forms[form] : books[wi])
 export const names: Record<number, string> = {
+  227: '右摆莲',
+  229: '单鞭腿',
+  230: '左扇手',
+  231: '右扇手',
+  232: '虎归山',
+  234: '马分鬃',
+  236: '海底针',
+  242: '跨虎步',
+  246: '奔云',
+  247: '鹏翼',
+  248: '太岁',
+  249: '九尾',
+  251: '旱魃',
+  258: '豫让三伏·刺',
+  371: '荆轲现匕·踢',
+  315: '金刚洞月',
+  373: '伏虎腾翔跌·砸',
+  432: '裂颜击',
+  433: '断肩击',
+  434: '斩腰击',
+  439: '土龙',
+  442: '劈',
+  520: '破喉击',
+  521: '贪噬',
+  522: '贪噬·出鞘',
+  523: '弧月',
+  569: '霸王落·地牙',
+  406: '飞虎脚',
+  407: '虎探爪',
+  408: '击虎须',
+  409: '断虎牙',
+  461: '忍挂踢',
+  462: '忍下踢',
+  467: '忍刀后拉',
+  474: '忍暴怒环杀',
+  479: '忍空横斩',
+  541: '压制·踩踏',
+  542: '压制·再踩',
+  543: '压制·收刀',
   260: '轻行',
   261: '正楷',
   262: '乱草',
@@ -80,7 +256,7 @@ export const names: Record<number, string> = {
   573: '狂风下劈',
 }
 export const costs: Record<number, number> = {}
-for (const [, id, label, cost] of books.flat()) {
+for (const [, id, label, cost] of [...books, ...forms.slice(1), ...skies].flat()) {
   names[id] = label
   costs[id] = cost || 0
 }
@@ -123,7 +299,7 @@ export class Directions {
     this.hop = pair ? c : ''
     this.step = c
     if (t - this.last > 480) this.seq = ''
-    this.seq = (this.seq + c).slice(-3)
+    this.seq = (this.seq + c).slice(-4)
     this.last = t
   }
   release(c: string) {
@@ -146,14 +322,25 @@ export class Directions {
   active(t: number) {
     return t - this.last <= 480 ? this.seq : ''
   }
-  take(t: number, held: string, weapon: number, air: boolean, prior: number) {
+  take(t: number, held: string, weapon: number, air: boolean, prior: number, form = 0) {
     // A held direction already spent on the prior attack must not
     // convert a fresh, neutral press into a second directional command.
     const seq = this.active(t) || (prior ? '' : held.slice(-1))
     this.clear()
     let id = 0,
       code = ''
-    if (prior === 282 && (!seq || seq === 'S')) {
+    if (weapon >= 3) {
+      const airborne = air || (!!prior && airPose(prior))
+      const table = airborne ? skies[weapon] : listFor(weapon, form)
+      for (const [pattern, pose] of table)
+        if (seq.endsWith(pattern) && (!id || pattern.length > code.length)) {
+          id = pose
+          code = pattern
+        }
+      if (!id && weapon === 6) id = formLight[form]
+      if (!seq && prior === 541) id = 542
+      if (!seq && [233, 235, 241, 250, 438, 466].includes(prior)) id = prior
+    } else if (prior === 282 && (!seq || seq === 'S')) {
       id = 283
       code = seq ? 'S' : ''
     } else if ((air && ![282, 298].includes(prior)) || prior === 260 || prior === 261) {

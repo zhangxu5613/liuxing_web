@@ -1,4 +1,4 @@
-"""Build an offline comparison page from the supplied 9.07 files and the P08 test output."""
+"""Build an offline comparison page from the supplied 9.07 files and the P07 and P08 test outputs."""
 import json
 import re
 from pathlib import Path
@@ -70,15 +70,20 @@ actions={r['id'] for f in tables.values() for r in f['rows']}
 assert actions=={k for k in P if k>=200 and P[k][5]}
 assert len({w['id'] for f in tables.values() for w in f['variants']})==59
 assert sum(len(P[k][5]) for k in actions)==sum(len(t['rows']) for t in tables.values())-len(P[338][5])
-video=[]
-for line in (BASE/'大刀视频核对.md').read_text().splitlines():
-    if re.match(r'^\| \d\d:\d\d',line):
-        row=[c.strip() for c in line.strip('|').split('|')]
-        if len(row)==10:
-            video.append(row)
-assert len(video)==23
-payload=json.dumps(dict(data=tables,video=video,actions=len(actions),windows=sum(len(P[k][5]) for k in actions),
+def examples(weapon):
+    rows=[]
+    for line in (BASE/f'{weapon}视频核对.md').read_text().splitlines():
+        if re.match(r'^\| \d\d:\d\d',line):
+            row=[c.strip() for c in line.strip('|').split('|')]
+            if len(row)==10:
+                rows.append(row)
+    return rows
+
+video=examples('大刀')
+spear=examples('长枪')
+assert len(video)==23 and len(spear)==28
+payload=json.dumps(dict(data=tables,video=video,spear=spear,percent=rules["percent"],actions=len(actions),windows=sum(len(P[k][5]) for k in actions),
                         rageFactor=rules['rageFactor'],divisor=rules['hitDivisor']),ensure_ascii=False,separators=(',',':'))
 page=(BASE/'tools'/'series.html').read_text().replace('/*DATA*/',payload.replace('</','<\\/'))
 (BASE/'全武器核对.html').write_text(page)
-print(len(actions),'attack poses,',sum(len(P[k][5]) for k in actions),'windows, 59 weapons,',len(video),'P08 samples')
+print(len(actions),'attack poses,',sum(len(P[k][5]) for k in actions),'windows, 59 weapons,',len(spear),'P07 samples,',len(video),'P08 samples')

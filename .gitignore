@@ -8,6 +8,7 @@ __pycache__/
 *.log
 /meteor-tox
 /meteor-tox.exe
+/dist/
 /流星蝴蝶剑.html
 /全武器核对.html
 /assets/data.json

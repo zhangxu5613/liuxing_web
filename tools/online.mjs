@@ -1,23 +1,22 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import vm from 'node:vm'
-import { build } from 'esbuild'
-import { parseHTML } from 'linkedom'
-import WebSocket from 'ws'
+import { createClient } from './game-client.mjs'
 
-// This test uses two separate copies of the game. Only rendering, audio and
-// local storage are stubbed. Both sides communicate through the native Tox DHT.
+// Two DOM clients communicate through the native Tox DHT.
+const spear = process.argv.includes('--spear')
+const added = process.argv.includes('--added')
+const frameCount = spear ? 525 : 430
 const port = process.env.TEST_TOX_PORT || '15297'
-const host = '127.0.0.1:' + port
-const origin = 'http://' + host
+const hosted = process.argv.includes('--hosted')
+const host = hosted ? 'sbtool.cn' : '127.0.0.1:' + port
+const origin = (hosted ? 'https://' : 'http://') + host
 const binary = process.platform === 'win32' ? 'meteor-tox.exe' : 'meteor-tox'
-const server = process.env.TEST_TOX_PORT
-  ? null
-  : spawn(resolve(binary), ['-local', '-port', port], { stdio: 'inherit' })
-const file = (f) => readFileSync(f, 'utf8')
+const server =
+  hosted || process.env.TEST_TOX_PORT
+    ? null
+    : spawn(resolve(binary), ['-local', '-port', port], { stdio: 'inherit' })
 const wait = async (fn, ms = 5000) => {
   const until = Date.now() + ms
   while (!(await fn())) {
@@ -25,102 +24,27 @@ const wait = async (fn, ms = 5000) => {
     await sleep(25)
   }
 }
-async function createClient(actor, wi) {
-  const { window, document } = parseHTML(
-    file('src/page.html').replace('<head>', '<head><meta name="meteor-tox" content="1">'),
-  )
-  const bundle = await build({
-    entryPoints: ['src/main.ts'],
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'cjs',
-    plugins: [
-      {
-        name: 'match-test',
-        setup(b) {
-          b.onLoad({ filter: /src[\\/]world\.ts$/ }, () => ({
-            contents: `import * as T from 'three';export {scene,floor} from './terrain'; export const camera=new T.PerspectiveCamera(),renderer={domElement:document.createElement('canvas')},resize=()=>{},render=()=>{},initWorld=()=>{}`,
-            loader: 'ts',
-          }))
-          b.onLoad({ filter: /src[\\/]assets\.ts$/ }, (e) => ({
-            contents: file(e.path).replace("typeof document === 'undefined'", 'true'),
-            loader: 'ts',
-          }))
-          b.onLoad({ filter: /src[\\/]main\.ts$/ }, (e) => ({
-            contents:
-              file(e.path).split('main().catch')[0] +
-              `\nopt.id=${actor}; opt.weapon=${wi};opt.mute=true;events();home(); globalThis.game={tick,view,hud,leaveRoom,get a(){return player},get b(){return rival},get net(){return match},get time(){return clock},get mode(){return mode},get count(){return countdown},get panel(){return panel}}`,
-            loader: 'ts',
-          }))
-        },
-      },
-    ],
-  })
-  const ctx = {
-    console,
-    Math,
-    performance,
-    window,
-    document,
-    atob,
-    TextEncoder,
-    TextDecoder,
-    location: { host },
-    innerWidth: 1280,
-    innerHeight: 720,
-    localStorage: { getItem: () => null, setItem: () => {} },
-    Audio: class {
-      play() {
-        return Promise.resolve()
-      }
-      pause() {}
-    },
-    WebSocket: class extends WebSocket {
-      constructor(url) {
-        super(url, { origin })
-      }
-    },
-    setTimeout: () => 0,
-    clearTimeout: () => {},
-    testAssets: JSON.parse(file('assets/data.json')),
-  }
-  vm.runInNewContext(bundle.outputFiles[0].text, ctx)
-  const el = (id) => document.getElementById(id)
-  el('flash').animate = () => {}
-  const key = (code, down = true) => {
-    const e = new window.Event(down ? 'keydown' : 'keyup', { cancelable: true })
-    Object.assign(e, { code, key: code })
-    window.dispatchEvent(e)
-  }
-  const press = (k) => {
-    key(k)
-    key(k, false)
-  }
-  const g = ctx.game
-  function turn() {
-    if (g.mode !== 'play') return
-    g.tick()
-    if (g.b) {
-      g.view(1 / 60)
-      g.hud()
-    }
-  }
-  return { g, el, key, press, turn }
-}
 let a, b
 try {
-  await wait(async () => {
-    try {
-      return (await (await fetch(origin + '/ready')).text()) === 'meteor-tox-1'
-    } catch {
-      return false
-    }
-  })
-  assert.equal((await fetch(origin + '/net/go.mod')).status, 404)
-  assert.ok((await (await fetch(origin + '/')).text()).includes('name="meteor-tox"'))
-  a = await createClient(0, 2)
-  b = await createClient(1, 1)
+  if (hosted) {
+    assert.equal((await fetch(origin + '/liuxing', { method: 'HEAD' })).status, 200)
+    assert.equal((await fetch(origin + '/liuxing/bridge')).status, 403)
+  } else {
+    await wait(async () => {
+      try {
+        return (await (await fetch(origin + '/ready')).text()) === 'meteor-tox-1'
+      } catch {
+        return false
+      }
+    })
+    assert.equal((await fetch(origin + '/net/go.mod')).status, 404)
+    assert.ok((await (await fetch(origin + '/')).text()).includes('name="meteor-tox"'))
+  }
+  a = await createClient(0, spear ? 1 : 2, host, hosted)
+  b = await createClient(spear ? 17 : 1, added ? 8 : 1, host, hosted)
+  // The guest's first async request needs an explicit user gesture.
+  const capture = b.canvas.requestPointerLock
+  b.canvas.requestPointerLock = () => Promise.reject(new Error('no user activation'))
   a.el('online').onclick()
   b.el('online').onclick()
   b.el('roomInput').value = 'bad'
@@ -134,7 +58,16 @@ try {
   b.el('roomInput').value = code
   b.el('btn1').onclick()
   await wait(() => a.g.net?.playing && b.g.net?.playing, 75000)
+  if (added) assert.equal(a.g.b.wi, 8)
   console.log('Both clients joined', a.g.net.link, b.g.net.link)
+  assert.ok(a.document.pointerLockElement === a.canvas)
+  b.g.hud()
+  assert.match(b.el('help').textContent, /点击画面固定鼠标/)
+  b.canvas.requestPointerLock = capture
+  b.canvas.dispatchEvent(
+    Object.assign(new b.window.Event('mousedown', { bubbles: true }), { button: 0 }),
+  )
+  assert.ok(b.document.pointerLockElement === b.canvas)
   assert.equal(a.g.time, 60)
   assert.equal(b.g.time, 60)
   assert.equal(a.g.a.wi, b.g.b.wi)
@@ -142,12 +75,47 @@ try {
   assert.equal(a.g.a.actor, b.g.b.actor)
   assert.equal(a.g.b.actor, b.g.a.actor)
   assert.ok(b.g.a.p.y > a.g.a.p.y)
+  // The spear fixture starts with a full host meter on both clients.
+  // All subsequent inputs go through the two actual Tox peers.
+  if (spear) a.g.a.rage = b.g.b.rage = 100
+  const phases = new Set()
+  const kickPath = []
   const snapshots = [new Map(), new Map()]
-  const presses = new Set()
+  // Sample keys against the input number. Simulation ticks may stall while
+  // waiting for the peer, but the local input queue continues to fill.
+  for (const [i, c] of [a, b].entries()) {
+    const net = c.g.net
+    const next = net.next.bind(net)
+    net.next = (sample) =>
+      next(() => {
+        const n = net.frame + net.local.length
+        if (!i && n === 136) c.key('KeyW')
+        if (!i && n === 163) c.key('KeyW', false)
+        if (!i && n === 167) c.press('KeyS')
+        if (!i && n === 170) c.press('KeyW')
+        if (spear) {
+          if (!i && n === 173) c.press('KeyW')
+          if (!i && n === 176) c.press('KeyJ')
+        } else {
+          if (!i && n === 172) c.press('KeyJ')
+          if (i && n === 310) c.press('KeyJ')
+          if (i && n === 370) c.press('KeyE')
+          if (!i && n === 387) c.key('KeyD')
+          if (!i && n === 393) c.press('Space')
+          if (!i && n === 402) {
+            c.key('KeyD', false)
+            c.press('KeyJ')
+          }
+        }
+
+        return sample()
+      })
+  }
   let checks = 0,
     didHit = false
-  const until = Date.now() + 23000
-  while (Math.min(a.g.net?.frame || 0, b.g.net?.frame || 0) < 430) {
+  const started = Date.now()
+  const until = started + (hosted ? 65000 : 31000)
+  while (Math.min(a.g.net?.frame || 0, b.g.net?.frame || 0) < frameCount) {
     if (!a.g.net || !b.g.net || Date.now() > until)
       throw Error(
         'match interrupted ' +
@@ -155,19 +123,14 @@ try {
       )
     for (const [i, c] of [a, b].entries()) {
       const n = c.g.net.frame
-      if (!c.g.count && !presses.has(i + '-' + n)) {
-        presses.add(i + '-' + n)
-        if (!i && n === 124) c.key('KeyW')
-        if (!i && n === 151) c.key('KeyW', false)
-        if (!i && n === 155) c.press('KeyS')
-        if (!i && n === 158) c.press('KeyW')
-        if (!i && n === 160) c.press('KeyJ')
-        if (i && n === 298) c.press('KeyJ')
-        if (i && n === 358) c.press('KeyE')
-      }
       c.turn()
       if (!c.g.net || c.g.net.frame === n) continue
       const list = i ? [c.g.b, c.g.a] : [c.g.a, c.g.b]
+      if (!i && list[0].id === 338 && list[0].jump > 0) kickPath.push(list[0].p.clone())
+      if (spear && list[0].castingSpear) {
+        phases.add(list[0].id)
+        assert.equal(list[0].rage, 0)
+      }
       if (list[0].id === 305 && list[1].hp < 200) didHit = true
       const state = list.map((f) => [f.id, f.wi, f.hpUnits, f.rage, f.p.x, f.p.y, f.jump, f.face])
       snapshots[i].set(n, state)
@@ -179,12 +142,23 @@ try {
     }
     await sleep(16)
   }
-  assert.ok(checks >= 430)
-  assert.ok(didHit, 'guest must take damage from SW')
-  assert.ok(b.g.a.rage > 0)
-  assert.equal(b.g.a.wi, 2)
+  if (hosted) console.log('Simulation time (ms)', Date.now() - started)
+  assert.ok(checks >= frameCount)
+  if (spear) {
+    assert.deepEqual([...phases], [293, 294])
+    assert.deepEqual([a.g.a.strikes, b.g.a.hpUnits, b.g.a.rage], [5, 1495, 64])
+  } else {
+    assert.ok(didHit, 'guest must take damage from SW')
+    assert.ok(b.g.a.rage > 0)
+    assert.equal(b.g.a.wi, added ? 0 : 2)
+    assert.ok(kickPath.length > 10 && kickPath[0].distanceTo(kickPath[10]) > 5, 'moving air kick')
+  }
   console.log(checks, 'matched frames, guest HP', b.g.a.hp, 'rage', b.g.a.rage)
-  a.press('Escape')
+  for (const client of [a, b]) assert.ok(client.document.pointerLockElement === client.canvas)
+  if (spear) a.press('Escape')
+  else a.pointer(null) // Browser consumed Escape before keydown.
+  assert.ok(!a.document.pointerLockElement && a.g.net?.playing)
+  assert.match(a.el('notice').textContent, /再按一次 Esc/)
   a.press('Escape')
   await wait(() => !b.g.net)
   assert.ok(b.el('reason').textContent.includes('离开'))

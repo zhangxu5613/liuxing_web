@@ -45,7 +45,10 @@ class Layer {
     if (!this.frames.length) return
     const map = this.frames[0]
     if (kind === 'PARTICLE') {
-      const count = Math.min(track.count, Math.ceil(track.rate * track.life[1]))
+      // The landing dust in the reaction clips is emitted in a single burst.
+      const count = track.rate
+        ? Math.min(track.count, Math.ceil(track.rate * track.life[1]))
+        : track.count
       for (let j = 0; j < count; j++) {
         const sprite = new T.Sprite(new T.SpriteMaterial({ ...light, map }))
         this.particles.push(sprite)
@@ -88,7 +91,7 @@ class Layer {
     const to = this.end ? new V().setFromMatrixPosition(this.end.matrixWorld).applyMatrix4(inv) : null
     for (let i = 0; i < count; i++) {
       const sprite = this.particles[i]
-      const birth = (Math.floor((elapsed * rate - i) / count) * count + i) / rate
+      const birth = rate ? (Math.floor((elapsed * rate - i) / count) * count + i) / rate : 0
       const seed = (i * 0.618034) % 1
       const age = elapsed - birth,
         lifeTime = T.MathUtils.lerp(life[0], life[1], seed)
@@ -107,6 +110,9 @@ class Layer {
       sprite.scale.setScalar(T.MathUtils.lerp(size[0], size[1], seed))
       sprite.material.map = this.frames[Math.floor(age * 30) % this.frames.length]
       sprite.material.color.fromArray(k, 11)
+      // ZS4.TGA in the compact pack is a transparent 1×1 image.
+      // Tint its neutral replacement to match the P07 hit mist.
+      if (texture === 'zs4.tga') sprite.material.color.setRGB(0.8, 0.015, 0.01)
       sprite.material.opacity = k[14] * (1 - u) * (texture === 'zs2.tga' ? 0.12 : 0.65)
     }
   }
@@ -122,6 +128,16 @@ class Layer {
     const x = Math.abs(this.scale.x),
       y = Math.abs(this.scale.y),
       z = Math.abs(this.scale.z)
+    if (kind === 'DONUT') {
+      // An EF donut expands on the local XY plane. The Z scale is its
+      // half-depth. A horizontal ring must not be treated as an XZ card.
+      const radial = Math.hypot(p.x, p.y)
+      return (
+        Math.abs(p.z) <= z + r &&
+        radial <= Math.max(a, b) * Math.max(x, y) + r &&
+        radial + r >= Math.min(a, b) * Math.min(x, y)
+      )
+    }
     if (kind === 'SPHERE')
       return (p.x / (a * x + r)) ** 2 + (p.y / (a * y + r)) ** 2 + (p.z / (a * z + r)) ** 2 <= 1
     if (kind === 'CYLINDER') {
@@ -152,6 +168,13 @@ export class PoseFx {
     const sockets = new Map<string, T.Object3D>(rig.bones.map((b) => [b.name.toLowerCase(), b]))
     sockets.set('d_wpnrs', rig.blade)
     sockets.set('d_wpnre', rig.tip)
+    sockets.set('d_wpnl', rig.leftBlade)
+    sockets.set('d_wpnr', rig.blade)
+    sockets.set('d_wpnlp', rig.leftSocket)
+    sockets.set('d_wpnrp', rig.socket)
+    sockets.set('d_wpnls', rig.leftBlade)
+    sockets.set('d_wpnle', rig.leftTip)
+    for (const b of rig.bones) sockets.set(b.name.toLowerCase().replaceAll(' ', '_'), b)
     sockets.set('d_base', rig.group)
     sockets.set('character', rig.group)
     sockets.set('d_top', rig.bones[13])
@@ -174,7 +197,9 @@ export class PoseFx {
       if (
         layer.anchor.parent === this.rig.group ||
         !(layer.anchor.parent instanceof T.Group) ||
-        [this.rig.blade, this.rig.tip].includes(layer.anchor.parent as T.Group)
+        [this.rig.blade, this.rig.tip, this.rig.leftBlade, this.rig.leftTip].includes(
+          layer.anchor.parent as T.Group,
+        )
       )
         layer.anchor.updateMatrixWorld(true)
     for (const layer of this.layers) layer.emit(t)

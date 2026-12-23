@@ -1,4 +1,5 @@
-import { Match, type Loadout, decodeInput, encodeInput, invitation } from './online'
+import { skies, forms, listFor, formLight } from './commands'
+import { Match, type Loadout, decodeInput, encodeInput, hosted, invitation } from './online'
 import { books, Directions, names, entry, costs } from './commands'
 import { data, V, ready, weapons } from './assets'
 import { initWorld, floor, render, resize, camera, scene, renderer } from './world'
@@ -49,6 +50,9 @@ let mode = 'home',
   dummyGuard = false,
   training = false
 let yaw = 0,
+  followYaw = 0,
+  followSpeed = 0,
+  orbit = 0,
   pitch = 0.24,
   sideView = 0,
   cameraYaw = 0,
@@ -112,6 +116,7 @@ function strike() {
     player.wi,
     player.jumps > 0 && player.jump > 0,
     player.state === 'attack' ? player.id : 0,
+    player.rig.form,
   )
   lastInput = (input.code ? input.code.split('').join(' → ') + ' + ' : '') + '攻击'
   pressOnce(match?.playing ? '!' + input.code : input.command)
@@ -288,7 +293,9 @@ function lobby() {
   modal(
     'network',
     '联机对战',
-    '<p>四方阵　·　双人对战　·　Tox 加密连接</p>' +
+    (hosted
+      ? '<p>四方阵　·　双人对战　·　网站房间</p>'
+      : '<p>四方阵　·　双人对战　·　Tox 加密连接</p>') +
       select('id', '侠客', data.names) +
       select(
         'weapon',
@@ -300,7 +307,11 @@ function lobby() {
       select('seconds', '建房时限', ['一分钟', '两分钟', '五分钟'], [60, 120, 300]) +
       '<p>房主创建后复制房间 ID 发给好友。加入后自动开战，时限由房主决定。</p>' +
       '<input id="roomInput" class="room-code" aria-label="房间 ID" autocomplete="off" autocapitalize="off" maxlength="90" spellcheck="false" placeholder="加入好友时粘贴房间 ID">' +
-      '<p id="roomHint" role="status">直连会向对手显示 IP 地址，请只邀请信任的人。</p>',
+      '<p id="roomHint" role="status">' +
+      (hosted
+        ? '双方在本站联机，输入通过服务器转发。房间 ID 仅限本站使用。'
+        : '直连会向对手显示 IP 地址，请只邀请信任的人。') +
+      '</p>',
     [
       ['创建房间', () => connectRoom('')],
       ['加入房间', joinRoom],
@@ -396,7 +407,9 @@ function networkBack() {
     hide()
     return
   }
-  if (!match?.playing || death) return
+  if (!match?.playing) return
+  release()
+  if (death) return
   if (performance.now() < confirmLeave) {
     home()
     return
@@ -474,7 +487,7 @@ function linksFor(wi: number, id: number) {
   if (!clip?.links?.length || player.link) return ''
   if (!player.linkWindow)
     return player.f + clip.start < clip.chain[0][0] ? '等待衔接窗口' : '衔接窗口已关闭'
-  const primary = weapons[wi].light[0]
+  const primary = wi === 6 ? formLight[player.rig.form] : weapons[wi].light[0]
   const seen = new Set<number>()
   const commands = []
   for (const target of clip.links) {
@@ -482,11 +495,11 @@ function linksFor(wi: number, id: number) {
     if (seen.has(root) || (costs[root] || 0) > player.rage) continue
     seen.add(root)
     const key =
-      root === primary || root === 260
+      root === primary || root === skies[wi][0][1]
         ? '平攻'
         : [265, 282].includes(root)
           ? 'S'
-          : books[wi].find((row) => row[1] === root)?.[0]
+          : [...listFor(wi, player.rig.form), ...skies[wi]].find((row) => row[1] === root)?.[0]
     if (key) commands.push(key)
   }
   if (!commands.length) return ''
@@ -498,8 +511,30 @@ function book() {
     '在衔接窗口内点按普攻，依次使出乱草、巧篆、重隶。空中可接轻行、正楷，空中 S 攻击为刻铭。S 后再攻接风残草尽，重复 SW、WW 分别接孤雁回、忌秋风。',
     '在衔接窗口内点按普攻，依次使出刺、进、挑。空中攻击为空踢，空中 S 攻击为坠，再按攻击接跋扈飞扬。',
     '在衔接窗口内点按普攻，依次使出蚀月斩、吞日斩、殒星斩。空中攻击为空踢，空中 S 攻击为落崖险。重复 WW、SS 分别接人仰马翻、赤兔穷追。',
+    '平攻三段。连续 W、S 可接马分鬃、跨虎步。空中平攻、W、S 各有两段。',
+    '平攻两段，连续 W 接旱魃。空中平攻三段。',
+    '大锤平攻为金刚洞月。',
+    '持刀平攻三段，连续 S 接土龙。持枪平攻为劈。拔刀平攻依次为破喉击、贪噬、弧月。',
+    '平攻三段。空中平攻依次为跃虎脚、飞虎脚。',
+    '平攻或空中平攻各两段。重复 WS 接忍刀后拉，重复 SWW 接环杀。',
   ][i]
-  const list = books[i]
+  const rows =
+    i === 6
+      ? forms.flatMap((r, n) =>
+          r.map(
+            ([seq, id, name, cost]) =>
+              [seq, id, ['刀', '枪', '拔'][n] + ' · ' + name, cost] as (typeof r)[number],
+          ),
+        )
+      : books[i]
+  const list = [
+    ...rows,
+    ...(i < 3
+      ? []
+      : skies[i].map(
+          ([seq, id, name, cost]) => [seq || 'J', id, '空 · ' + name, cost] as (typeof rows)[number],
+        )),
+  ]
     .map(
       ([seq, id, name, cost]) =>
         '<div><kbd>' +
@@ -520,7 +555,7 @@ function book() {
       extra +
       (i === 2 ? ' S W 攻击后再按一次攻击，接殒星斩。' : '') +
       '</p>',
-    [['返回', hide]],
+    [['返回', resume]],
   )
 }
 function guide() {
@@ -536,9 +571,9 @@ function guide() {
       ['防御　／　翻滚', '按住右键或 K　／　Shift'],
       ['重击　／　突进', 'L　／　I'],
       ['满怒必杀　／　切换兵器', 'R　／　E'],
-      ['锁定或解锁　／　自由转向', 'Q　／　鼠标或方向键'],
+      ['转动视角　／　锁定或解锁对手', '移动鼠标　／　Q'],
       ['镜头远近　／　复位满怒（修炼）', '滚轮　／　T'],
-      ['暂停　／　全屏　／　声音', 'Esc 或 P　／　F　／　M'],
+      ['释放鼠标并暂停　／　全屏　／　声音', 'Esc 或 P　／　F　／　M'],
       ['动作帧与命中统计', 'F3'],
     ]
       .map(([a, b]) => row(a, b))
@@ -582,11 +617,57 @@ function settings() {
   )
   bind(['music', 'sfx', 'sens', 'quality', 'lock'])
 }
-function release() {
+// Pointer lock is independent of Q (target tracking). The browser can
+// consume Escape and notify the game only through pointerlockchange.
+let mouseState: 'free' | 'pending' | 'retrying' | 'captured' | 'fallback' = 'free'
+function captureFailed() {
+  if (mouseState === 'pending') mouseState = 'free'
+  else if (mouseState === 'retrying') {
+    mouseState = 'fallback'
+    tip('浏览器未允许固定鼠标，可继续移动鼠标或用方向键转动视角')
+  }
+}
+function captureMouse(fromClick = false) {
+  if (mode !== 'play' || panel || death || document.hidden) return
+  if (mouseState !== 'free') return
+  if (!renderer.domElement.requestPointerLock) {
+    mouseState = 'fallback'
+    return
+  }
+  mouseState = fromClick ? 'retrying' : 'pending'
+  try {
+    renderer.domElement.requestPointerLock()?.catch(captureFailed)
+  } catch {
+    captureFailed()
+  }
+}
+function pointerChanged() {
+  if (document.pointerLockElement === renderer.domElement) {
+    // A delayed response may arrive after opening a menu or switching tabs.
+    if (mouseState === 'free' || document.hidden || panel || mode !== 'play') return release()
+    mouseState = 'captured'
+    $('hud').classList.add('captured')
+    return
+  }
+  if (mouseState !== 'captured') return
+  if (match?.playing && !document.hidden && document.hasFocus()) networkBack()
+  else if (match || death) release()
+  else pause()
+}
+function clearInput() {
   keys.clear()
   directions.clear()
   pressed = ''
-  if (document.pointerLockElement) document.exitPointerLock()
+}
+function release() {
+  clearInput()
+  mouseState = 'free'
+  $('hud').classList.remove('captured')
+  if (document.pointerLockElement === renderer.domElement) document.exitPointerLock()
+}
+function resume() {
+  hide()
+  captureMouse()
 }
 function pause() {
   if (mode !== 'play' || death) return
@@ -598,7 +679,7 @@ function pause() {
       row('命中次数', player.strikes) +
       row('造成伤害', player.damage),
     [
-      ['继续', hide],
+      ['继续', resume],
       ['重新开始', () => begin(training)],
       ['操作指南', guide],
       ['设置', settings],
@@ -643,7 +724,7 @@ function home() {
   audio()
 }
 function begin(practice, wi = opt.weapon, opponent?: Loadout) {
-  release()
+  clearInput()
   hide()
   effects(0, true)
   player?.dispose()
@@ -671,7 +752,7 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   // Decode the compact steel impacts before the first collision.
   for (const weapon of weapons)
     for (let i = 1; i <= 3; i++) {
-      const key = 'w0' + weapon.id + 'grd0' + i
+      const key = 'w' + String(weapon.id).padStart(2, '0') + 'grd0' + i
       if (data.sounds[key] && !sfxPool[key]) sfxPool[key] = [new Audio(data.sounds[key])]
     }
   if (practice) player.rage = data.rules.rageLimit
@@ -680,10 +761,12 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   $('float').innerHTML = ''
   document.body.classList.add('play')
   yaw = guest ? Math.PI : 0
+  orbit = 0
   sideView = 0
   pitch = 0.255
   zoom = 100
   emit('note', training ? '武学修炼' : '出阵')
+  captureMouse()
   audio()
   fit()
   view(0, true)
@@ -749,7 +832,7 @@ function tick() {
   if (countdown > 0) {
     countdown--
     if (!countdown) {
-      release()
+      clearInput()
       emit('note', '出阵')
     }
     return
@@ -807,13 +890,29 @@ function tick() {
 }
 function view(t, instant = false) {
   const delta = rival.p.clone().sub(player.p),
-    dist = delta.length()
+    dist = delta.length(),
+    bearing = angle(delta)
   if (locked) {
     // Crossing a locked target reverses the bearing. Limit angular speed
     // while the blade travels past, without steering the attack itself.
-    const turn = diff(angle(delta), yaw) * Math.min(1, t * 10)
+    const turn = diff(bearing, yaw) * Math.min(1, t * 10)
     yaw += player.bladeFinish || rival.bladeFinish ? clamp(turn, -5 * t, 5 * t) : turn
   } else yaw += t * 2.3 * (Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')))
+  // When a jump crosses the target, its bearing can flip by pi in one tick.
+  // Ease the camera around the duel independently of movement and attack aim.
+  if (instant || !locked) {
+    followYaw = yaw
+    followSpeed = 0
+  } else if (t > 0) {
+    const gap = diff(bearing, followYaw)
+    const speed = clamp(gap * 10, -5, 5)
+    followSpeed += (speed - followSpeed) * (1 - Math.exp(-t * 36))
+    followYaw += followSpeed * t
+    if (Math.abs(gap) < 0.0001 && Math.abs(followSpeed) < 0.001) {
+      followYaw += diff(bearing, followYaw)
+      followSpeed = 0
+    }
+  }
   pitch = clamp(pitch + t * (Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'))), -0.04, 0.65)
   const a = player.p.clone()
   // Keep the blade overhead and the landing area in the same shot. In free
@@ -837,7 +936,7 @@ function view(t, instant = false) {
   }
   sideView += (progress - sideView) * (1 - Math.exp(-t * 7))
   if (sideView < 0.0001 && !progress) sideView = 0
-  cameraYaw = yaw + sideView * 1.04
+  cameraYaw = followYaw + orbit + sideView * 1.04
   cameraPitch = pitch * (1 - sideView * 0.54)
   a.z += sideView * 2
   const dir = direction(cameraYaw),
@@ -871,7 +970,7 @@ function hud() {
   for (const f of [player, rival]) {
     const node = $(f === player ? 'own' : 'foe')
     label(node.querySelector('b'), f === rival && training ? f.name + ' · 陪练' : f.name)
-    label(node.querySelector('span'), f.weapon.name + '　气血 ' + f.hp + '　怒气 ' + f.rage)
+    label(node.querySelector('span'), f.label + '　气血 ' + f.hp + '　怒气 ' + f.rage)
     node.querySelector<HTMLElement>('.bar i')!.style.width = (100 * f.hp) / f.maxHp + '%'
     node.querySelector<HTMLElement>('.rage i')!.style.width = (100 * f.rage) / data.rules.rageLimit + '%'
   }
@@ -914,14 +1013,17 @@ function hud() {
             ? '方向组合 + 左键 / J　·　H 查看招式'
             : '',
   )
+  // An asynchronous match start may have no user activation left.
+  const needsClick = !death && mouseState === 'free' && !!renderer.domElement.requestPointerLock
   label(
     $('help'),
-    hints ||
+    (needsClick && '点击画面固定鼠标') ||
+      hints ||
       'W 前跑　A S D 走步　左键 连击　右键 防御　' +
         (match ? '' : 'H 招式表　') +
         'E 换兵器　Q ' +
         (locked ? '解锁' : '锁定') +
-        (match ? '　Esc 退出' : '　Esc 暂停'),
+        (match ? '　Esc 释放鼠标 · 连按两次退出' : '　Esc 暂停并释放鼠标'),
   )
   $('stats').hidden = !debug
   if (debug)
@@ -989,7 +1091,7 @@ function change(n) {
   preview()
 }
 function swap() {
-  opt.weapon = (opt.weapon + 1) % 3
+  opt.weapon = (opt.weapon + 1) % weapons.length
   preview()
   sound('changewp')
 }
@@ -1015,9 +1117,11 @@ function events() {
     }
   }
   window.addEventListener('pointerdown', unlock, true)
+  document.addEventListener('pointerlockchange', pointerChanged)
+  document.addEventListener('pointerlockerror', captureFailed)
   $('overlay').addEventListener('click', (e) => {
     if (e.target === $('overlay') && (panel === 'waiting' || panel === 'network')) return networkBack()
-    if (e.target === $('overlay') && panel !== 'end') panel === 'pause' ? hide() : back()
+    if (e.target === $('overlay') && panel !== 'end') panel === 'pause' ? resume() : back()
   })
   window.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).closest?.('button')) sound('ok')
@@ -1034,14 +1138,14 @@ function events() {
     if (match?.playing && (c === 'KeyH' || countdown > 0)) return
     if (c === 'Escape' || c === 'KeyP') {
       if (panel === 'end') return
-      if (panel) ['pause', 'book'].includes(panel) ? hide() : back()
+      if (panel) ['pause', 'book'].includes(panel) ? resume() : back()
       else pause()
       return
     }
     if (c === 'KeyM') return mute()
     if (c === 'KeyF') return fullscreen()
     if (c === 'KeyH' && !death && mode !== 'end' && (!panel || panel === 'book')) {
-      if (panel) hide()
+      if (panel) resume()
       else {
         release()
         book()
@@ -1076,12 +1180,10 @@ function events() {
     if (c === 'F3') debug = !debug
     if (c === 'KeyQ') {
       locked = !locked
-      if (locked && document.pointerLockElement) document.exitPointerLock()
       if (!locked) {
+        yaw = followYaw + orbit
+        orbit = 0
         tip('自由视角 · 移动鼠标或按方向键')
-        try {
-          renderer.domElement.requestPointerLock()?.catch(() => {})
-        } catch {}
       }
     }
     const action = {
@@ -1100,16 +1202,27 @@ function events() {
     if (keys.delete(e.code) && /^Key[WASD]$/.test(e.code)) directions.release(e.code[3])
   })
   window.addEventListener('mousedown', (e) => {
-    if (mode !== 'play' || panel || death || countdown) return
+    if (mode !== 'play' || panel || death) return
+    if (e.target === renderer.domElement && mouseState === 'free') {
+      confirmLeave = 0
+      // A click to return to the game must not start an attack.
+      captureMouse(true)
+      if (renderer.domElement.requestPointerLock) return
+    }
+    if (countdown) return
     keys.add('Mouse' + e.button)
     if (e.button === 0) strike()
   })
   window.addEventListener('mouseup', (e) => keys.delete('Mouse' + e.button))
   window.addEventListener('mousemove', (e) => {
-    if (mode !== 'play' || panel) return
+    if (mode !== 'play' || panel || death) return
+    if (mouseState !== 'captured' && mouseState !== 'fallback') return
     const scale = (opt.sens + 10) * 0.000057
-    if (!locked) yaw += clamp(e.movementX, -80, 80) * scale
-    if (!locked || e.buttons === 4) pitch = clamp(pitch + e.movementY * scale, -0.04, 0.65)
+    const dx = clamp(e.movementX, -80, 80) * scale
+    // Orbit the duel without changing target aim or the WASD heading.
+    if (locked) orbit = diff(orbit + dx, 0)
+    else yaw += dx
+    pitch = clamp(pitch + clamp(e.movementY, -80, 80) * scale, -0.04, 0.65)
   })
   window.addEventListener('wheel', (e) => {
     if (!panel && mode === 'play') zoom = clamp(zoom + e.deltaY * 0.09, 70, 165)
@@ -1119,12 +1232,8 @@ function events() {
   })
   window.addEventListener('resize', fit)
   window.addEventListener('blur', () => {
-    if (match) {
-      release()
-      return
-    }
-    keys.clear()
-    if (!panel) pause()
+    if (match || death) release()
+    else if (!panel) pause()
   })
   window.addEventListener('pagehide', leaveRoom)
   document.addEventListener('visibilitychange', audio)
@@ -1140,7 +1249,7 @@ function loop(ms) {
     time += t
     if (mode === 'home') {
       player.rig.group.rotation.z = -0.89 + 0.12 * Math.sin(time * 0.72)
-      player.rig.pose(6 + opt.weapon, (time * 30) % player.length, t)
+      player.rig.pose(player.rig.idle, (time * 30) % player.length, t)
     } else if (mode === 'play') {
       accum += t
       while (accum >= dt && !panel) {

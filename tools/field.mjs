@@ -28,7 +28,13 @@ function match(r, i, requireDamage = true) {
     w = weapons[owner(k)],
     [lo, hi] = i ? r.follow : r.hit
   const damage =
-    w.stats.attack + Math.trunc((w.stats.attack * (move.combat.attackPercent - 100)) / 100) - 15
+    w.stats.attack +
+    Math.trunc(
+      Math.fround(
+        w.stats.attack * Math.fround(Math.fround(move.combat.attackPercent * data.rules.percent) - 1),
+      ),
+    ) -
+    15
   return r.reactions.find(
     ([t, pose, push, stun, weapon]) =>
       weapon === w.id &&

@@ -1,3 +1,4 @@
+import { refineSkin, curvedSkin } from './refine'
 import * as T from 'three'
 const headless = typeof document === 'undefined'
 export const data = headless
@@ -26,7 +27,10 @@ for (const clip of [
 ]) {
   const buf = Uint8Array.from(atob(clip.frames), (c) => c.charCodeAt(0))
   clip.frames = new Float32Array(buf.buffer)
+  if (clip.left)
+    clip.left = new Float32Array(Uint8Array.from(atob(clip.left), (c) => c.charCodeAt(0)).buffer)
 }
+export const stances = [6, 7, 8, 4, 5, 9, 401, 400, 404]
 export const weapons = [
   {
     name: '长剑',
@@ -70,6 +74,29 @@ export const weapons = [
     stats: data.weapons[2].stats,
     guard: data.rules.guards[2],
   },
+  ...(
+    [
+      ['双刺', 8, 14, 36, [230, 231, 232], 243, 240, 226, 244, ['十字鞭', '玉女穿梭', '合太极']],
+      ['匕首', 1, 16, 35, [248, 249], 253, 250, 245, 259, ['曹沫举鼎', '夜叉', '阎罗']],
+      ['重锤', 4, 28, 46, [315], 320, 319, 338, 325, ['墨云鹤游空', '下山虎', '俯爆压头灯']],
+      ['乾坤刀', 9, 23, 43, [432, 433, 434], 438, 430, 458, 451, ['邪蛇', '持枪式', '死斗']],
+      ['指虎', 10, 4, 30, [407, 408, 409], 418, 415, 405, 421, ['虎王崩击', '奔虎箭疾', '虎王虐袭杀']],
+      ['忍刀', 11, 20, 42, [461, 462], 464, 463, 478, 473, ['忍横斩', '忍跃斩', '忍暴怒爆弹']],
+    ] as [string, number, number, number, number[], number, number, number, number, string[]][]
+  ).map(([name, id, reach, range, light, heavy, thrust, air, ult, names], i) => ({
+    name,
+    id,
+    reach,
+    range,
+    light,
+    heavy,
+    thrust,
+    air,
+    ult,
+    names,
+    stats: data.weapons[i + 3].stats,
+    guard: data.rules.guards[i + 3],
+  })),
 ]
 const cache = new Map()
 export function geometry(m, skin = false, ground = false) {
@@ -101,14 +128,16 @@ export function geometry(m, skin = false, ground = false) {
       color: !map ? 0x435661 : ground ? 0xa2b6c7 : 0xffffff,
       emissive: map ? 0xffffff : 0,
       emissiveMap: map,
-      emissiveIntensity: ground ? 0.07 : skin ? 0.36 : 0.48,
+      emissiveIntensity: ground ? 0.07 : skin ? 0.23 : 0.48,
     })
+    if (skin) mat.onBeforeCompile = curvedSkin
     g.addGroup(idx.length, ii.length, materials.length)
     materials.push(mat)
     idx.push(...ii)
   }
   g.setIndex(idx)
   g.computeVertexNormals()
+  if (skin) refineSkin(g)
   cache.set(m, [g, materials])
   return [g, materials]
 }
@@ -146,6 +175,10 @@ export class Rig {
   group = new T.Group()
   bones: T.Bone[] = []
   mesh: T.SkinnedMesh
+  leftSocket = new T.Group()
+  leftBlade = new T.Group()
+  leftTip = new T.Group()
+  form = 0
   socket = new T.Group()
   blade = new T.Group()
   tip = new T.Group()
@@ -179,34 +212,50 @@ export class Rig {
     }
     this.mesh.updateMatrixWorld(true)
     this.mesh.bind(new T.Skeleton(this.bones))
+    this.bones[17].add(this.leftSocket)
+    this.leftSocket.add(this.leftBlade)
     this.bones[25].add(this.socket)
     this.socket.add(this.blade)
     this.equip(0)
   }
-  equip(i) {
+  get idle() {
+    return stances[this.weapon] + this.form
+  }
+  get model() {
+    const m = data.weapons[this.weapon]
+    return this.weapon === 6 ? (this.form === 0 ? m.forms[1] : this.form === 1 ? m.forms[0] : m) : m
+  }
+  equip(i, form = 0) {
     this.weapon = i
-    this.blade.clear()
-    const [g, m] = geometry(data.weapons[i])
-    const mesh = new T.Mesh(g, m)
-    mesh.castShadow = true
-    this.blade.add(mesh, this.tip)
-    this.tip.position.set(i === 1 ? 3.676 : 0, i === 1 ? -31.95 : -weapons[i].reach, 0)
+    this.form = form
+    const show = (blade: T.Group, tip: T.Group, model: any) => {
+      blade.clear()
+      if (!model) return
+      const [g, m] = geometry(model)
+      const mesh = new T.Mesh(g, m)
+      mesh.castShadow = true
+      blade.add(mesh, tip)
+      const { lo, hi } = model.box
+      tip.position.set(
+        i === 1 ? 3.676 : 0,
+        i === 1 ? -31.95 : i < 3 ? -weapons[i].reach : Math.abs(hi[1]) > Math.abs(lo[1]) ? hi[1] : lo[1],
+        0,
+      )
+    }
+    show(this.blade, this.tip, this.model)
+    show(this.leftBlade, this.leftTip, this.model.left)
   }
   // Store the displayed pose once, including the two animated weapon transforms.
   // Restoring this snapshot keeps the blend independent of previous render samples.
   capturePose() {
-    const rotations = [...this.bones, this.socket, this.blade].map((node) => node.quaternion.clone())
-    const root = this.bones[0].position.clone()
-    const socket = this.socket.position.clone()
-    const blade = this.blade.position.clone()
-    return () => {
-      this.bones[0].position.copy(root)
-      this.socket.position.copy(socket)
-      this.blade.position.copy(blade)
-      this.bones.forEach((node, i) => node.quaternion.copy(rotations[i]))
-      this.socket.quaternion.copy(rotations[this.bones.length])
-      this.blade.quaternion.copy(rotations[this.bones.length + 1])
-    }
+    const nodes = [...this.bones, this.socket, this.blade, this.leftSocket, this.leftBlade]
+    const rotations = nodes.map((n) => n.quaternion.clone())
+    const positions = nodes.map((n) => n.position.clone())
+    return () =>
+      nodes.forEach((n, i) => {
+        n.position.copy(positions[i])
+        n.quaternion.copy(rotations[i])
+      })
   }
   pose(id: number, frame: number, dt: number, instant = false, weight?: number) {
     this.revision++
@@ -232,6 +281,17 @@ export class Rig {
     turn(this.socket, 126)
     move(this.blade, 130)
     turn(this.blade, 133)
+    if (clip.left && this.model.left) {
+      const l = clip.left,
+        A = k * 14,
+        B = Math.min(k + 1, clip.end - clip.start) * 14
+      const left = (node: T.Group, j: number) => {
+        node.position.lerp(p.fromArray(l, A + j).lerp(v.fromArray(l, B + j), h), b)
+        node.quaternion.slerp(rotation(q, l, A + j + 3).slerp(rotation(r, l, B + j + 3), h), b)
+      }
+      left(this.leftSocket, 0)
+      left(this.leftBlade, 7)
+    }
     this.group.updateMatrixWorld(true)
   }
   dispose() {

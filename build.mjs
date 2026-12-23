@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { createRequire } from 'node:module'
 const base = path.resolve(process.env.BUILD_ROOT || '.')
 const req = createRequire(path.join(base, 'package.json'))
@@ -25,4 +26,9 @@ page = page
   .replace('/*GAME*/', () => js.replace(/<\/script/gi, '<\\/script'))
   .replace('/*DATA*/', () => read('assets/data.json').replaceAll('<', '\\u003c'))
 page = page.replace('LICENSES', () => ['vendor/OFL.txt', 'vendor/three-LICENSE'].map(read).join('\n'))
-fs.writeFileSync('流星蝴蝶剑.html', page)
+if (process.argv.includes('--hosted')) {
+  page = page.replace('<head>', '<head><meta name="meteor-tox" content="hosted">')
+  fs.mkdirSync('dist/liuxing', { recursive: true })
+  fs.writeFileSync('dist/liuxing/index.html', page)
+  fs.writeFileSync('dist/liuxing/index.html.gz', gzipSync(page, { level: 9 }))
+} else fs.writeFileSync('流星蝴蝶剑.html', page)

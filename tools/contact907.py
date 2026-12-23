@@ -1,5 +1,5 @@
 """Measure 9.07 MRC contacts, with no dependency on the web combat engine.
-python3 tools/contact907.py ../../work/records ../../work/records45
+python3 tools/contact907.py ../../work/records ../../work/records45 [--spear]
 """
 import hashlib
 import json
@@ -15,7 +15,12 @@ from statistics import median
 manifest = json.loads(Path(__file__).with_name("field.json").read_text())["files"]
 paths = {f.stem: f for arg in sys.argv[1:] for f in Path(arg).glob("*.mrc")}
 Sample = namedtuple("Sample", "t pose seq x y z")
-front = {90: 295, 91: 296, 96: 297, 95: 305}
+front = {90: [295], 91: [296], 96: [297], 95: [305]}
+spear = "--spear" in sys.argv
+if spear:
+    front = {90: [279, 338], 91: [280, 281, 284, 286], 100: [285, 289, 562],
+             103: [286, 289, 291, 292, 293, 294, 563, 571], 97: [283, 287],
+             98: [287, 288], 96: [290], 110: [288], 114: [282]}
 results = defaultdict(list)
 pressure = []
 
@@ -70,7 +75,7 @@ def measure(file, actors):
         for (pose, _), group in groupby(track, lambda p: (p.pose, p.seq)):
             action = list(group)
             start, end = end, end + len(action)
-            if pose not in front and pose not in (16, 17, 18):
+            if pose not in front and (spear or pose not in (16, 17, 18)):
                 continue
             if len(action) < 2 or start < 2 or end >= len(track) - 2:
                 continue
@@ -87,7 +92,16 @@ def measure(file, actors):
                     continue
                 # Nearby concurrent attack and victim pose are evidence of a
                 # possible pairing. MRC positions alone do not prove causality.
-                if not any(a.pose == front[pose] and abs(a.t-first.t) < .15 and
+                if spear:
+                    candidates = [a for a in nearby if a.pose in front[pose] and abs(a.t-first.t) < .15
+                                  and abs(a.z-prev.z) < 12 and distance(a, prev) < 110]
+                    if candidates:
+                        a = min(candidates, key=lambda p: abs(p.t-first.t))
+                        target = after.pose if 90 <= after.pose <= 118 else 0
+                        tag = f"{a.pose}>{pose}>{target}"
+                        results[tag].append((after.t-first.t, distance(prev, after)))
+                    continue
+                if not any(a.pose in front[pose] and abs(a.t-first.t) < .15 and
                            abs(a.z-prev.z) < 8 and distance(a, prev) < 58 for a in nearby):
                     continue
                 tag = str(pose)
@@ -107,6 +121,8 @@ print("files", len(manifest))
 for pose, values in sorted(results.items()):
     duration, travel = zip(*values)
     print(pose, len(values), round(1000 * median(duration)), "ms", round(median(travel), 2))
+if spear:
+    sys.exit(0)
 for name, t, gaps, speed in pressure:
     print(name, t, len(gaps), round(median(gaps), 2), round(speed, 2))
 print("contact", round(median(g for _, _, gaps, _ in pressure for g in gaps), 2),

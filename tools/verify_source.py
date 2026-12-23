@@ -10,14 +10,18 @@ pack = json.loads((Path(__file__).resolve().parents[1]/'assets/data.json').read_
 moves = {int(k): c for k,c in pack['moves'].items() if 'combat' in c}
 expected = {*range(260,278), *range(279,308), *range(309,315), 331, *range(338,343),
             368,369,374,375,560,561,562,563,565,571,572,573}
-assert set(moves) == expected
 original = poses(0)
+expected.update(k for k,v in original.items() if v[1] and (
+    226<=k<=259 or 315<=k<=328 or 332<=k<=336 or 343<=k<=364 or 370<=k<=373 or
+    405<=k<=474 or 478<=k<=479 or 483<=k<=489 or 520<=k<=543 or
+    556<=k<=559 or 566<=k<=570))
+assert set(moves)==expected
 amb = read('Common/character.amb')
 act = re.sub('#.*','',txt('Common/character.act'))
 records = combat_records()
 for key,value in combat_rules().items():
     assert pack['rules'][key] == json.loads(json.dumps(value)),key
-for weapon,model in zip(pack['weapons'],['w0_0','w7_0','w5_0']):
+for weapon,model in zip(pack['weapons'],['w0_0','w7_0','w5_0','w8_0r','w1_0','w4_0','w9_0r','w10_0r','w11_0']):
     assert weapon['stats'] == weapon_stats(records,model)
 for group in pack['groups']:
     tag = str(group[0]) + ('-'+str(group[-1]) if len(group)>1 else '')
@@ -37,6 +41,7 @@ for k,c in moves.items():
     s,e=original[k][1:3]
     assert (s,e+int(k==314))==(c['start'],c['end'])
     raw=base64.b64decode(c['frames'])
+    left_track=base64.b64decode(c['left'])
     assert len(raw)==560*(c['end']-s+1)
     for j in range(s,c['end']+1):
         # Independent byte comparison against the AMB source layout.
@@ -44,6 +49,8 @@ for k,c in moves.items():
         socket=i+526
         row=amb[i+29:i+521]+amb[socket+165:socket+193]+amb[socket+132:socket+160]+amb[socket:socket+12]
         assert row==raw[(j-s)*560:(j-s+1)*560],(k,j)
+        left=amb[socket+99:socket+127]+amb[socket+66:socket+94]
+        assert left==left_track[(j-s)*56:(j-s+1)*56],(k,j)
         samples+=1
     text=bodies[k]
     rates={n:rate for x,y,rate in c['rates'] for n in range(x,y+1)}
@@ -55,13 +62,16 @@ for k,c in moves.items():
             if int(fields['start'])<=frame<=int(fields['end']):rate=float(fields['speed'])
         assert rate==rates[frame],(k,frame,rate,rates[frame])
     action_frames=set()
+    blend_frames=set()
     for kind,rule in re.findall(r'(action|blend)\s*\{([^}]*)\}',text):
         fields=dict(re.findall(r'(start|end)\s+(\d+)',rule))
         section=set(range(int(fields['start']),int(fields['end'])+1))
         if kind=='action':action_frames.update(section)
-        else:action_frames.difference_update(section)
-    assert c['exits']==[n for n in range(s+1,e+1) if n-1 in action_frames and n not in action_frames],k
-    assert abs(c['intro']-sum(1/(30*rates[n]) for n in range(s,min(action_frames))))<1e-6,k
+        else:
+            action_frames.difference_update(section)
+            blend_frames.update(section)
+    assert c['exits']==[n for n in range(s+1,e+1) if n-1 in action_frames and n not in action_frames and n in blend_frames],k
+    assert abs(c['intro']-sum(1/(30*rates[n]) for n in range(s,min(action_frames,default=s))))<1e-6,k
     time=re.search(r'nextpose\s*\{[^}]*time\s+([\d.]+)',text)
     assert c['transition']==(float(time[1]) if time else 0),k
     assert c['hits']==original[k][5] and c['chain']==original[k][6]
@@ -71,16 +81,20 @@ for k,c in moves.items():
     match=re.search(r'\b'+str(k)+r'\s*\(([^)]*)\)',act)
     targets=list(map(int,re.findall(r'\d+',match[1]))) if match else []
     assert targets==c['links'],k
-    assert set(targets)<=expected
+    assert set(targets)-expected<=({203,224,367} if k in (412,413) else set())
     links+=len(targets)
     auto=re.search(r'\blink\s+(\d+)',text)
     assert c['follow']==(int(auto[1]) if auto else None)
     drags=[list(map(float,re.findall(r'[\d.]+',drag))) for drag in re.findall(r'drag\s*\{([^}]*)\}',text)]
     assert drags==c['drags'], k
     trails+=len(drags)
-    ef=read('SFX/pos%d.ef'%k)
-    assert struct.unpack_from('<I',ef,11)[0]==len(c['layers'])+len(c['cues'])
-    layers,cues=pose_effect(k)
+    ef_id=re.search(r'effectid\s+pos(\d+)',text)
+    if ef_id:
+        num=int(ef_id[1])
+        ef=read('SFX/pos%d.ef'%num)
+        assert struct.unpack_from('<I',ef,11)[0]==len(c['layers'])+len(c['cues'])
+        layers,cues=pose_effect(num)
+    else:layers,cues=[],[]
     assert json.loads(json.dumps(layers))==c['layers'] and cues==c['cues']
     assert all(name in pack['sounds'] for _,name in c['audio'])
     effects+=len(layers)
@@ -117,3 +131,17 @@ for actor,person in enumerate(pack['people']):
             row=source[i+29:i+521]+source[socket+165:socket+193]+source[socket+132:socket+160]+source[socket:socket+12]
             assert row==raw[(j-s)*560:(j-s+1)*560],(actor,k,j)
 print('Verified jumps, landings and side reactions for 20 actors')
+
+impact=pack['fx']['spearImpacts']
+assert set(map(int,impact))=={int(p) for k in [*range(279,295),338,562,563,571]
+                              for hit in original[k][5] for p in hit[6:10] if p}
+for key,entry in impact.items():
+    k=int(key)
+    assert entry['layers']==json.loads(json.dumps(pose_effect(k)[0]))
+    assert pose_effect(k,file=f'SFX/w07bl{k:03d}.ef')[1]==[[0,entry['sound']]]
+    assert entry['sound'] in pack['sounds']
+    for layer in entry['layers']:
+        texture=layer['texture']
+        if texture:
+            assert pack['fx']['substitutes'].get(texture,texture) in pack['textures']
+print('Verified',len(impact),'spear reaction effects and W07 hit sounds')

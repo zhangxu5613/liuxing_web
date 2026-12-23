@@ -47,8 +47,7 @@ function animate(m, track, t, intensity = 1) {
   m.quaternion.fromArray(k, 4).normalize()
   m.scale.fromArray(k, 8)
   // Additive textures use a black background. Keep their luminous edges against a bright arena.
-  const v = (k[11] + k[12] + k[13]) / 3
-  m.material.color.setRGB(0.04 + 0.19 * v, 0.22 + 0.37 * v, 1)
+  m.material.color.fromArray(k, 11)
   m.material.opacity = k[14] * intensity
 }
 const spin = data.moves[293].fx,
@@ -186,6 +185,14 @@ export class SpearBurst {
     const local = this.root.worldToLocal(point.clone())
     if (this.radius > 0)
       return local.distanceToSquared(this.sphere.position) < (this.radius + radius) ** 2
+    // At the hand-off the contracting AttackBall can hit before launch.
+    if (
+      this.charge.visible &&
+      this.charge.material.opacity > 0 &&
+      local.distanceToSquared(this.charge.position) <
+        (thrust.AttackBall.dims[0] * this.charge.scale.x + radius) ** 2
+    )
+      return true
     if (!this.beamLength) return false
     // Each EF cylinder has its own growing length, taper and decay.
     for (const [m, track] of this.beams) {

@@ -76,23 +76,25 @@ def mesh(path):
     tex,materials,objects=gmb(path)
     _,v,f,*_=objects[0]
     return dict(v=v[:,[0,1,2,10,11,6,7,8]].round(5).tolist(),groups={tex[materials[m]]:f[f[:,0]==m,1:].flatten().tolist() for m in np.unique(f[:,0])})
-def pose_effect(k, names=None):
+def pose_effect(k, names=None, *, file=None):
     """Read every component, checking the declared component and key counts."""
-    buf=read(f'SFX/pos{k:03d}.ef')
+    # Reaction layers have Big5 names, also used by their particle emitters.
+    buf=read(file or f'SFX/pos{k:03d}.ef')
     assert buf[:11]==b'PonEF V1.00'
     def num(i):return struct.unpack_from('<I',buf,i)[0]
     def string(i):
         n=num(i)
         assert n<=256
-        return buf[i+4:i+4+n].decode('ascii'),i+4+n
+        return buf[i+4:i+4+n].decode('big5'),i+4+n
     matches=[m for m in re.finditer(rb'(AUDIO|PARTICLE|BILLBOARD|CYLINDER|SPHERE|PLANE|BOX|DONUT|MESH|CIRCLE|MODEL)\0',buf)
-             if 1<=num(m.start()+16)<=44 and re.fullmatch(rb'[a-zA-Z0-9_ .-]+',buf[m.start()+20:m.start()+20+num(m.start()+16)])]
+             if 1<=num(m.start()+16)<=44 and re.fullmatch(rb'[\x20-\xff]+|\x00+',buf[m.start()+20:m.start()+20+num(m.start()+16)])]
     assert names or len(matches)==num(11),(k,len(matches),num(11))
     layers=[];cues=[]
     for j,m in enumerate(matches):
         kind=m[1].decode()
         end=matches[j+1].start() if j+1<len(matches) else len(buf)
         label,i=string(m.start()+16)
+        if not label.strip("\0"):label=f"unnamed_{j}"
         if names and label not in names: continue
         flags=struct.unpack_from('<4I',buf,i)
         parent,i=string(i+16)
@@ -121,7 +123,7 @@ def pose_effect(k, names=None):
                     source,q=string(offset)
                     target,q=string(q)
                 except (UnicodeDecodeError,struct.error,AssertionError):continue
-                if q<=end-4 and q+4+num(q)==end and re.fullmatch('[a-zA-Z0-9_ .-]*',source+target):refs.append((source,target,string(q)[0],offset))
+                if q<=end-4 and q+4+num(q)==end and re.fullmatch(r'[\w .-]*',source+target):refs.append((source,target,string(q)[0],offset))
             assert len(refs)==1,(k,label,refs,buf[tail+80:end])
             source,target,path,offset=refs[0]
             amount,lo,hi,_,_,rate,t0,t1,s0,s1=struct.unpack_from('<I9f',buf,offset-96)
@@ -149,7 +151,7 @@ def effect_resources():
     with zipfile.ZipFile(files['texturepatch.zip']) as z:
         for name in z.namelist():
             key=Path(name).name.lower()
-            if key in ('light.ifl','light-01.ifl','light-02.ifl','thunder1.ifl'):
+            if key in ('light.ifl','light-01.ifl','light-02.ifl','thunder1.ifl','flash03.ifl'):
                 sequences[key]=z.read(name).decode('ascii').lower().split()
     return dict(aliases=aliases,substitutes=substitutes,sequences=sequences)
 
@@ -213,13 +215,13 @@ def combat_rules():
     rules=dict(hpScale=divisor(0x4ba6ad,0x4ba6b5),
                rageLimit=num(0x4d4b7f),specialCost=num(0x4bbab6,'B'),ultimateCost=num(0x4bbef7,'B'),
                rageFactor=scale,hitDivisor=divisor(0x4af94f,0x4af95b),guardDivisor=divisor(0x4af856,0x4af866),
-               percent=scalar(0x4d62e5,'f'),
+               percent=scalar(0x4d62e5,'f'),contactPeriod=scalar(0x4f351b),
                frontAngle=scalar(0x4f3654),backAngle=scalar(0x4f366c))
     # Do not silently convert an unrecognised game build with different offsets.
     if (rules['hpScale'],scale,rules['hitDivisor'],rules['guardDivisor'],rules['rageLimit'],
         rules['specialCost'],rules['ultimateCost'])!=(10,14,100,500,100,60,100):
         raise ValueError('Combat constants did not match this Meteor build')
-    if not (abs(rules['percent']-.01)<1e-8 and 0<rules['frontAngle']<rules['backAngle']<math.pi):
+    if not (rules['contactPeriod']==0.2 and abs(rules['percent']-.01)<1e-8 and 0<rules['frontAngle']<rules['backAngle']<math.pi):
         raise ValueError('Unknown attack scaling or angles')
     # Guard stance and block pose lists in the three weapon constructors.
     # The first four are frontal variations, then the sides and back.
@@ -235,6 +237,15 @@ def combat_rules():
     if rules['walk']!=[140,141,142,143] or any(
             not 164+3*i<=k<=166+3*i for row in rules['hops'] for i,k in enumerate(row)):
         raise ValueError('Unknown movement pose tables')
+    # Guard and evasive-step tables in the remaining six constructors.
+    for weapon,stance,guardpos,second,hop in [
+        (8,14,0xe0ed8,0xe0f2d,0xe1327),(1,15,0xe07c8,0xe081d,0xe0bd7),
+        (4,19,0xe008d,0xe00d9,0xe04c7),(9,481,0xe1919,0xe1973,0xe28cc),
+        (10,480,0xe3778,0xe37cd,0xe3c37),(11,482,0xe2ec9,0xe2f0d,0xe33f7)]:
+        ids=[num(0x400004+guardpos)]+[num(0x400004+second+i*55) for i in range(6)]
+        assert all(40<=v<=519 for v in ids),(weapon,ids)
+        rules['guards'].append(dict(weapon=weapon,stance=stance,poses=ids))
+        rules['hops'].append([num(0x400001+hop+j*(12 if weapon==9 else 11)) for j in range(4)])
     # Normal grounded forward input. Movement speed modifiers are 100% for
     # the three supported weapons. Drag is applied after acceleration.
     run=dict(pose=num(0x4cd54f),limit=scalar(0x4cd4c5,'f'),accel=scalar(0x4cd4d9,'f'),
@@ -274,13 +285,18 @@ def weapon_stats(records,model):
 def move_stats(records,pose):
     _,props,mods,offset,_=records[3,pose]
     rates=[m[6] for m in mods if m[0]&2 and m[1]==0 and m[2]==3 and m[4]==-1 and m[5]==1]
-    if not rates and pose in (339,340,341):rates=[0]  # landing with no damage modifier
+    if not rates and not any(m[2]==3 for m in mods):rates=[0]  # landing with no damage modifier
     assert len(rates)==1,('missing or ambiguous pose modifier',pose)
     item=props.get(16)
     delta=0
     if item:
         delta=sum(m[6] for m in records[2,item][2] if m[0]&2 and m[2]==6 and m[4]==0 and m[5]==0)
-    return dict(offset=offset,sourceName=records[3,pose][4].decode('big5','replace'),attackPercent=rates[0],onHitItem=item,rageDelta=delta)
+    status=None
+    if 18 in props:
+        source,mods=records[2,props[18]][1:3]
+        mod,=mods
+        status=dict(id=props[18],attribute=mod[2],amount=mod[6],frames=source[1])
+    return dict(status=status,offset=offset,sourceName=records[3,pose][4].decode('big5','replace'),attackPercent=rates[0],onHitItem=item,rageDelta=delta)
 
 
 def encode_frames(a,d,s,e):
@@ -343,18 +359,28 @@ def movement_clips(people,moves,rules,common):
 def main():
     names='孟星魂 冷燕 铁胡子 夜猫子 破空 冯浩 孙剑 萧安 子舆 王强 无名 叶翔 小何 凤凰 石群 屠城 范旋 高寄萍 孙玉伯 律香川'.split()
     people=[skin(i) for i in range(20)]
-    weapons=[mesh('cmodel/w%d_0'%i) for i in (0,7,5)]
     records=combat_records()
     rules=combat_rules()
-    for w,i in zip(weapons,(0,7,5)):
-        w['stats']=weapon_stats(records,f'w{i}_0')
-        # The hidden *at mesh stores the attack box in the same local axes as the weapon.
-        _,_,objects=gmb(f'cmodel/w{i}_0')
-        (label,box,*_),=[o for o in objects if o[0].lower().endswith('at') and 'visible=0' in o[-1]]
+    def part(model):
+        path='cmodel/w'+model
+        w=mesh(path)
+        _,_,objects=gmb(path)
+        (_,box,*_),=[o for o in objects if len(o[1])==8 and 'at' in o[0].lower()]
         pts=box[:,:3]
         lo,hi=pts.min(0),pts.max(0)
-        assert len(np.unique(pts,axis=0))==8 and np.all((pts==lo)|(pts==hi))
-        w['box']=dict(name=label,lo=lo.tolist(),hi=hi.tolist())
+        assert len(np.unique(pts,axis=0))==8 and np.all(np.isclose(pts,lo,atol=.003)|np.isclose(pts,hi,atol=.003)),model
+        w['box']=dict(name=objects[1][0],lo=lo.tolist(),hi=hi.tolist())
+        return w
+    weapons=[]
+    for i in (0,7,5,8,1,4,9,10,11):
+        model=f'{i}_0'
+        paired=i in (8,9,10)
+        key=model+('r' if paired else '')
+        w=part(key)
+        w['stats']=weapon_stats(records,'w'+key)
+        if paired:w['left']=part(model+'l')
+        if i==9:w['forms']=[part(model+'a'),part(model+'b')]
+        weapons.append(w)
     stage=mesh('sn13/sn13')
     P=poses(0);a,d=anim()
     act=re.sub('#.*','',txt('Common/character.act'))
@@ -365,6 +391,11 @@ def main():
         r'(?i)group\s*\(\s*(\d+)(?:\s*-\s*(\d+))?\s*\)',act)]
     moves={}
     use=[6,7,8,16,17,18,35,90,91,92,93,94,95,96,97,98,99,114,115,*range(151,159),180,164,165,166,167,170,173,176,177,178,179,260,261,262,263,264,266,267,268,271,275,276,277,279,280,281,282,284,285,286,288,291,294,295,296,297,298,299,300,302,303,305,309,312,313]
+    added={k for k,v in P.items() if v[1] and (
+        226<=k<=259 or 315<=k<=328 or 332<=k<=336 or 343<=k<=364 or 370<=k<=373 or
+        405<=k<=474 or 478<=k<=479 or 483<=k<=489 or 520<=k<=543 or
+        556<=k<=559 or 566<=k<=570)}
+    use.extend([4,5,9,14,15,19,121,*range(400,405),480,481,482,*added])
     blocks={p for g in rules['guards'] for p in g['poses']}
     use.extend(k for row in rules['hops'] for k in row)
     use=sorted(set(use+[*blocks,100,102,103,104,105,106,109,110,112,113,118,119,120,*range(260,278),*range(279,308),*range(309,315),331,338,339,340,341,342,368,369,374,375,560,561,562,563,565,571,572,573]))
@@ -372,16 +403,37 @@ def main():
     body=re.split(r'(?im)^Pose[ \t]+(\d+)',raw)
     body={int(k):v for k,v in zip(body[1::2],body[2::2])}
     lookup={name.lower().replace('_',' '):i for i,(name,_,_) in enumerate(bones(0))}
-    groups=[g for g in groups if g[0]>=260 and g[0] in use]
-    assert all(n in use for group in groups for n in group)
+    groups=[g for g in groups if g[0]>=226 and g[0] in use]
+    assert all(n in use for group in groups for n in group),[g for g in groups if not set(g)<=set(use)]
     fx=effect_resources()
-    ef={k:pose_effect(k) for k in use if k>=260}
+    # W07BL files choose the sound per reaction pose. The visual layers
+    # are in the corresponding POS effect. Blank patch textures need proxies.
+    fx['substitutes'].update({'hitp0b00.bmp':'light201.bmp','zs4.tga':'light201.bmp'})
+    fx['spearImpacts']={}
+    for k in sorted({int(p) for move in [*range(279,295),338,562,563,571]
+                     for hit in P[move][5] for p in hit[6:10] if p}):
+        visual,_=pose_effect(k)
+        _,[(at,sound)]=pose_effect(k,file=f'SFX/w07bl{k:03d}.ef')
+        assert at==0 and sound in ('w07hit01','w07hit02','w07hit03')
+        fx['spearImpacts'][k]=dict(layers=visual,sound=sound)
+    attack_ids=set(added)|{k for k in use if 260<=k<400 or k>=560}
+    ef={}
+    for k in sorted(attack_ids):
+        code=re.search(r'(?i)EffectID\s+Pos(\d+)',re.sub('#.*','',body[k]))
+        key=int(code[1]) if code else k
+        if not code or f'sfx/pos{key:03d}.ef' not in files:
+            assert k in added,k
+            ef[k]=([],[])
+        else: ef[k]=pose_effect(key)
+
     references={a['texture'] for layers,_ in ef.values() for a in layers}
+    references.update(a['texture'] for entry in fx['spearImpacts'].values() for a in entry['layers'])
     extra=set(fx['substitutes'].values()) | (references-set(fx['substitutes']))
     extra.update(n for seq in fx['sequences'].values() for n in seq)
     audio={fx['aliases'].get(n,n) for _,cues in ef.values() for t,n in cues}
+    audio.update(entry['sound'] for entry in fx['spearImpacts'].values())
     textures={};sounds={}
-    needed={k for m in [*people,*weapons,stage] for k in m['groups']}
+    needed={k for m in [*people,*weapons,stage,*(w['left'] for w in weapons if 'left' in w),*weapons[6]['forms']] for k in m['groups']}
     for archive in ['sn13','texturepatch','ptexture','waves']:
         with zipfile.ZipFile(files[archive+'.zip']) as z:
             for file in z.namelist():
@@ -394,11 +446,11 @@ def main():
                     png=BytesIO()
                     Image.open(BytesIO(z.read(file))).save(png,format='PNG')
                     textures[key]=dataurl(png.getvalue(),'image/png')
-                if key[:-4] in audio or re.fullmatch(r'(w0[057](fir|grd|hit)0[12]|w0[057]grd03|w0[57]fir03|w04grd03|w02hit02|sfboom01|ok|flip|qfhijump|changewp|mmwinin|sfpowup|cancel|get|qftdown)\.wav',key):
+                if key[:-4] in audio or re.fullmatch(r'(w(0[0145789]|1[01])(fir|grd|hit)0[123]|w0[057]grd03|w0[57]fir03|w04grd03|w02hit02|sfboom01|ok|flip|qfhijump|changewp|mmwinin|sfpowup|cancel|get|qftdown)\.wav',key):
                     sounds[key[:-4]]=dataurl(z.read(file),'audio/wav')
     for name in ['s4','menu']:sounds[name]=dataurl(read('music/'+name+'.mp3'),'audio/mpeg')
     print('missing textures (fallback)',needed-set(textures))
-    assert audio-set(sounds)<={'sfnoise1'}
+    assert audio-set(sounds)<={'scene001','sfnoise1'}
     assert extra-set(textures)-set(fx['sequences'])<={'','ball0b00.bmp','ball0b001.bmp'}
     for k in use:
         src,s,e,l,r,hits,chain=P[k]
@@ -406,17 +458,17 @@ def main():
         attacks=re.findall(r'(?i)Attack\s*\{([^}]*)',re.sub('#.*','',body[k]))
         zones=[[lookup.get(b.lower(),b.lower()) for b in re.findall(r'"([^"]+)"',attack)] for attack in attacks]
         moves[k]=dict(zones=zones,start=s,end=e,hits=hits,chain=chain,links=links.get(k,[]),frames=encode_frames(a,d,s,e))
-        if 90<=k<=120:
+        if 90<=k<=121:
             link=re.search(r'(?im)^\s*link\s+(\d+)',re.sub('#.*','',body[k]))
             if link:moves[k]['recovery']=int(link[1])
             speed=re.search(r'(?i)speed\s+([\d.]+)',body[k])
             moves[k]['speed']=float(speed[1]) if speed else 1
-        if k>=260:
+        if k in attack_ids:
             text=re.sub('#.*','',body[k])
-            assert int(re.search(r'(?i)EffectID\s+Pos(\d+)',text)[1])==k
+            if k not in added:assert int(re.search(r'(?i)EffectID\s+Pos(\d+)',text)[1])==k
             follow=re.search(r'(?im)^\s*link\s+(\d+)',text)
             drags=re.findall(r'(?i)Drag\s*\{\s*start\s+(\d+)\s+end\s+(\d+)\s+time\s+([\d.]+)\s+color\s+(\d+)\s*,\s*(\d+)\s*,\s*(\d+)',text)
-            assert len(drags)==len(re.findall(r'(?i)Drag\s*\{',text))
+            if k not in added:assert len(drags)==len(re.findall(r'(?i)Drag\s*\{',text))
             layers,cues=ef[k]
             moves[k].update(combat=move_stats(records,k),follow=int(follow[1]) if follow else None,
                 drags=[list(map(float,row)) for row in drags],layers=layers,cues=cues,
@@ -443,7 +495,7 @@ def main():
         if k in (293,294):
             components=['AttackBall01','Cylinder_10'] if k==293 else ['Sphere_11','AttackBall','AttackShock','AttackWave01','Rectangle_14']
             moves[k]['fx']=effect_tracks(k,components)
-        if k>=260:
+        if k in attack_ids:
             # Preserve the 30 Hz default for gaps. At overlapping boundaries,
             # later definitions in the pose file override the shared frames.
             speeds=[1.]*(e-s+1)
@@ -463,13 +515,25 @@ def main():
             for kind,x,y in sections:
                 for frame in range(max(s,int(x)),min(e,int(y))+1):
                     phases[frame-s]=kind.lower()
-            intro=phases.index('action')
+            intro=phases.index('action') if 'action' in phases else 0
             exits=[i+s for i,kind in enumerate(phases) if i and kind=='blend' and phases[i-1]=='action']
             times=[float(t) for t in re.findall(r'(?i)NextPose\s*\{[^}]*?\bTime\s+([\d.]+)',text)]
-            assert len(times)==len(chain) and (not links.get(k) or len(times)==1),k
+            if k not in added:assert len(times)==len(chain) and (not links.get(k) or len(times)==1),k
             moves[k].update(rates=rates,exits=exits,intro=sum(1/(30*r) for r in speeds[:intro]),
                             transition=times[0] if times else 0)
     movement_clips(people,moves,rules,(a,d))
+    for m in moves.values():
+        s,e=m['start'],m['end']
+        if e>=len(d):continue
+        left=d[s:e+1,[3,2]].astype('<f')
+        m['left']=base64.b64encode(left.tobytes()).decode()
+    for actor,person in enumerate(people):
+        personal=anim(f'pmodel/p{actor}.amb')[1]
+        table=poses(actor)
+        for k,m in (person['walk'] if actor else {k:moves[k] for k in [140,141,142,143,144]}).items():
+            start,end=m['start'],m['end']
+            source=personal if table[k][0] else d
+            m['left']=base64.b64encode(source[start:end+1,[3,2]].astype('<f').tobytes()).decode()
     waypoints=[list(map(float,s.split())) for s in re.findall('Pos (.*)',txt('level/sn13.wp'))]
     output=Path(__file__).resolve().parents[1]/'assets'/'data.json'
     output.parent.mkdir(exist_ok=True)

@@ -4,11 +4,15 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tools/test.mjs && node tools/audit.mjs && node tools/chase.mjs && node tools/transitions.mjs && node tools/duels.mjs && node tools/field.mjs && node tools/contact.mjs && node tools/blade_video.mjs",
-    "report": "node tools/test.mjs --report && node tools/audit.mjs --report && node tools/chase.mjs --report && node tools/transitions.mjs && node tools/duels.mjs && node tools/field.mjs --report && node tools/contact.mjs && node tools/blade_video.mjs --report",
+    "build:hosted": "node build.mjs --hosted",
+    "test": "node tools/test.mjs && node tools/audit.mjs && node tools/chase.mjs && node tools/transitions.mjs && node tools/duels.mjs && node tools/field.mjs && node tools/contact.mjs && node tools/blade_video.mjs && node tools/spear_video.mjs && node tools/air_attack.mjs && node tools/mouse.mjs && node tools/weapons907.mjs",
+    "report": "node tools/test.mjs --report && node tools/audit.mjs --report && node tools/chase.mjs --report && node tools/transitions.mjs && node tools/duels.mjs && node tools/field.mjs --report && node tools/contact.mjs && node tools/blade_video.mjs --report && node tools/spear_video.mjs --report && node tools/weapons907.mjs --report",
     "check": "tsc --noEmit",
+    "test:mouse": "node tools/mouse.mjs",
     "test:online": "node tools/online.mjs",
-    "build:tox": "cd net && go build -trimpath -o ../meteor-tox ."
+    "build:tox": "cd net && go build -trimpath -o ../meteor-tox .",
+    "test:weapons": "node tools/weapons907.mjs",
+    "report:models": "node tools/model-page.mjs"
   },
   "dependencies": {
     "three": "0.170.0"

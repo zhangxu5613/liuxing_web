@@ -1,0 +1,28 @@
+[Unit]
+Description=Liuxing hosted Tox rooms
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/srv/liuxing/current/liuxing-tox -port 15197 -site https://sbtool.cn -game /srv/liuxing/current/index.html
+Restart=on-failure
+RestartSec=3
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=localhost
+TasksMax=64
+MemoryMax=384M
+Environment=GOMAXPROCS=2
+
+[Install]
+WantedBy=multi-user.target

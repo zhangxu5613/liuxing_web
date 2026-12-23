@@ -39,11 +39,18 @@ function trace(id) {
     travel = 0,
     tick = 0
   let prior = start.clone()
+  let expectedX = 0,
+    expectedY = 0,
+    oldFrame = 0
   while (a.id === id && tick < 600) {
-    const dx = at(clip, a.f, 137) - at(clip, 0, 137)
-    const dy = at(clip, a.f, 138) - at(clip, 0, 138)
+    const dx = at(clip, a.f, 137) - at(clip, oldFrame, 137)
+    const dy = at(clip, a.f, 138) - at(clip, oldFrame, 138)
+    const stepScale = Math.min(1, data.rules.velocityCap / 60 / (Math.hypot(dx, dy) || 1))
+    expectedX -= dx * stepScale
+    expectedY -= dy * stepScale
+    oldFrame = a.f
     assert.ok(
-      Math.abs(a.p.x - start.x + dx) < 0.002 && Math.abs(a.p.y - start.y + dy) < 0.002,
+      Math.abs(a.p.x - start.x - expectedX) < 0.002 && Math.abs(a.p.y - start.y - expectedY) < 0.002,
       'movement ' + id + ' ' + tick,
     )
     assert.ok(Math.abs(tick / 60 - a.time) < 1e-7)
@@ -110,7 +117,9 @@ function trial(id, wi, d = 36, mode = 'dummy', actor = 0, whole = false) {
     const atk = data.weapons[wi].stats.attack
     const potential = Math.max(
       0,
-      atk + Math.trunc((atk * (attackPercent - 100)) / 100) - b.weapon.stats.defense,
+      atk +
+        Math.trunc(Math.fround(atk * Math.fround(Math.fround(attackPercent * data.rules.percent) - 1))) -
+        b.weapon.stats.defense,
     )
     const lost = e.blocked ? 0 : Math.min(hp, potential)
     if (e.blocked) assert.equal(window[4], 0)
@@ -278,7 +287,7 @@ report.push(
   '',
   '- 网页按 60 Hz 采样。原文件部分攻击区间跨越动作边界，实际判定限于当前动作。562 的两段结束帧都超过动作末帧，重叠时采用后开启的一段。空中攻击叠加相对高度，受击 100 使用原始升高轨迹，118 落下时按本机程序读取的重力 882 计算。',
   '',
-  '- 攻击者和受击者的朝向、人体受击体积、击退后与场地的碰撞、贴身限位、特效混合亮度、粒子路径及个别连续命中规则由网页实现。长枪必杀保留蓝色。大刀和长枪必杀使用专门的特效逻辑，其余招式按 EF 组件的时间及挂点处理。空白的辅助节点只用于定位。',
+  '- 攻击者和受击者的朝向、人体受击体积、击退后与场地的碰撞、贴身限位、特效混合亮度、粒子路径及个别连续命中规则由网页实现。长枪必杀气罩依次转为白、黄、红，尾雾保留蓝色。大刀和长枪必杀使用专门的特效逻辑，其余招式按 EF 组件的时间及挂点处理。空白的辅助节点只用于定位。',
   '',
   '- 贴图替代配置为 ' +
     Object.entries(data.fx.substitutes)

@@ -24,7 +24,8 @@ import (
 //
 //go:embed nodes.json
 var catalogue []byte
-var loopback = flag.Bool("local", false, "isolate Tox bootstrap on this computer for tests")
+var loopback = flag.Bool("local", false, "isolate Tox bootstrap on this computer")
+var site = flag.String("site", "", "exact HTTPS origin for an isolated, reverse-proxied bridge")
 var port = flag.Int("port", 5197, "loopback HTTP port")
 var game = flag.String("game", "", "path to the standalone HTML")
 var slots = make(chan struct{}, 8)
@@ -34,7 +35,7 @@ var seeds []node
 
 func prepare() {
 	if *loopback {
-		// A small isolated DHT for integration tests, no external bootstrap.
+		// A small isolated DHT for hosted rooms or tests, no external bootstrap.
 		var peers []*peer
 		for i := 0; i < 4; i++ {
 			p, err := newPeer("", true)
@@ -92,6 +93,9 @@ func prepare() {
 
 func room(w http.ResponseWriter, req *http.Request) {
 	upgrade := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool {
+		if *site != "" {
+			return r.Header.Get("Origin") == *site
+		}
 		return r.Header.Get("Origin") == "http://"+r.Host
 	}}
 	ws, err := upgrade.Upgrade(w, req, nil)
@@ -112,7 +116,7 @@ func room(w http.ResponseWriter, req *http.Request) {
 	case slots <- struct{}{}:
 		defer func() { <-slots }()
 	default:
-		inform("error", "本机联机窗口过多")
+		inform("error", "联机人数已满，请稍后再试")
 		return
 	}
 	ws.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -123,6 +127,11 @@ func room(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	ws.SetReadDeadline(time.Time{})
+	if *site != "" {
+		// Bound idle or abandoned browser sessions even if a client ignores
+		// the lobby timeout. The longest match lasts five minutes.
+		ws.SetReadDeadline(time.Now().Add(20 * time.Minute))
+	}
 	id := strings.TrimSpace(*start.Room)
 	p, err := newPeer(id, *loopback)
 	if err != nil {
@@ -160,6 +169,7 @@ func room(w http.ResponseWriter, req *http.Request) {
 	var connected, online bool
 	var lastBootstrap time.Time
 	var lost, claim time.Time
+	opened := time.Now()
 	for {
 		select {
 		case body, ok := <-incoming:
@@ -178,6 +188,10 @@ func room(w http.ResponseWriter, req *http.Request) {
 				return
 			}
 		case now := <-ticker.C:
+			if *site != "" && !connected && (now.Sub(opened) > 10*time.Minute || (id != "" && now.Sub(opened) > 95*time.Second)) {
+				inform("error", "房间等待超时，请重新创建或加入")
+				return
+			}
 			if !online && now.Sub(lastBootstrap) > 20*time.Second {
 				select {
 				case <-ready:
@@ -242,6 +256,13 @@ func room(w http.ResponseWriter, req *http.Request) {
 
 func main() {
 	flag.Parse()
+	if *site != "" {
+		if !strings.HasPrefix(*site, "https://") || strings.ContainsAny(strings.TrimPrefix(*site, "https://"), "/?#") {
+			log.Fatal("-site requires an HTTPS origin without a path")
+		}
+		*loopback = true
+		slots = make(chan struct{}, 32)
+	}
 	if *game == "" {
 		exe, err := os.Executable()
 		if err != nil {

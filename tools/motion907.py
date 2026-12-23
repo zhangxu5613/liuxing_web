@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 manifest = json.loads((HERE / 'field.json').read_text())['files']
 speeds = defaultdict(list)
 hops = defaultdict(list)
+aerial = defaultdict(list)
 launch = []
 pulses = []
 paths = {f.stem: f for arg in sys.argv[1:] for f in Path(arg).rglob('*.mrc')}
@@ -22,12 +23,31 @@ paths = {f.stem: f for arg in sys.argv[1:] for f in Path(arg).rglob('*.mrc')}
 def velocity(row):
     return math.hypot(row[7], row[8])
 
+def air_attack(prev, run):
+    # Sample the first four consecutive snapshots while Z is still changing.
+    # The XY velocity channels exclude the animation's own displacement.
+    if prev[1] not in (*range(151, 159), 260, 261) or len(run) < 4:
+        return
+    a, b = run[0], run[3]
+    duration = b[0] - a[0]
+    if not .1 < duration < .23 or velocity(a) < 12 * 3.5:
+        return
+    if not all(0 < y[0] - x[0] < .12 for x, y in zip([prev, *run[:3]], run[:4])):
+        return
+    if any(x[5] == y[5] for x, y in zip(run[:3], run[1:4])):
+        return
+    retained = velocity(b) / velocity(a)
+    along = ((b[3]-a[3])*a[7] + (b[4]-a[4])*a[8]) / velocity(a)
+    aerial[a[1]].append(((1 - retained) / duration, along / (velocity(a) / 3.5 * duration)))
+
 def compare(track):
     start = 0
     for (pose, _), group in itertools.groupby(track, lambda q:q[1:3]):
         run = list(group)
         i = start
         start += len(run)
+        if i and pose in (260, 261, 265, 282, 298, 338):
+            air_attack(track[i-1], run)
         if i < 2 or start >= len(track)-2 or pose not in (141,142,143,157,174,175):
             continue
         prev, end = track[i-1], track[start]
@@ -79,5 +99,8 @@ for k, v in sorted(speeds.items()):
     print('Walk', k, len(v), round(statistics.median(v),3))
 for k, v in sorted(hops.items()):
     print('Hop', k, len(v), [round(statistics.median(col),3) for col in zip(*v)])
+for pose, samples in sorted(aerial.items()):
+    decay, distance = map(statistics.median, zip(*samples))
+    print('Air attack', pose, len(samples), 'decay/s', round(decay, 4), 'travel/vt', round(distance, 4))
 print('Back jump', len(launch), round(statistics.median(launch),3))
 print('Lightning', [round(1000*(t-pulses[0])) for t in pulses])

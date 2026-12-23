@@ -155,7 +155,11 @@ function trial(wi, from, seq, target, d, mode, actor = 0, phase = 0.5, fullStart
     const base = data.weapons[wi].stats.attack
     const value = Math.max(
       0,
-      base + Math.trunc((base * (attackPercent - 100)) / 100) - data.weapons[b.wi].stats.defense,
+      base +
+        Math.trunc(
+          Math.fround(base * Math.fround(Math.fround(attackPercent * data.rules.percent) - 1)),
+        ) -
+        data.weapons[b.wi].stats.defense,
     )
     const lost = e.blocked ? 0 : Math.min(hp, value)
     if (e.blocked) assert.ok(!h[4])
