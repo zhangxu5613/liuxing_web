@@ -14,7 +14,7 @@ export const hosted =
   typeof document !== 'undefined' &&
   document.querySelector('meta[name="meteor-tox"]')?.getAttribute('content') === 'hosted'
 // The animated pose also supplies body contact points on both peers.
-const version = '907-duel-6'
+const version = '907-duel-7'
 const maxLead = 12
 const enc = new TextEncoder()
 const dec = new TextDecoder('utf-8', { fatal: true })

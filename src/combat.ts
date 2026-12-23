@@ -24,6 +24,27 @@ const pushSpeed = 23
 // Fractional horizontal speed loss per second during jump attacks, estimated
 // from the first four airborne snapshots of each pose in tools/motion907.py.
 const airAttackDrag = 0.2
+// Median peak of the grounded 100 reaction in 9.07 snapshots, by attacker
+// pose. See tools/replay_chains.py. Compound spins without enough samples
+// retain their own AMB lift. 118 is the recovery, not the start of gravity.
+const launchPeaks: Record<number, number> = {
+  253: 40,
+  285: 30,
+  289: 66.5,
+  316: 37.5,
+  417: 25,
+  471: 49,
+}
+// P0.POS first Blend end when NextPose spans more than one Action.
+// Equal-speed Action and Blend keys are merged in the packed rate table.
+// tools/verify_source.py checks these values against every actor's POS.
+const firstBlendEnd: Record<number, number> = {
+  258: 9475,
+  322: 5027,
+  323: 5151,
+  415: 13898,
+  472: 15270,
+}
 const normalCut = (id: number) => id >= 295 && id <= 297
 const wideSweep = (id: number) => [270, 273, 374, 375, 572, 573].includes(id)
 // Immobilization is reserved for collision probes in the test harness.
@@ -173,6 +194,14 @@ function baseAt(clip, t: number) {
     .fromArray(clip.frames, i * 140 + 137)
     .lerp(new V().fromArray(clip.frames, j * 140 + 137), k - i)
 }
+// The 471 → 479 handoff is 46 units above takeoff in 720 MRC tracks.
+// Apply the same scale throughout the ascent, even when no follow-up is queued.
+function riseHeight(id: number, frame: number) {
+  const clip = data.moves[id]
+  const height = Math.max(0, baseAt(clip, frame).z)
+  // Hosted pages load attack frames after the initial scene.
+  return id === 471 ? (height * 46) / baseAt(clip, clip.exits[0] - clip.start).z : height
+}
 // Ground-started attacks with authored vertical translation. Player-initiated
 // aerial cuts use the current jump and gravity instead of absolute AMB heights.
 const rising = (id: number) =>
@@ -236,6 +265,8 @@ export class Fighter {
   jumps = 0
   private hold = 0
   private airborneLaunch = false
+  private liftChain = false
+  private launchPeak = 0
   private targetValue = 0
   private recoveryTrack?: ReturnType<typeof reactionTrack>
   private takeoff = 151
@@ -385,7 +416,7 @@ export class Fighter {
     this.start('idle', this.rig.idle)
     this.sync(true)
   }
-  start(state, id, speed = 30, duration = 0, targetValue = 0) {
+  start(state, id, speed = 30, duration = 0, targetValue = 0, source = 0) {
     this.targetValue = targetValue
     this.recoveryTrack = undefined
     if (state === 'attack' && this.wi === 6) {
@@ -402,23 +433,39 @@ export class Fighter {
       }
     }
     if (id === 338) this.kickStartAngle = this.rig.group.rotation.z
-    // Reset authored lifts on interruption, including between adjacent tracks.
-    if (state === 'attack' && rising(this.id) && airPose(id) && this.jump > 0) {
-      // Launches 253 and 471 end above ground. Keep the takeoff height
-      // when the successor starts using relative airborne motion.
+    const launcher = this.id === 253 || this.id === 471
+    this.liftChain =
+      state === 'attack' &&
+      airPose(id) &&
+      ((launcher && this.jump > 0) || (this.liftChain && this.jumps > 0))
+    // A launcher can also finish without a follow-up. Its landing pose
+    // begins in the air, at exactly the height of the last authored key.
+    if (
+      state === 'attack' &&
+      launcher &&
+      this.jump > 0 &&
+      (airPose(id) || id === follow[this.id])
+    ) {
       this.jumps = 1
       this.takeoff = rules.jump.poses[0]
       this.drift.set(0, 0, 0)
-      this.vz = 0
+      // 479 carries the rising velocity into its 100 ms blend. 465
+      // and the dagger cuts already slow down as their blend starts.
+      this.vz =
+        this.id === 471 && id === 479
+          ? (this.jump - riseHeight(this.id, Math.max(0, this.f - 1))) * this.speed
+          : 0
     } else if (rising(this.id) || spinning(this.id) || rising(id) || spinning(id)) {
       this.vz = this.jumps = 0
-      this.jump = rising(id) ? Math.max(0, baseAt(data.moves[id], 0).z) : 0
+      this.jump = rising(id) ? riseHeight(id, 0) : 0
     }
-    // A launch can be interrupted by a follow-up before the landing.
-    if (this.id === 100 && id !== this.clip.recovery) this.jump = this.vz = this.jumps = 0
+    // A new reaction interrupts the old lift except on the 100 → 118 handoff.
+    if (state !== 'launch' && ((this.id === 100 && id !== this.clip.recovery) || this.id === 118))
+      this.jump = this.vz = this.jumps = 0
     if (id === 100) {
+      this.launchPeak = launchPeaks[source] ?? 0
       this.vz = this.jumps = 0
-      this.jump = baseAt(data.moves[id], 0).z
+      this.jump = this.launchPeak ? 0 : baseAt(data.moves[id], 0).z
     }
     if (state === 'attack' && ((id >= 310 && id <= 314) || id === 331)) {
       this.bladeFinish ??= new BladeFinisher(this.rig)
@@ -593,9 +640,19 @@ export class Fighter {
   get prone() {
     return this.state === 'down' && !!rules.rise[this.id]
   }
+  // A linked pose without opening Blend keys still spends NextPose.Time
+  // moving to key zero. Do not hit or accept the next input during that blend.
+  get enteringAction() {
+    return !this.clip.intro && this.time + 1e-8 < this.blendSeconds
+  }
   get linkWindow() {
     const frame = Math.floor(this.clip.start + this.f + 1e-6)
-    return this.state === 'attack' && this.clip.chain.find(([a, b]) => frame >= a && frame <= b)
+    return (
+      this.state === 'attack' &&
+      !this.enteringAction &&
+      this.time < this.span &&
+      this.clip.chain.find(([a, b]) => frame >= a && frame <= b)
+    )
   }
   request(cmd: string) {
     if (direct(cmd)) return entry(Number(cmd.slice(1)))
@@ -639,23 +696,26 @@ export class Fighter {
     if (!this.enemy) this.emit('tech', (names[id] || w.name) + '  ·  ' + id)
     const transition = linked ? this.clip.transition : 0
     this.start('attack', id)
-    if (transition && this.clip.intro) {
+    if (transition) {
       this.blendSeconds = transition
       this.span += transition - this.clip.intro
       // A few moves begin hitting within Blend itself. Finish interpolating
       // before their first active frame, preserving the original hit path.
       const clip = this.clip
-      const frame = Math.min(trackedFrame(clip, clip.intro), ...clip.hits.map(([n]) => n - clip.start))
+      const frame = Math.max(
+        0,
+        Math.min(trackedFrame(clip, clip.intro), ...clip.hits.map(([n]) => n - clip.start)),
+      )
       let seconds = 0
       for (const [start, end, speed] of clip.rates) {
         seconds += clamp(frame + clip.start - start, 0, end - start + 1) / (30 * speed)
       }
-      if (seconds > 0)
+      if (!clip.intro || seconds > 0)
         this.outgoing = {
           restore: this.rig.capturePose(),
           angle: this.rig.group.rotation.z,
           frame,
-          duration: (transition * seconds) / clip.intro,
+          duration: clip.intro ? (transition * seconds) / clip.intro : transition,
         }
     }
   }
@@ -731,7 +791,18 @@ export class Fighter {
         if (window && target && this.rage >= cost) {
           // The input window is independent of when the current Action
           // releases into Blend. Later presses in that Blend can link at once.
-          const end = this.clip.exits.find((f: number) => f >= window[0]) ?? this.clip.end
+          // P0.POS 446 ends Action at 12964 but its five Blend keys
+          // point outside this pose (12265–12269). The 9.07 MRC links
+          // cluster at 0.98 s, the start of the five remaining keys.
+          const fallback = this.id === 446 ? 12965 : this.clip.end
+          // A press inside a Blend can release immediately. A later
+          // press during another Action must use its own exit.
+          const frame = Math.floor(this.clip.start + this.f + 1e-6)
+          const end =
+            this.clip.exits.find(
+              (f: number, i: number) =>
+                f >= window[0] && (i > 0 || frame <= (firstBlendEnd[this.id] ?? Infinity)),
+            ) ?? fallback
           this.link = { target, end }
         } else if (!this.enemy)
           this.emit(
@@ -762,7 +833,16 @@ export class Fighter {
         this.jump += baseAt(this.clip, next).z - baseAt(this.clip, this.f).z
       }
       const air = rules.jump
-      this.vz -= dt * air.gravity
+      // Gravity acts during the entry blend. The swing itself follows
+      // relative AMB height until recovery.
+      // Never hold a dive (252/256/559) or extend a finished contact window.
+      const suspended =
+        this.liftChain &&
+        [245, 246, 247, 465, 479].includes(this.id) &&
+        this.time + 1e-8 >= this.blendSeconds &&
+        this.time + 1e-8 < this.span
+      if (suspended) this.vz = 0
+      else this.vz -= dt * air.gravity
       if (this.state === 'air' && dist) {
         const ratio = this.drift.length() / air.steer
         this.drift.addScaledVector(move, dt * air.accel * Math.max(0, 1 - ratio ** 4))
@@ -784,11 +864,24 @@ export class Fighter {
     }
     this.time += dt
     if (this.state === 'hurt' && this.id === 100) {
-      this.jump = baseAt(this.clip, this.time * this.speed).z
+      if (this.launchPeak) {
+        // The first 100 ms are grounded. The AMB reaches its plateau at
+        // key 7. Gravity resumes there, while pose 100 is still playing.
+        const elapsed = this.time - reactionBlend
+        const key = Math.max(0, elapsed * this.speed)
+        if (key < 8 + 1e-8) {
+          const height = key < 1 ? key * baseAt(this.clip, 0).z : baseAt(this.clip, key - 1).z
+          this.jump = (height * this.launchPeak) / baseAt(this.clip, 7).z
+          if (key >= 8 - 1e-8) {
+            this.jumps = 1
+            this.drift.set(0, 0, 0)
+          }
+        }
+      } else this.jump = baseAt(this.clip, this.time * this.speed).z
       if (this.time + 1e-8 >= (this.length + 1) / this.speed + reactionBlend) {
         this.drift.set(0, 0, 0)
         this.start('hurt', this.clip.recovery, 30, 0, this.targetValue)
-        this.jumps = 1
+        if (this.jump > 0) this.jumps = 1
         return
       }
     }
@@ -814,7 +907,7 @@ export class Fighter {
           this.face +=
             diff(this.secondHeading, this.face) * Math.min(1, (this.f - previous) / (start - previous))
       }
-      if (rising(this.id)) this.jump = Math.max(0, baseAt(this.clip, this.f).z)
+      if (rising(this.id)) this.jump = riseHeight(this.id, this.f)
       // Simultaneous duplicate EF cues share one voice in a two-player mix.
       const played = new Set<string>()
       for (const [t, key] of this.clip.audio) {
@@ -1114,7 +1207,7 @@ export class Fighter {
   }
   check(other: Fighter, probe?: Probe) {
     const dummy = probe === 'stationary-test-target'
-    if (this.state !== 'attack' || other.hp <= 0) return
+    if (this.state !== 'attack' || this.enteringAction || other.hp <= 0) return
     const frame = this.clip.start + this.f
     // Use the latest open interval when a POS entry extends past the
     // next interval (notably 562). Never extend a window past its pose.
@@ -1327,9 +1420,15 @@ export class Fighter {
       hit = other.hilt.clone().addScaledVector(edge, u)
       guardFlash(hit, other.clip.flash)
     } else if ((!other.castingUltimate || !other.hp) && pose >= 103 && pose <= 106) {
-      // An authored uppercut landing (118) also uses the gravity integrator,
-      // but it has no player jump to carry into another hit.
-      if (!other.jumps || !(other.state === 'air' || other.state === 'attack' || other.airborneLaunch))
+      // A horizontal launch can interrupt a vertical one. Keep the victim
+      // at the contact height so the impact cannot teleport them to the floor.
+      if ((other.id === 100 || other.id === 118) && other.jump > 0 && other.launchPeak) {
+        other.jumps = 1
+        other.drift.set(0, 0, 0)
+      } else if (
+        !other.jumps ||
+        !(other.state === 'air' || other.state === 'attack' || other.airborneLaunch)
+      )
         other.jump = other.jumps = other.vz = 0
       other.start('launch', pose, 30, 0, stun)
       if (spin && !other.airborneLaunch) {
@@ -1346,10 +1445,12 @@ export class Fighter {
     } else if (!other.castingUltimate) {
       const knockdown = !dummy && pose >= 95 && pose <= 99
       if (knockdown) {
-        // On the final turn of 562, 100 transitions into the fall while
-        // the victim is still in the air. Preserve height, then let gravity
-        // land the victim before the separate strike of 563.
-        const drop = this.id === 562 && other.id === 100 ? other.jump : 0
+        // A midair knockdown keeps the victim at the contact height.
+        // This also applies to the last turn of 562 before the slam.
+        const carry =
+          ((other.id === 100 || other.id === 118) && (other.launchPeak || this.id === 562)) ||
+          (other.state === 'down' && other.jumps)
+        const drop = carry ? other.jump : 0
         other.start('down', pose, 30, 0, stun)
         other.jump = drop
         other.vz = 0
@@ -1357,7 +1458,7 @@ export class Fighter {
         if (drop) other.drift.set(0, 0, 0)
       } else {
         const motion = data.moves[pose] ? pose : 91
-        other.start('hurt', motion, 30, 0, stun)
+        other.start('hurt', motion, 30, 0, stun, this.id)
         // Preserve the sword's immediate displacement during the blend.
         // Retiming the motion here also changes the gap on its second cut.
         if (this.wi === 0 && motion >= 90 && motion <= 94) other.reactionLead = 0

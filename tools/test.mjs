@@ -712,6 +712,11 @@ for (const [key, clip] of Object.entries(data.moves)) {
   const id = Number(key)
   const heights = clip.frames.filter((_, i) => i % 140 === 139)
   assert.equal(heights.length, clip.end - clip.start + 1)
+  // Check the rendered 471 track against the recorded height at its exit.
+  const scale = id === 471
+    ? JSON.parse(fs.readFileSync('tools/replay_chains.json')).swings['471-479'][1][0] /
+      heights[clip.exits[0] - clip.start]
+    : 1
   const absolute = Math.max(...heights) - Math.min(...heights) >= 0.1 && !jumpInputs.includes(id)
   if (absolute) verticalTracks.push(id)
   const wi = owner(id)
@@ -725,7 +730,7 @@ for (const [key, clip] of Object.entries(data.moves)) {
     feet = 0,
     samples = 0
   for (let i = 0; i < 500 && a.id === id; i++) {
-    const baseZ = absolute ? Math.max(0, frameValue(clip, a.f, 139)) : 0
+    const baseZ = absolute ? Math.max(0, frameValue(clip, a.f, 139) * scale) : 0
     const lift = a.rig.group.position.z - a.p.z - 0.35
     if (!jumpInputs.includes(id))
       assert.ok(Math.abs(lift - baseZ) < 1e-4, 'ignored lift on ' + key + ' frame ' + a.f)
@@ -741,7 +746,7 @@ for (const [key, clip] of Object.entries(data.moves)) {
   }
   assert.notEqual(a.id, id)
   assert.ok(samples > 0 || (a.rig && clip.end - clip.start < 3), 'no samples ' + key)
-  if (absolute) assert.ok(peak >= Math.max(...heights) - 1, 'low peak ' + id)
+  if (absolute) assert.ok(peak >= Math.max(...heights) * scale - 1, 'low peak ' + id)
   if (feet > 2) solePeaks.set(id, feet)
   a.reset(0, 0, 0)
   assert.equal(a.jump, 0)
@@ -1270,10 +1275,13 @@ for (const held of [false, true]) {
   for (let k = 0; k < 140; k++) {
     step('', idle, false)
     if (b.id === 100) sawLift = true
-    if (b.id === 118 && b.jump > 0) fall++
+    if ((b.id === 100 || b.id === 118) && b.jump > 0 && b.vz < 0) fall++
     peak = Math.max(peak, b.jump)
   }
-  assert.ok(sawLift && fall >= 17 && fall <= 20 && peak > 41 && peak < 42)
+  // 501 observed 285 launches peak at 30. Falling begins before 118.
+  const replay = JSON.parse(fs.readFileSync('tools/replay_chains.json'))
+  assert.equal(peak, Math.max(...replay.lift[285][1]))
+  assert.ok(sawLift && fall >= 14 && fall <= 16)
   assert.equal(b.jump, 0)
   assert.equal(b.state, 'idle')
   end()

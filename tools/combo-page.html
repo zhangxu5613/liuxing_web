@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>九武器连招实测 · 四方阵 9.07</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:clamp(12px,3vw,40px);max-width:1300px;background:#f4f2ec;color:#193533;font:15px/1.6 system-ui,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+header{display:flex;gap:16px;align-items:center;justify-content:space-between;background:#143b39;color:#fefff9;padding:24px 32px;border-radius:12px}
+h1,h2,p{margin:0}h1,h2{font-family:"Songti SC",serif}h1{font-size:clamp(23px,3vw,36px);letter-spacing:.08em}h2{font-size:clamp(19px,2vw,26px)}
+header small{color:#f8d799;letter-spacing:.18em}header p{color:#d6e7e0;font-size:14px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 12px}
+input,select,button{font:inherit;color:inherit;border:1px solid #d4dad4;border-radius:7px;background:#fff;padding:6px 13px}
+button,select{cursor:pointer}button:hover{border-color:#15736d}button[aria-pressed=true]{background:#145d55;color:white;border-color:#145d55}
+main{display:grid;grid-template-columns:minmax(315px,35%) 1fr;gap:18px}
+aside,article{background:#fff;border:1px solid #dddeda;border-radius:12px;min-width:0}
+aside{padding:12px}input,select{width:100%;margin-bottom:8px}article{padding:clamp(14px,2.2vw,28px)}
+#rows{max-height:59vh;overflow-y:auto;scrollbar-gutter:stable}
+#rows button{display:block;width:100%;text-align:left;margin:3px 0;padding:9px;border-color:transparent}
+#rows button:not([aria-pressed=true]){background:#f6f7f4}
+#rows button:hover{box-shadow:inset 3px 0 #9d692a}
+#rows small{display:block;opacity:.84}#count,article p,footer{font-size:13px;color:#526965}
+#keys{font-weight:600;margin:8px 0 18px;font-size:16px;color:#825418}
+table{width:100%;border-collapse:collapse;text-align:center;margin:10px 0 14px;table-layout:fixed}
+td,th{padding:10px 3px;border:1px solid #dee4df}
+th{font-weight:500;background:#f4f6f2}
+td small{display:block;font-size:12px}
+td[data-state=中]{color:#0a6252;background:#e5f5ed}
+td[data-state=挡]{color:#8b371f;background:#fff0e8}
+td[data-state=空]{color:#64746f}
+td[data-state=破]{color:#745018;background:#fbf4db}
+h3{font-size:16px;margin:17px 0 4px;padding-top:14px;border-top:1px solid #e2e5e0}
+footer{padding:14px 0}#result{margin:10px 0}
+@media(max-width:760px){main{display:block}#rows{max-height:168px}header{display:block;padding:18px}article{margin-top:12px}nav button{padding:4px 9px}td{font-size:13px}td small{font-size:11px}}
+</style>
+<header><div><small>四方阵　/　9.07</small><h1>九武器连招实测</h1></div><p>1,436 组输入　·　24,948 局对战<br>3 个起手距离 × 3 个输入时机 × 2 种防御条件</p></header>
+<nav aria-label="武器"></nav>
+<main>
+<aside>
+<input type="search" aria-label="搜索" placeholder="输入招式名、编号或方向，如 WW">
+<select aria-label="结果筛选">
+<option>全部结果</option><option>至少一次转防前命中</option><option>至少一次两段扣血</option><option>起距 24 最早输入被挡</option><option>后招均未扣血</option><option>怒气不足</option>
+</select>
+<p id="count" aria-live="polite"></p>
+<div id="rows"></div>
+</aside>
+<article aria-live="polite">
+<h2 id="name"></h2><p id="keys"></p>
+<section>
+<p>每格上行是对手不防御时的前招 → 后招伤害，下行是另一局对手首击后持续防御的结果。列标题表示按下后招时，输入窗口已经过的比例。</p>
+<table><thead><tr><th>起距</th><th>窗口起点</th><th>50%</th><th>80%</th></tr></thead><tbody></tbody></table>
+<p id="result"></p>
+<h3>输入窗口与转招时间</h3><p id="timing"></p>
+<h3>9.07 回放对照</h3><p id="evidence"></p>
+</section>
+</article>
+</main>
+<footer>攻为左键或 J。每秒 60 个模拟帧，使用孟星魂对阵持枪的冷燕。双方初始 200 血，起手 100 怒。距离为场景单位。未双中可能源于落空、位移、变式或增益。回放只用于核对动作时间，无法据此确定玩家按键时刻。循环按直接衔接统计。</footer>
+<script>
+const db=/*CASES*/
+const $=q=>document.querySelector(q)
+const add=(parent,tag,text)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
+let selected='匕首',current=db.find(r=>r.name.includes('253 →')&&r.name.endsWith('245'))
+const match=[()=>true,r=>r.guards.some(g=>g.includes('中')),r=>r.hits.flat().some(x=>x.split(' → ').every(v=>Number(v)>0)),r=>r.status==='被挡',r=>r.times&&r.hits.flat().every(x=>x.endsWith('→ 0')),r=>!r.times]
+const result={中:'转防前命中',挡:'被格挡',空:'未双中',破:'转防后命中'}
+function detail(r){
+ current=r
+ $('#name').textContent=r?r.weapon+'　'+r.name:'没有符合条件的记录'
+ $('#keys').textContent=r?r.keys:'请调整搜索词或筛选条件'
+ $('section').hidden=!r?.times
+ if(!r)return
+ if(!r.times){$('#keys').textContent+='　·　怒气不足，后招未释放';return}
+ $('tbody').replaceChildren()
+ r.hits.forEach((set,i)=>{
+  const tr=add($('tbody'),'tr','')
+  add(tr,'th',[24,36,54][i])
+  set.forEach((d,j)=>{
+   const td=add(tr,'td',d)
+   td.dataset.state=r.guards[i][j]
+   add(td,'small',result[td.dataset.state])
+  })
+ })
+ $('#result').textContent='起距 24，窗口起点按键，对手持续防御。'+r.status+'，后招伤害 '+r.damage+'。'+(r.interval==='—'?'':'前招最后一次命中到后招首触相隔 '+r.interval+' 帧。')
+ const [frames,early,late,range,intro,blend,n,same,ref,actual,delta]=r.times
+ $('#timing').textContent='前招开始后第 '+frames+' 帧接受输入。窗口外测试 '+(+early + +late)+' 帧。转招发生在前招开始后 '+range+' 毫秒，后招过渡 '+blend+' 毫秒。'
+ $('#evidence').textContent=+same?'共 '+n+' 段同招回放，其中 '+same+' 段与该路径的前招过渡相同。转招中位数 '+ref+' 毫秒，网页按接近的时机复测为 '+actual+' 毫秒，相差 '+Math.abs(+delta)+' 毫秒。':+n?'找到 '+n+' 段同招回放，但这条起手路径的前招过渡不同。可查阅连招时机复测的补测表。':'在已分析的 157 份录像中没有找到这组连续动作。'
+}
+function render(){
+ for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',String(b.textContent===selected))
+ const words=$('input').value.trim().toLowerCase().split(/\s+/)
+ const rows=db.filter(r=>(selected==='全部'||r.weapon===selected)&&match[$('select').selectedIndex ?? 0](r)&&words.every(q=>[r.weapon,r.keys,r.name].join(' ').toLowerCase().includes(q)))
+ $('#count').textContent=rows.length+' 组结果'
+ if(!rows.includes(current))current=rows[0]
+ $('#rows').replaceChildren()
+ rows.forEach(r=>{
+  const b=add($('#rows'),'button',r.name)
+  add(b,'small',r.weapon+' · '+r.keys)
+  b.setAttribute('aria-pressed',String(current===r))
+  b.onclick=()=>{ $('#rows [aria-pressed=true]')?.setAttribute('aria-pressed','false');b.setAttribute('aria-pressed','true');detail(r) }
+ })
+ const active=$('#rows [aria-pressed=true]')
+ if(active)$('#rows').scrollTop=active.offsetTop-$('#rows').offsetTop
+ detail(current)
+}
+for(const w of ['全部',...new Set(db.map(r=>r.weapon))])add($('nav'),'button',w).onclick=()=>{selected=w;$('input').value='';render()}
+$('input').oninput=render
+$('select').onchange=render
+render()
+</script>
+</html>

@@ -36,6 +36,10 @@ for actor in range(1,20):
     body=sections(actor)
     for k in expected:
         assert bodies[k]==body[k],(actor,k)
+combat_file=(Path(__file__).resolve().parents[1]/'src/combat.ts').read_text()
+blend_table=combat_file.split('const firstBlendEnd: Record<number, number> = {')[1].split('}')[0]
+blend_ends={int(k):int(v) for k,v in re.findall(r'(\d+): (\d+)',blend_table)}
+expected_ends={}
 samples=windows=links=effects=sounds=trails=0
 for k,c in moves.items():
     s,e=original[k][1:3]
@@ -70,6 +74,11 @@ for k,c in moves.items():
         else:
             action_frames.difference_update(section)
             blend_frames.update(section)
+    if c['links'] and len(c['exits']) > 1:
+        start = c['exits'][0]
+        end = next(n for n in range(start+1,e+2) if n not in blend_frames or n in action_frames)-1
+        if c['chain'][0][0] <= start and c['chain'][0][1] > end:
+            expected_ends[k] = end
     assert c['exits']==[n for n in range(s+1,e+1) if n-1 in action_frames and n not in action_frames and n in blend_frames],k
     assert abs(c['intro']-sum(1/(30*rates[n]) for n in range(s,min(action_frames,default=s))))<1e-6,k
     time=re.search(r'nextpose\s*\{[^}]*time\s+([\d.]+)',text)
@@ -112,6 +121,7 @@ print('Verified',len(moves),'clips x 20 actors,',samples,'AMB samples,',windows,
 
 # Check the source selector and each frame of the four jump directions,
 # fall, landing and variable side-impact clips for the whole roster.
+assert blend_ends == expected_ends,(blend_ends,expected_ends)
 loop_file=(Path(__file__).resolve().parents[1]/'src/reaction.ts').read_text()
 loops={int(k):json.loads(v) for k,v in re.findall(r'(?m)^  (\d+): (\[[0-9., ]+\])',loop_file)}
 assert set(loops)=={90,91,92,93,94,109,110,118,121}

@@ -253,7 +253,11 @@ for (const [id, d, frames, after, meter, expected, note, opt = {}] of cases) {
   if (id in bands) assert.ok(Math.abs(distance - bands[id]) < 0.25, which + ' ' + distance)
   if ([338, 279, 280, 281, 284, 290, 291, 292, 571, 562].includes(id))
     assert.ok(dy > 0 && Math.abs(dx) < 5, which)
-  if (id === 285 || (id === 289 && !opt.angle)) assert.ok(peak > 41 && distance < 1, which)
+  // The two lifts have different TargetMove and measured peak heights.
+  if (id === 285 || (id === 289 && !opt.angle)) {
+    assert.equal(peak, id === 285 ? 30 : 66.5, which)
+    assert.ok(distance < 1, which)
+  }
   if (id === 289 && opt.angle) assert.ok(hits[0].window === 1 && distance > 65)
   if (id === 286) assert.ok(frames.length === 2 ? dy === 20 : dy > 75)
   if (id === 288) assert.ok(distance > 70 && dx < 0)
