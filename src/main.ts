@@ -1,7 +1,7 @@
 import { skies, forms, listFor, formLight } from './commands'
 import { Match, type Loadout, decodeInput, encodeInput, hosted, invitation } from './online'
 import { books, Directions, names, entry, costs } from './commands'
-import { data, V, ready, weapons } from './assets'
+import { data, V, ready, weapons, page, loadTextures } from './assets'
 import { initWorld, floor, render, resize, camera, scene, renderer } from './world'
 import {
   dt,
@@ -341,6 +341,7 @@ function joinRoom() {
   connectRoom(code)
 }
 function connectRoom(id: string) {
+  if (page?.wait(() => connectRoom(id))) return
   const host = !id
   const me = { actor: opt.id, weapon: opt.weapon, seconds: opt.seconds }
   const cancel = () => {
@@ -697,6 +698,14 @@ function fit() {
   camera.updateProjectionMatrix()
 }
 function preview() {
+  if (page && !data.people[opt.id]) {
+    const id = opt.id
+    $('heroName').textContent = data.names[id] + ' · 载入中'
+    page.preview(id, () => {
+      if (mode === 'home' && opt.id === id) preview()
+    })
+    return
+  }
   player?.dispose()
   player = new Fighter(opt.id, opt.weapon, false, emit)
   player.reset(0, 435, Math.PI + 0.89)
@@ -724,6 +733,7 @@ function home() {
   audio()
 }
 function begin(practice, wi = opt.weapon, opponent?: Loadout) {
+  if (page?.wait(() => begin(practice, wi, opponent))) return
   clearInput()
   hide()
   effects(0, true)
@@ -750,11 +760,12 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   priorDistances.length = 0
   impactDistance = bodyPush = 0
   // Decode the compact steel impacts before the first collision.
-  for (const weapon of weapons)
-    for (let i = 1; i <= 3; i++) {
-      const key = 'w' + String(weapon.id).padStart(2, '0') + 'grd0' + i
-      if (data.sounds[key] && !sfxPool[key]) sfxPool[key] = [new Audio(data.sounds[key])]
-    }
+  if (!page)
+    for (const weapon of weapons)
+      for (let i = 1; i <= 3; i++) {
+        const key = 'w' + String(weapon.id).padStart(2, '0') + 'grd0' + i
+        if (data.sounds[key] && !sfxPool[key]) sfxPool[key] = [new Audio(data.sounds[key])]
+      }
   if (practice) player.rage = data.rules.rageLimit
   $('home').hidden = true
   $('hud').hidden = false
@@ -1268,14 +1279,17 @@ function loop(ms) {
 }
 async function main() {
   await ready
+  if (page) opt.id = page.actor
   initWorld()
   events()
   home()
   if (new URLSearchParams(location.search).get('online') === '1') lobby()
   $('load').hidden = true
+  page?.start(loadTextures)
   requestAnimationFrame(loop)
 }
 main().catch((e) => {
-  $('load').textContent = '载入失败 ' + e.message
+  if (page) page.fail(e)
+  else $('load').textContent = '载入失败 ' + e.message
   console.error(e)
 })

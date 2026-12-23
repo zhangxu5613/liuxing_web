@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { gzipSync } from 'node:zlib'
+import { hostedPage } from './tools/hosted.mjs'
 import { createRequire } from 'node:module'
 const base = path.resolve(process.env.BUILD_ROOT || '.')
 const req = createRequire(path.join(base, 'package.json'))
@@ -17,18 +17,26 @@ const js = (
   })
 ).outputFiles[0].text
 const read = (f) => fs.readFileSync(f, 'utf8')
-let page = read('src/page.html').replace('/*CSS*/', () =>
-  read('src/style.css').replace('BRUSHFONT', () =>
-    fs.readFileSync('vendor/brush.ttf').toString('base64'),
-  ),
+const template = read('src/page.html').replace('LICENSES', () =>
+  ['vendor/OFL.txt', 'vendor/three-LICENSE'].map(read).join('\n'),
 )
-page = page
-  .replace('/*GAME*/', () => js.replace(/<\/script/gi, '<\\/script'))
-  .replace('/*DATA*/', () => read('assets/data.json').replaceAll('<', '\\u003c'))
-page = page.replace('LICENSES', () => ['vendor/OFL.txt', 'vendor/three-LICENSE'].map(read).join('\n'))
+const style = read('src/style.css')
+const font = fs.readFileSync('vendor/brush.ttf')
+const data = read('assets/data.json')
 if (process.argv.includes('--hosted')) {
-  page = page.replace('<head>', '<head><meta name="meteor-tox" content="hosted">')
-  fs.mkdirSync('dist/liuxing', { recursive: true })
-  fs.writeFileSync('dist/liuxing/index.html', page)
-  fs.writeFileSync('dist/liuxing/index.html.gz', gzipSync(page, { level: 9 }))
-} else fs.writeFileSync('流星蝴蝶剑.html', page)
+  const { outputFiles } = await esbuild.build({
+    entryPoints: ['src/bootstrap.ts'],
+    bundle: true,
+    write: false,
+    minify: true,
+    target: 'es2020',
+    legalComments: 'none',
+  })
+  hostedPage({ template, style, js, boot: outputFiles[0].text, data: JSON.parse(data), font })
+} else {
+  const page = template
+    .replace('/*CSS*/', () => style.replace('BRUSHFONT', () => font.toString('base64')))
+    .replace('/*GAME*/', () => js.replace(/<\/script/gi, '<\\/script'))
+    .replace('/*DATA*/', () => data.replaceAll('<', '\\u003c'))
+  fs.writeFileSync('流星蝴蝶剑.html', page)
+}

@@ -1,22 +1,25 @@
 import { refineSkin, curvedSkin } from './refine'
 import * as T from 'three'
 const headless = typeof document === 'undefined'
+export const page = (globalThis as any).meteorPage
 export const data = headless
   ? (globalThis as any).testAssets
-  : JSON.parse(document.querySelector('#data')!.textContent!)
+  : (page?.data ?? JSON.parse(document.querySelector('#data')!.textContent!))
 export const V = T.Vector3
 T.Object3D.DEFAULT_UP.set(0, 0, 1)
 export const tex: Record<string, T.Texture> = {}
 const loader = new T.TextureLoader()
-export const ready = Promise.all(
-  Object.entries(headless ? {} : data.textures).map(async ([name, url]) => {
-    const t = await loader.loadAsync(String(url))
-    t.colorSpace = T.SRGBColorSpace
-    t.wrapS = t.wrapT = T.RepeatWrapping
-    t.anisotropy = 8
-    tex[name] = t
-  }),
-)
+export const loadTextures = (bank: Record<string, string>) =>
+  Promise.all(
+    Object.entries(bank).map(async ([name, url]) => {
+      const t = await loader.loadAsync(String(url))
+      t.colorSpace = T.SRGBColorSpace
+      t.wrapS = t.wrapT = T.RepeatWrapping
+      t.anisotropy = 8
+      tex[name] = t
+    }),
+  )
+export const ready = loadTextures(headless ? {} : data.textures)
 // The POS source field selects a character's own AMB or the shared clip.
 export function clipFor(actor: number, id: number) {
   return data.people[actor].walk[id] ?? data.moves[id]
@@ -25,6 +28,7 @@ for (const clip of [
   ...Object.values<any>(data.moves),
   ...data.people.flatMap((person) => Object.values(person.walk)),
 ]) {
+  if (!clip.frames) continue // The website loads non-idle tracks in the background.
   const buf = Uint8Array.from(atob(clip.frames), (c) => c.charCodeAt(0))
   clip.frames = new Float32Array(buf.buffer)
   if (clip.left)

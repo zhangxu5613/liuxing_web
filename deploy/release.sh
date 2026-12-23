@@ -28,9 +28,21 @@ check_site() {
   curl -fsS --max-time 15 --resolve sbtool.cn:443:127.0.0.1 \
     -H 'Accept-Encoding: gzip' "$site" -o response.gz || return 1
   cmp -s response.gz "$release/index.html.gz" || return 1
+  if [[ -e "$release/FILES" ]]; then
+    # Test the actual HTTPS route, not just the local index or manifest.
+    local script
+    script=$(awk '$2 ~ /[.]js$/ {print $2; exit}' "$release/FILES")
+    [[ $script =~ ^[0-9a-f]{64}\.js$ ]] || return 1
+    curl -fsS --max-time 15 --resolve sbtool.cn:443:127.0.0.1 --compressed \
+      "$site/files/$script" -o entry.js || return 1
+    cmp -s entry.js "$root/files/$script" || return 1
+  fi
 }
 verify_files() {
   (cd "$1" && sha256sum --quiet -c SHA256SUMS)
+  if [[ -e "$1/FILES" ]]; then
+    (cd "$root/files" && sha256sum --quiet -c "$1/FILES")
+  fi
 }
 # Only switch links inside the site's dedicated directory.
 point() {
@@ -87,7 +99,7 @@ else
   npm ci --include=dev --prefer-offline --ignore-scripts --no-audit --no-fund
   npm run check
   if [[ ${FULL_TEST:-0} == 1 ]]; then npm test; else npm run test:weapons; fi
-  npm run build:hosted
+  npm run test:hosted
   stage=$PWD/dist/liuxing
   gzip -dc "$stage/index.html.gz" | cmp - "$stage/index.html"
   grep -Fq '<meta name="meteor-tox" content="hosted">' "$stage/index.html"
@@ -102,10 +114,17 @@ else
   fi
   echo "$commit" > "$stage/REVISION"
   for path in "${configs[@]}"; do cp "deploy/${path##*/}" "$stage/"; done
-  (cd "$stage" && sha256sum index.html index.html.gz liuxing-tox *.conf *.service REVISION BRIDGE_SOURCE > SHA256SUMS)
+  (cd "$stage/files" && sha256sum * > ../FILES)
+  (cd "$stage" && sha256sum index.html index.html.gz liuxing-tox *.conf *.service REVISION BRIDGE_SOURCE FILES > SHA256SUMS)
   target="$root/releases/$(date -u +%Y%m%dT%H%M%SZ)-${commit:0:12}-$$"
   sudo -n mkdir -m 0755 "$target"
-  sudo -n install -m 0644 "$stage"/{index.html,index.html.gz,*.conf,*.service,REVISION,BRIDGE_SOURCE,SHA256SUMS} "$target/"
+  sudo -n install -m 0644 "$stage"/{index.html,index.html.gz,*.conf,*.service,REVISION,BRIDGE_SOURCE,FILES,SHA256SUMS} "$target/"
+  # Rename complete files on one filesystem before switching the HTML.
+  # Clients holding an old manifest can continue using its other hashes.
+  sudo -n install -d -m 0755 "$root/files" "$target/publish"
+  sudo -n install -m 0644 "$stage"/files/* "$target/publish/"
+  sudo -n mv -f "$target"/publish/* "$root/files/"
+  sudo -n rmdir "$target/publish"
   sudo -n install -m 0755 "$stage/liuxing-tox" "$target/"
   verify_files "$target"
 fi

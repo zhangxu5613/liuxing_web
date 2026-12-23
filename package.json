@@ -5,6 +5,7 @@
   "scripts": {
     "build": "node build.mjs",
     "build:hosted": "node build.mjs --hosted",
+    "test:hosted": "npm run build:hosted && node tools/check-hosted.mjs",
     "test": "node tools/test.mjs && node tools/audit.mjs && node tools/chase.mjs && node tools/transitions.mjs && node tools/duels.mjs && node tools/field.mjs && node tools/contact.mjs && node tools/blade_video.mjs && node tools/spear_video.mjs && node tools/air_attack.mjs && node tools/mouse.mjs && node tools/weapons907.mjs",
     "report": "node tools/test.mjs --report && node tools/audit.mjs --report && node tools/chase.mjs --report && node tools/transitions.mjs && node tools/duels.mjs && node tools/field.mjs --report && node tools/contact.mjs && node tools/blade_video.mjs --report && node tools/spear_video.mjs --report && node tools/weapons907.mjs --report",
     "check": "tsc --noEmit",
