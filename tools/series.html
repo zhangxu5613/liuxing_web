@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>四方阵 · 9.07 招式核对</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f1e8;color:#213935;font:15px/1.55 system-ui,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#142f2c;color:#fbf5e1;border-bottom:4px solid #b9965f}
+main,.inner{max-width:1500px;margin:auto;padding:26px 4vw}h1,h2{margin:0;font-family:Songti SC,serif}h1{font-size:clamp(28px,4vw,38px);letter-spacing:.06em}h2{font-size:24px}small{color:#cbb07d;letter-spacing:.18em;font-weight:bold}
+header a{float:right;color:#f5dfaf;text-decoration:none;padding:8px 0}p{max-width:74em;margin:8px 0 18px;color:#50625d}
+button,input,select{font:inherit;color:inherit;background:#fffef9;padding:7px 13px;border:1px solid #c5c8bb;border-radius:5px;max-width:100%}
+button{cursor:pointer}button[aria-pressed=true]{background:#23594d;color:white;border-color:#23594d}button:hover{border-color:#785b32}
+nav,form{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:20px}label{display:grid;gap:4px;min-width:110px;font-size:14px;color:#44605a}#filter{flex:1;min-width:170px}
+input[type=number]{width:120px}.sheet{max-height:66vh;overflow:auto;background:#fffef9;border:1px solid #cecbbb;border-radius:6px}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;white-space:nowrap}
+td,th{text-align:left;padding:10px 14px;border-bottom:1px solid #e5e3d9}
+th{position:sticky;top:0;background:#e0e8df;font-weight:600;z-index:2}td:nth-child(2){font-weight:600}td:nth-child(4){color:#994122;font-weight:600}
+tr:hover td{background:#f9f2df}a{color:#205b50}summary{cursor:pointer;color:#275a4d}details{margin-top:16px}
+#total{padding:0 0 8px;font-size:14px;color:#6b6555}[hidden]{display:none!important}
+@media(max-width:650px){main,.inner{padding:19px 4vw}th,td{padding:8px}header a{font-size:13px}nav{gap:5px}button{padding:6px 10px}}
+</style>
+<header><div class="inner"><a href="流星蝴蝶剑.html?build=907-tox">进入四方阵 ↗</a><small>流星蝴蝶剑　/　9.07</small><h1>招式与受击核对</h1></div></header>
+<main>
+<nav aria-label="核对范围" id="groups"></nav>
+<h2 id="title"></h2><p id="about"></p>
+<form id="opts" hidden onsubmit="return false">
+<label>进攻兵器<select id="weapon"></select></label>
+<label>受击方向<select id="side"><option>正面</option><option>背面</option><option>左侧</option><option>右侧</option></select></label>
+<label>对方防御<input id="armor" min="0" max="999" type="number" value="15"></label>
+<label>对方当前怒气<input id="meter" min="0" max="100" type="number" value="0"></label>
+<label id="filter">筛选动作<input id="query" type="search" placeholder="名称、动作号或受击状态"></label>
+</form>
+<div id="total" aria-live="polite"></div>
+<div class="sheet" tabindex="0"><table><thead id="cols"></thead><tbody id="rows"></tbody></table></div>
+<details open><summary>数据与限制</summary>
+<p>大刀视频来自用户提供的<a href="https://www.bilibili.com/video/BV1MJ411D7Ut/?p=8">古扬州城第 8 集</a>。双方攻 130、防 15。录像的 10 点 HP 等于网页 1 点。右 / 前为相对开招方向的横移和前移，负数表示反向。视频对照页的坐标是网页测试值，镜头无法给出原版世界坐标。各段按表列起距单独测试。对手三次另减 60 怒，分别在落崖险前、伯乐难寻前及狂风第五转后。</p>
+<p>其余页取自 9.07 精简包的 Meteor.res、P0.POS 和 character.amb。每行是一个攻击窗，命中次数随接触而变。以健康、未格挡、能正常获得怒气的对手估算单击结果。按动作倍率计算攻击修正，向零取整后加回基础攻击并减防，怒气先增再处理直接扣怒。未计特殊装备被动和额外状态。位移按完整根骨轨迹，受击侧乘 TargetMove，未计碰撞、速度上限、转向和提前中断。受击者位移按其自身朝向。带有原包未用标记的条目不代表能够出招。</p>
+<p>第 13 至 15 集涉及的武器变体可以在对应兵器下选择。器名、武器编号和攻防取自本地文件，未根据颜色推断原片装备。游戏目前可用轻剑、长枪、大刀，其他分集尚无完整录像核验。</p>
+</details>
+</main>
+<script>
+const pack=/*DATA*/
+const el=id=>document.getElementById(id)
+const page='第 8 集实测'
+const all=[page,...Object.keys(pack.data)]
+let selected=page
+const add=(node,tag,text)=>{const item=document.createElement(tag);item.textContent=text;node.append(item);return item}
+for(const label of all){const button=add(el('groups'),'button',label);button.onclick=()=>openGroup(label)}
+function openGroup(key){
+ selected=key
+ Array.from(el('groups').children).forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===key)))
+ const example=key===page
+ el('opts').hidden=example
+ el('query').value=''
+ el('title').textContent=example?'大刀 · 23 段演示，48 次命中':key+' · 原包攻击窗'
+ el('about').textContent=example?'孟星魂对孙玉伯。血量从 10000 降到 6744，最终怒气 95。对手表现取自视频，动作号和坐标由网页引擎实测。':'完整资源包含 '+pack.actions+' 个攻击动作、'+pack.windows+' 个攻击窗及 59 件兵器。切换方向可查看受击姿势与位移。数值为原包推算。'
+ if(!example){
+  const opts=el('weapon');opts.replaceChildren()
+  const items=pack.data[key].variants
+  for(const w of items)add(opts,'option',w.id+' · '+w.name+'　攻 '+w.attack+'　防 '+w.defense).value=String(w.attack)
+  if(!items.length)add(opts,'option','无法指定兵器').value=''
+ }
+ render()
+}
+const label=i=>i<95?'退步':i<=99?'跌倒':i===100?'上挑':i>=103&&i<=106?'击飞':i===109||i===110?'站立硬直':i===114||i===115||i===102?'倒地受击':'其他'
+const clip=(n,hi)=>Math.max(0,Math.min(Math.trunc(n)||0,hi))
+function render(){
+ let heads,rows
+ if(selected===page){
+ heads=['视频时码','招式','起距','逐击扣血','HP','怒气','录像中的对手','网页受击姿势','我方右 / 前','对方右 / 前']
+ rows=pack.video
+ }else{
+ heads=['动作 · 窗','资源名称','攻击帧','单击 HP','怒气变化','受击状态','受击动作','受击右 / 前','出招右 / 前','破防','倍率','击退系数','特效号','直接扣怒','格挡位移系数','衔接窗']
+ const attack=el('weapon').value,defense=clip(el('armor').value,999),meter=clip(el('meter').value,100)
+ const q=el('query').value.trim().toLowerCase()
+ rows=pack.data[selected].rows.map(r=>{
+ const [id,poses,x,y]=r.targets[el('side').selectedIndex]
+ const loss=Math.max(0,+attack+Math.trunc(attack*(r.attackPercent-100)/100)-defense)
+ const rage=clip(clip(meter+Math.floor(loss*pack.rageFactor/pack.divisor),100)+r.rageDelta,100)-meter
+ return [r.id+' · '+r.part,r.sourceName,r.start+'–'+r.end,attack?loss:'—',attack?(rage>0?'+':'')+rage:'—',label(id),poses,[x,y].join(' / '),r.shift.join(' / '),r.breaking?'是':'否',r.attackPercent+'%',r.push,r.fx,r.rageDelta,r.defend[0],r.chain.map(a=>a.join('–')).join('，')||'—']
+ }).filter(r=>!q||[r[0],r[1],r[5],r[6]].join(' ').toLowerCase().includes(q))
+ }
+ el('total').textContent=rows.length?'共 '+rows.length+' 条　·　向右滚动查看更多列':'没有匹配的动作'
+ el('cols').replaceChildren();el('rows').replaceChildren()
+ const head=add(el('cols'),'tr','')
+ for(const title of heads)add(head,'th',title)
+ for(const row of rows){const tr=add(el('rows'),'tr','');for(const val of row)add(tr,'td',val)}
+ document.querySelector('.sheet').scrollTo(0,0)
+}
+el('opts').addEventListener('input',render)
+openGroup(page)
+</script></html>

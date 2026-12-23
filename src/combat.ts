@@ -1,0 +1,1292 @@
+import { costs, direct, follow, names, entry, chainTarget } from './commands'
+import * as T from 'three'
+import { data, clipFor, V, Rig, weapons, flat, tex } from './assets'
+import { sample } from './effect'
+import { BladeFinisher, landingWave } from './blade'
+import { WeaponSensor } from './contact'
+import { PoseFx } from './posefx'
+import { SpearBurst } from './spear'
+import { scene, floor } from './terrain'
+export const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
+export const diff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
+export const direction = (a) => new V(Math.sin(a), Math.cos(a), 0)
+export const angle = (p) => Math.atan2(p.x, p.y)
+export const dt = 1 / 60
+const { rules } = data
+// Approximate transition overhead in 9.07 MRC snapshots, after counting
+// both POS endpoints. E.g. 103 -> 112 takes about 0.65 s for 16 samples.
+const reactionBlend = 0.1
+// 9.07 MRC, sustained run against a stationary guard. See tools/contact907.py.
+// Both are approximations from sparse position packets, in arena units and units/s.
+const bodyGap = 7
+const pushSpeed = 23
+const normalCut = (id: number) => id >= 295 && id <= 297
+const wideSweep = (id: number) => [270, 273, 374, 375, 572, 573].includes(id)
+// Immobilization is reserved for collision probes in the test harness.
+// Gameplay (including practice) always uses the same mobile opponent.
+type Probe = 'stationary-test-target'
+const rand = Math.random
+// HP and accumulated damage stay in Meteor's integer units throughout settlement.
+export function settleHit(
+  attack: number,
+  defense: number,
+  move: { attackPercent: number; rageDelta: number },
+  hp: number,
+  rage: number,
+  blocked: boolean,
+) {
+  // The original truncates the signed stat adjustment, before applying defense.
+  // Keep integral percentages exact. The float32 0.01 constant promoted
+  // to JS double made 130 x 200% - 15 come out as 244 instead of 245.
+  const delta = Math.trunc((attack * (move.attackPercent - 100)) / 100)
+  const potential = Math.max(0, attack + delta - defense)
+  const lost = blocked ? 0 : Math.min(hp, potential)
+  const gain = Math.floor(
+    (rules.rageFactor * (blocked ? potential : lost)) /
+      (blocked ? rules.guardDivisor : rules.hitDivisor),
+  )
+  const after = clamp(rage + gain, 0, rules.rageLimit)
+  // Item effects are applied to a surviving, unguarded target after rage from HP loss.
+  const effect = !blocked && hp > lost ? move.rageDelta : 0
+  return { lost, rage: clamp(after + effect, 0, rules.rageLimit) }
+}
+function incomingSide(bearing: number) {
+  if (Math.abs(bearing) < rules.frontAngle) return 0
+  if (Math.abs(bearing) >= rules.backAngle) return 3
+  return bearing > 0 ? 1 : 2
+}
+
+const sparks = [],
+  trails = []
+const flashes: { sprite: T.Sprite; track: any; age: number }[] = []
+function guardFlash(pos: T.Vector3, track) {
+  if (!tex[track.texture]) return
+  const sprite = new T.Sprite(
+    new T.SpriteMaterial({
+      map: tex[track.texture],
+      blending: T.CustomBlending,
+      blendSrc: T.SrcAlphaFactor,
+      blendDst: T.OneFactor,
+      blendSrcAlpha: T.ZeroFactor,
+      blendDstAlpha: T.OneFactor,
+      depthWrite: false,
+      fog: false,
+    }),
+  )
+  sprite.position.copy(pos)
+  sprite.scale.set(track.dims[0] * track.keys[0][8], track.dims[1] * track.keys[0][9], 1)
+  flashes.push({ sprite, track, age: track.keys[0][0] })
+  scene.add(sprite)
+}
+const sparkGeometry = new T.OctahedronGeometry(1)
+const sparkMats = [0xffd288, 0xfffaa6, 0xff6524, 0xb7fcff].map(
+  (color) =>
+    new T.MeshBasicMaterial({
+      color,
+      blending: T.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+    }),
+)
+function spark(pos, block) {
+  for (let i = 0; i < 21; i++) {
+    const m = new T.Mesh(sparkGeometry, sparkMats[block ? 3 : i % 3])
+    m.position.copy(pos)
+    const v = new V(rand() - 0.5, rand() - 0.5, rand() - 0.28).multiplyScalar(100)
+    m.lookAt(pos.clone().add(v))
+    m.scale.set(0.35, 0.35, 2 + rand() * 3)
+    scene.add(m)
+    sparks.push({ m, v, t: 0.14 + rand() * 0.3 })
+  }
+}
+export function effects(delta, clear = false) {
+  for (let i = flashes.length - 1; i >= 0; i--) {
+    const flash = flashes[i],
+      { sprite, track } = flash
+    flash.age += delta
+    const k = sample(track, flash.age)
+    if (!k || clear) {
+      sprite.removeFromParent()
+      sprite.material.dispose()
+      flashes.splice(i, 1)
+    } else {
+      sprite.scale.set(track.dims[0] * k[8], track.dims[1] * k[9], 1)
+      sprite.material.opacity = k[14]
+    }
+  }
+  for (let list of [sparks, trails])
+    for (let j = list.length - 1; j >= 0; j--) {
+      const a = list[j]
+      if ((a.t -= delta) <= 0 || clear) {
+        a.m.removeFromParent()
+        if (!a.v) a.m.geometry.dispose()
+        list.splice(j, 1)
+      } else if (a.duration) {
+        a.m.material = a.palette[Math.min(8, Math.floor((a.t / a.duration) * 9))]
+      } else if (a.v) {
+        a.v.z -= delta * 86
+        a.m.position.addScaledVector(a.v, delta)
+        a.m.scale.multiplyScalar(1 - delta * 4)
+      }
+    }
+}
+function trailMaterials(color: number) {
+  return Array.from(
+    { length: 9 },
+    (_, i) =>
+      new T.MeshBasicMaterial({
+        color,
+        side: T.DoubleSide,
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+        transparent: true,
+        opacity: 0.44 * ((i + 1) / 9) ** 1.6,
+      }),
+  )
+}
+const palettes = new Map<number, T.MeshBasicMaterial[]>()
+function streak(a, b, c, d, color: number, duration: number) {
+  if (!palettes.has(color)) palettes.set(color, trailMaterials(color))
+  const palette = palettes.get(color)!
+  const g = new T.BufferGeometry().setFromPoints([a, b, c, b, d, c])
+  const m = new T.Mesh(g, palette.at(-1))
+  scene.add(m)
+  trails.push({ m, t: duration, duration, palette })
+}
+function segmentDistance(a, b, p) {
+  const v = b.clone().sub(a)
+  return v
+    .multiplyScalar(clamp(p.clone().sub(a).dot(v) / (v.lengthSq() || 1), 0, 1))
+    .add(a)
+    .distanceTo(p)
+}
+// Sample the exported base dummy (XYZ after the two weapon socket tracks).
+function baseAt(clip, t: number) {
+  const k = Math.min(t, clip.end - clip.start),
+    i = Math.floor(k),
+    j = Math.ceil(k)
+  return new V()
+    .fromArray(clip.frames, i * 140 + 137)
+    .lerp(new V().fromArray(clip.frames, j * 140 + 137), k - i)
+}
+// Ground-started attacks with authored vertical translation. Player-initiated
+// aerial cuts use the current jump and gravity instead of absolute AMB heights.
+const rising = (id: number) => id === 304 || id === 314 || id === 562 || id === 563
+const spinning = (id: number) => id === 312 || id === 313
+function attackDuration(id: number) {
+  return data.moves[id].rates.reduce((seconds, [a, b, rate]) => seconds + (b - a + 1) / (rate * 30), 0)
+}
+function trackedFrame(clip, seconds: number) {
+  for (const [a, b, speed] of clip.rates) {
+    const frames = b - a + 1,
+      fps = 30 * speed
+    if (seconds < frames / fps) return Math.min(clip.end - clip.start, a - clip.start + seconds * fps)
+    seconds -= frames / fps
+  }
+  return clip.end - clip.start
+}
+// Keep locked, travelling sweeps on an arc after passing the victim.
+// The first fully bright key sets the radius. Free aim keeps the AMB path.
+const firstWave = data.moves[312].fx.AttackWave
+const turnRadius = (firstWave.dims[0] * firstWave.keys.find((k) => k[14] === 1)[8]) / 2
+export type Input = {
+  move: T.Vector3
+  moveYaw?: number
+  hop?: string
+  jumpHeld?: boolean
+  guard?: boolean
+  command?: string
+  aim?: number
+}
+export class Fighter {
+  locked = true
+  rig: Rig
+  shadow = flat(44, '#000000')
+  marker = flat(42, '#fa5522', true)
+  p = new V()
+  previousPosition = new V()
+  face = 0
+  private secondHeading = 0
+  readonly maxHp = 200
+  hpUnits = this.maxHp * rules.hpScale
+  get hp() {
+    return this.hpUnits / rules.hpScale
+  }
+  set hp(value: number) {
+    this.hpUnits = Math.round(value * rules.hpScale)
+  }
+  poseFx?: PoseFx
+  spear?: SpearBurst
+  bladeFinish?: BladeFinisher
+  rage = 0
+  jump = 0
+  clearance = 0
+  vz = 0
+  jumps = 0
+  private hold = 0
+  private airborneLaunch = false
+  private takeoff = 151
+  private drift = new V()
+  state = 'idle'
+  id = 6
+  f = 0
+  speed = 30
+  time = 0
+  span = 0
+  roll = new V()
+  runSpeed = 0
+  cool = 0
+  hits = new Set()
+  // A single confirmed transition belongs only to this pose and this window.
+  private blendSeconds = 0
+  private outgoing?: { restore: () => void; angle: number; frame: number; duration: number }
+  // Keep attack frames, EF tracks, sounds and the AMB base on one clock.
+  private clipTime(t = this.time) {
+    if (!this.blendSeconds) return t
+    const intro = this.clip.intro
+    return t < this.blendSeconds ? (t * intro) / this.blendSeconds : t + intro - this.blendSeconds
+  }
+  link?: { target: number; end: number }
+  chain = 0
+  chainTime = 0
+  bladeRotation = new T.Quaternion()
+  oldRotation = new T.Quaternion()
+  hilt = new V()
+  tip = new V()
+  oldHilt = new V()
+  oldTip = new V()
+  edge = new V()
+  oldEdge = new V()
+  private sensor = new WeaponSensor()
+  private inContact = false
+  private hadWeapon = false
+  private pulseAt = -Infinity
+  private reactionLead = 0
+  private clearContact() {
+    this.sensor.reset()
+    this.hadWeapon = this.inContact = false
+  }
+  guardVariant?: number
+  reactionScale = 1
+  think = 0
+  plan = ''
+  lateral = 1
+  origin = 0
+  strikes = 0
+  damageUnits = 0
+  get damage() {
+    return this.damageUnits / rules.hpScale
+  }
+  constructor(
+    public actor: number,
+    public wi: number,
+    public enemy: boolean,
+    public emit: Function,
+  ) {
+    this.rig = new Rig(actor)
+    this.rig.equip(wi)
+    scene.add(this.rig.group, this.shadow, this.marker)
+    this.marker.visible = enemy
+    this.marker.material.opacity = 0.35
+    this.id = 6 + wi
+  }
+  get weapon() {
+    return weapons[this.wi]
+  }
+  get clip() {
+    return clipFor(this.actor, this.id)
+  }
+  get length() {
+    return this.clip.end - this.clip.start
+  }
+  get name() {
+    return data.names[this.actor]
+  }
+  get bladeSpin() {
+    return this.state === 'attack' && spinning(this.id)
+  }
+  get castingSpear() {
+    return this.state === 'attack' && (this.id === 293 || this.id === 294)
+  }
+  // Look ahead a few frames so the camera can pull back
+  // before the steep first part of the arc. Never lead the descent.
+  get bladeViewHeight() {
+    if (this.state !== 'attack') return 0
+    // Only the two high jumps need the extra camera distance.
+    const ahead = this.time + 0.18
+    const next = ahead >= this.span && (this.id === 562 || this.id === 313)
+    const id = next ? follow[this.id] : this.id
+    if (id !== 314 && id !== 562 && id !== 563) return 0
+    const clip = data.moves[id]
+    return Math.max(
+      this.jump,
+      baseAt(clip, trackedFrame(clip, next ? ahead - this.span : this.clipTime(ahead))).z,
+    )
+  }
+  get castingUltimate() {
+    return this.state === 'attack' && costs[this.origin] === rules.ultimateCost
+  }
+  get free() {
+    return ['idle', 'move', 'run', 'guard', 'air', 'land'].includes(this.state)
+  }
+  dispose() {
+    this.poseFx?.dispose()
+    this.spear?.dispose()
+    this.bladeFinish?.dispose()
+    this.rig.dispose()
+    for (const m of [this.shadow, this.marker]) {
+      m.removeFromParent()
+      m.geometry.dispose()
+      m.material.map.dispose()
+      m.material.dispose()
+    }
+  }
+  reset(x, y, face) {
+    this.p.set(x, y, floor(x, y))
+    this.previousPosition.copy(this.p)
+    this.face = face
+    this.hp = this.maxHp
+    this.rage = 0
+    this.hold = this.vz = this.jump = this.jumps = this.cool = 0
+    this.drift.set(0, 0, 0)
+    this.chain = this.chainTime = this.think = this.damageUnits = this.strikes = 0
+    this.plan = ''
+    this.start('idle', 6 + this.wi)
+    this.sync(true)
+  }
+  start(state, id, speed = 30, duration = 0) {
+    // Reset authored lifts on interruption, including between adjacent tracks.
+    if (rising(this.id) || spinning(this.id) || rising(id) || spinning(id)) {
+      this.vz = this.jumps = 0
+      this.jump = rising(id) ? Math.max(0, baseAt(data.moves[id], 0).z) : 0
+    }
+    // A launch can be interrupted by a follow-up before the landing.
+    if (this.id === 100 && id !== this.clip.recovery) this.jump = this.vz = this.jumps = 0
+    if (id === 100) {
+      this.vz = this.jumps = 0
+      this.jump = baseAt(data.moves[id], 0).z
+    }
+    if (state === 'attack' && ((id >= 310 && id <= 314) || id === 331)) {
+      this.bladeFinish ??= new BladeFinisher(this.rig)
+    } else if (this.bladeFinish) {
+      this.bladeFinish.dispose()
+      this.bladeFinish = undefined
+    }
+    if (state === 'attack' && (id === 293 || id === 294)) {
+      this.spear ??= new SpearBurst()
+    } else if (this.spear) this.spear.root.visible = false
+    this.poseFx?.dispose()
+    this.poseFx = undefined
+    if (state === 'attack' && data.moves[id].rates) {
+      const clip = data.moves[id]
+      if (clip.layers.length && !clip.fx) this.poseFx = new PoseFx(this.rig, clip)
+      speed = 30
+      duration = attackDuration(id)
+    }
+    this.blendSeconds = 0
+    this.outgoing = undefined
+    this.runSpeed = 0
+    this.link = undefined
+    if (state !== 'attack' || this.state !== 'attack') this.clearContact()
+    this.airborneLaunch = state === 'launch' && this.jumps > 0
+    this.state = state
+    if (!this.free) this.hold = 0
+    this.id = id
+    this.secondHeading = this.face
+    this.speed = speed
+    this.f = this.time = 0
+    const fall =
+      state === 'launch' ||
+      state === 'down' ||
+      state === 'rise' ||
+      id === 100 ||
+      (state === 'hurt' && [102, 114, 115].includes(id))
+    if (fall) this.speed = (this.clip.speed ?? 1) * 30
+    this.span = duration || (fall ? (this.length + 1) / this.speed + reactionBlend : this.length / speed)
+    if (state === 'hop') {
+      // MRC 174 has about 100 ms of anticipation and nine 30 Hz keys.
+      // Start at the second keydown, without an extra keyboard delay.
+      this.span = reactionBlend + (this.length + 1) / speed
+      this.outgoing = {
+        restore: this.rig.capturePose(),
+        angle: this.rig.group.rotation.z,
+        frame: 0,
+        duration: reactionBlend,
+      }
+    }
+    this.reactionLead = state === 'launch' || state === 'down' || state === 'hop' ? reactionBlend : 0
+    this.pulseAt = -Infinity
+    this.hits.clear()
+  }
+  sync(instant = false) {
+    const g = this.rig.group
+    g.position.copy(this.p)
+    // During the two spinning jumps the b bone already contains the lift.
+    // Applying it again to the group would double the displacement.
+    const lift = this.bladeSpin ? 0 : this.jump
+    g.position.z += lift + 0.35
+    g.rotation.z = Math.PI - this.face
+    const link = this.outgoing
+    if (link && this.time < link.duration && !instant) {
+      // NextPose blends directly into the next Action. The opening Blend
+      // keys are for a fresh attack and would pull the weapon back to idle.
+      const u = this.time / link.duration
+      const weight = u * u * (3 - 2 * u)
+      g.rotation.z = link.angle + diff(g.rotation.z, link.angle) * weight
+      link.restore()
+      this.rig.pose(this.id, link.frame, dt, true, weight)
+    } else {
+      this.rig.pose(
+        this.id,
+        this.f,
+        dt,
+        instant || !!link || !!this.bladeFinish || this.id === 294 || this.id === 375,
+      )
+      this.outgoing = undefined
+    }
+    this.poseFx?.update(this.clipTime())
+    this.bladeFinish?.update(this.id, this.clipTime())
+    // Use the animated feet for the shadow even on attacks whose base is flat.
+    this.clearance = this.state === 'attack' ? lift + this.rig.soleHeight : this.jump
+    if (this.bladeSpin) this.jump = this.clearance
+    this.oldRotation.copy(this.bladeRotation)
+    this.bladeRotation.setFromRotationMatrix(this.rig.blade.matrixWorld)
+    this.oldHilt.copy(this.hilt)
+    this.oldTip.copy(this.tip)
+    this.hilt.setFromMatrixPosition(this.rig.blade.matrixWorld)
+    this.tip.setFromMatrixPosition(this.rig.tip.matrixWorld)
+    this.oldEdge.copy(this.edge)
+    this.edge.set(-0.003, -20.317, 0).applyMatrix4(this.rig.blade.matrixWorld)
+    if (this.spear && this.castingSpear)
+      this.spear.update(
+        this.id,
+        this.clipTime(),
+        g.position,
+        this.face,
+        new V().setFromMatrixPosition(this.rig.bones[0].matrixWorld),
+      )
+    this.shadow.position.copy(this.p)
+    this.shadow.position.z += 0.52
+    const shadowScale = 1 / (1 + this.clearance * 0.016)
+    this.shadow.scale.set(shadowScale, 0.71 * shadowScale, 1)
+    this.shadow.material.opacity = clamp(0.94 / (1 + this.clearance * 0.05), 0.22, 0.94)
+    this.marker.position.copy(this.shadow.position)
+    this.marker.position.z += 0.04
+  }
+  move(v) {
+    let x = this.p.x + v.x,
+      y = this.p.y + v.y
+    if (!isFinite(floor(x, y))) {
+      if (isFinite(floor(x, this.p.y))) y = this.p.y
+      else x = this.p.x
+    }
+    let z = floor(x, y)
+    if (Number.isFinite(z) && Math.abs(z - this.p.z) < 15) this.p.set(x, y, z)
+  }
+  equip() {
+    if (!this.free || this.jump > 0) return
+    this.wi = (this.wi + 1) % 3
+    this.rig.equip(this.wi)
+    this.start('switch', 6 + this.wi, 30, 0.22)
+    this.emit('sound', 'changewp')
+  }
+  get prone() {
+    return this.state === 'down' && !!rules.rise[this.id]
+  }
+  get linkWindow() {
+    const frame = Math.floor(this.clip.start + this.f + 1e-6)
+    return this.state === 'attack' && this.clip.chain.find(([a, b]) => frame >= a && frame <= b)
+  }
+  request(cmd: string) {
+    if (direct(cmd)) return entry(Number(cmd.slice(1)))
+    if (cmd === 'light') return this.weapon.light[0]
+    return this.weapon[cmd] as number
+  }
+  attack(cmd, other, aim, linked?: number) {
+    const w = this.weapon
+    if (this.jumps && cmd === 'ult' && !linked) return
+    const chosen = direct(cmd) ? Number(cmd.slice(1)) : 0
+    const id = linked || chosen || (this.jumps ? w.air : this.request(cmd))
+    if (!id) return
+    // Every entry point (directional command, R and AI) pays for the resolved pose once.
+    const cost = costs[entry(id)] || 0
+    if (this.rage < cost) {
+      if (!this.enemy) this.emit('tech', '需要 ' + cost + ' 怒气')
+      return
+    }
+    if (cost === rules.ultimateCost) this.rage = 0
+    else this.rage -= cost
+    const delta = other.p.clone().sub(this.p)
+    this.face =
+      this.locked && delta.length() < w.range + 40 && Math.abs(diff(angle(delta), aim)) < 1.3
+        ? angle(delta)
+        : aim
+    this.origin = entry(id)
+    // Back cuts point along local +Y. The side cut already steps laterally in AMB.
+    // In target-lock mode align the striking side to the opponent.
+    if (this.locked) {
+      if (id === 267 || id === 287) this.face += Math.PI
+    }
+    if (cost) {
+      this.emit('note', this.name + ' · ' + names[id])
+    }
+    if (!this.enemy) this.emit('tech', (names[id] || w.name) + '  ·  ' + id)
+    const transition = linked ? this.clip.transition : 0
+    this.start('attack', id)
+    if (transition && this.clip.intro) {
+      this.blendSeconds = transition
+      this.span += transition - this.clip.intro
+      // A few moves begin hitting within Blend itself. Finish interpolating
+      // before their first active frame, preserving the original hit path.
+      const clip = this.clip
+      const frame = Math.min(trackedFrame(clip, clip.intro), ...clip.hits.map(([n]) => n - clip.start))
+      let seconds = 0
+      for (const [start, end, speed] of clip.rates) {
+        seconds += clamp(frame + clip.start - start, 0, end - start + 1) / (30 * speed)
+      }
+      if (seconds > 0)
+        this.outgoing = {
+          restore: this.rig.capturePose(),
+          angle: this.rig.group.rotation.z,
+          frame,
+          duration: (transition * seconds) / clip.intro,
+        }
+    }
+  }
+  tick(input: Input, other: Fighter) {
+    this.previousPosition.copy(this.p)
+    const move = input.move,
+      dist = move.length(),
+      aim = input.aim ?? this.face
+    let cmd = input.command
+    this.cool -= dt
+    this.chainTime -= dt
+    // Single-frame 112/113 are held until a recovery input. Do not
+    // forward that same button as a queued attack on the next tick.
+    if (this.prone) {
+      if (dist || cmd === 'dodge') {
+        const bearing = dist ? diff(angle(move), aim) : Math.PI
+        const roll =
+          Math.abs(bearing) < Math.PI / 4
+            ? 176
+            : Math.abs(bearing) > (3 * Math.PI) / 4
+              ? 179
+              : bearing > 0
+                ? 177
+                : 178
+        this.face = aim
+        this.start('roll', roll)
+        this.emit('sound', 'flip')
+      } else if (cmd || input.guard) {
+        const rise = rules.rise[this.id]
+        this.start('rise', rise, 30 * data.moves[rise].speed)
+      }
+      return
+    }
+    let high = false
+    // The key-up handler launches a short jump. A sustained press
+    // launches as soon as the native threshold is reached.
+    if (this.free && (this.hold || cmd === 'jump')) {
+      if (cmd && cmd !== 'jump') this.hold = 0
+      else {
+        if (input.jumpHeld) this.hold += dt
+        high = this.hold >= rules.jump.hold
+        if (high || !input.jumpHeld) {
+          cmd = 'jump'
+          this.hold = 0
+        } else cmd = ''
+      }
+    }
+    // A double direction is also part of several move commands. Let the
+    // attack interrupt the step immediately, before its next translation.
+    if (this.state === 'hop' && (direct(cmd) || ['light', 'heavy', 'thrust', 'ult'].includes(cmd))) {
+      this.attack(cmd, other, aim)
+      return
+    }
+    // Sample the displayed frame BEFORE advancing the clock. A press on
+    // the last recovery tick must never fall through into a new opener.
+    if (!this.free) {
+      if (
+        this.state === 'attack' &&
+        !this.link &&
+        (direct(cmd) || ['light', 'heavy', 'thrust', 'ult'].includes(cmd))
+      ) {
+        const window = this.linkWindow
+        const target = chainTarget(this.id, this.request(cmd))
+        const cost = target ? costs[entry(target)] || 0 : 0
+        if (window && target && this.rage >= cost) {
+          // The input window is independent of when the current Action
+          // releases into Blend. Later presses in that Blend can link at once.
+          const end = this.clip.exits.find((f: number) => f >= window[0]) ?? this.clip.end
+          this.link = { target, end }
+        } else if (!this.enemy)
+          this.emit(
+            'tech',
+            !target
+              ? '当前招式不可接'
+              : !window
+                ? this.clip.start + this.f < this.clip.chain[0][0]
+                  ? '输入过早'
+                  : '已过衔接窗口'
+                : '需要 ' + cost + ' 怒气',
+          )
+      }
+      cmd = ''
+    }
+    if (this.chainTime <= 0) this.chain = 0
+    if (this.state === 'dead') {
+      this.f = Math.min(this.f + dt * 27, this.length)
+      return
+    }
+    let landed = false
+    if (this.jumps) {
+      // Offset the airborne arc by the relative AMB motion. Never snap a
+      // diving attack to its captured start altitude, even after a double jump.
+      if (this.state === 'attack' && [260, 261, 265, 282, 298, 338].includes(this.id)) {
+        const next = trackedFrame(this.clip, this.clipTime(this.time + dt))
+        this.jump += baseAt(this.clip, next).z - baseAt(this.clip, this.f).z
+      }
+      const air = rules.jump
+      this.vz -= dt * air.gravity
+      if (this.state === 'air' && dist) {
+        const ratio = this.drift.length() / air.steer
+        this.drift.addScaledVector(move, dt * air.accel * Math.max(0, 1 - ratio ** 4))
+      }
+      const damping = 1 - dt * air.drag * Math.hypot(this.drift.length(), this.vz)
+      this.drift.multiplyScalar(damping)
+      this.vz *= damping
+      // In the 9.07 replays, a jumper hit by 571 keeps travelling during
+      // 103. Let gravity and drift finish while the knockback plays.
+      if (this.state === 'air' || this.airborneLaunch) this.move(this.drift.clone().multiplyScalar(dt))
+      this.jump += dt * this.vz
+      if (this.jump <= 0) {
+        this.vz = this.jump = this.jumps = 0
+        landed = this.state === 'air'
+        this.drift.set(0, 0, 0)
+        this.emit('sound', 'qftdown')
+      }
+    }
+    this.time += dt
+    if (this.state === 'hurt' && this.id === 100) {
+      this.jump = baseAt(this.clip, this.time * this.speed).z
+      if (this.time + 1e-8 >= (this.length + 1) / this.speed + reactionBlend) {
+        const hold = this.span - this.time
+        this.drift.set(0, 0, 0)
+        this.start('hurt', this.clip.recovery)
+        this.jumps = 1
+        this.span = Math.max(this.span, hold)
+        return
+      }
+    }
+    // Follow a displaced target during the locked whirlwind. The rig still
+    // supplies all rotation of the blade. In free view keep the initial axis.
+    if ([374, 375, 572].includes(this.id) && this.locked && other.state !== 'dodge') {
+      this.face = angle(other.p.clone().sub(this.p))
+    }
+    const previous = this.f
+    const spear = this.castingSpear
+    const tracked = this.state === 'attack' || this.state === 'hop' || this.state === 'roll'
+    if (this.state === 'attack') {
+      this.f = trackedFrame(this.clip, this.clipTime())
+      if (this.id === 313 && this.locked) {
+        // The second clip begins with a planted wind-up. Spread the turn
+        // across these stationary frames, before the next moving sweep.
+        const start = this.clip.hits[0][0] - this.clip.start - 1
+        if (previous < start)
+          this.face +=
+            diff(this.secondHeading, this.face) * Math.min(1, (this.f - previous) / (start - previous))
+      }
+      if (rising(this.id)) this.jump = Math.max(0, baseAt(this.clip, this.f).z)
+      // Simultaneous duplicate EF cues share one voice in a two-player mix.
+      const played = new Set<string>()
+      for (const [t, key] of this.clip.audio) {
+        if (
+          this.clipTime() + 1e-8 >= t &&
+          (this.clipTime(this.time - dt) + 1e-8 < t || (!t && this.time === dt)) &&
+          !played.has(key)
+        ) {
+          played.add(key)
+          this.emit('sound', key)
+        }
+      }
+    } else if (this.reactionLead) {
+      this.f = Math.max(0, this.time - this.reactionLead) * this.speed
+    } else this.f += dt * this.speed
+    if (tracked || ['launch', 'block', 'hurt', 'down'].includes(this.state)) {
+      // Clip 60 begins with the preceding clip's terminal sample, then resets its base.
+      // In 9.07 links into 297 the actor stays planted through the 25
+      // opening Blend keys. The 6.1-unit pullback belongs to the opener.
+      const first =
+        this.id === 60
+          ? 1
+          : this.id === 297 && this.blendSeconds
+            ? trackedFrame(this.clip, this.clip.intro)
+            : 0
+      const movement = baseAt(this.clip, Math.max(first, this.f))
+      movement.sub(baseAt(this.clip, Math.max(first, previous)))
+      if (!tracked) movement.multiplyScalar(this.reactionScale)
+      movement.z = 0
+      // Limit each velocity sample, not the final distance. High pushes
+      // and short link blends can exceed the native actor speed limit.
+      movement.clampLength(0, rules.velocityCap * dt)
+      movement.applyAxisAngle(new V(0, 0, 1), Math.PI - this.face)
+      if (
+        spear ||
+        (this.state === 'attack' && !this.bladeFinish && ![374, 375, 270, 273, 292].includes(this.id))
+      ) {
+        const relative = other.p.clone().sub(this.p)
+        relative.z = 0
+        // The three blade cuts step through weapon range, down to body
+        // contact. Let the shared solver transfer the last step to the other
+        // fighter. Keep the stand-off of longer thrusts and the spear burst.
+        if (movement.dot(relative) > 0 && Math.abs(this.jump - other.jump) < 28) {
+          const stop = normalCut(this.id) ? bodyGap - 2 * pushSpeed * dt : spear ? 21 : 19
+          movement.clampLength(0, Math.max(0, relative.length() - stop))
+        }
+      }
+      // On the return from the last whirlwind pass the authored root
+      // curves backwards. Under lock spend that outward step tangentially
+      // while the victim is still being pushed, without adding travel.
+      if (
+        this.id === 374 &&
+        this.locked &&
+        this.hits.size &&
+        other.state === 'down' &&
+        this.f + this.clip.start > this.clip.hits[0][1]
+      ) {
+        const axis = direction(this.face)
+        if (movement.dot(axis) < 0)
+          movement.copy(new V(axis.y, -axis.x, 0).multiplyScalar(movement.length()))
+      }
+      if (
+        this.bladeSpin &&
+        this.locked &&
+        this.hits.size &&
+        (other.state === 'hurt' || other.state === 'down')
+      ) {
+        // Once past a staggered opponent, spend excess travel on the arc
+        // around them. Do not pull them along or home in on a dodging target.
+        const radial = this.p.clone().sub(other.p).setZ(0)
+        const gap = radial.length()
+        const step = movement.length()
+        if (
+          gap > 0 &&
+          step > 0 &&
+          movement.dot(radial) > 0 &&
+          radial.clone().add(movement).length() > turnRadius
+        ) {
+          const r = Math.max(gap, turnRadius)
+          const outward = (r * r - gap * gap - step * step) / (2 * gap)
+          radial.normalize()
+          const across = Math.sqrt(Math.max(0, step * step - outward * outward))
+          movement.set(radial.x * outward - radial.y * across, radial.y * outward + radial.x * across, 0)
+        }
+      }
+      if (this.id === 314 || this.id === 331) {
+        // Preserve the forward arc in empty space. At close range keep the
+        // landing on the attacker's side so the cut can reach the opponent.
+        const relative = other.p.clone().sub(this.p)
+        const forward = direction(this.face)
+        const along = relative.dot(forward)
+        const across = relative.x * forward.y - relative.y * forward.x
+        if (along > 0 && Math.abs(across) < 19 && other.state !== 'dodge')
+          movement.clampLength(0, Math.max(0, along - 26))
+      }
+      this.move(movement)
+    }
+    // Do not let generic attack recovery switch to idle mid-flight.
+    if (this.airborneLaunch && this.jumps) return
+    // Follow the directional TargetPose's own POS link. 103 and 105
+    // land on 112, while 104 and 106 land on the opposite side (113).
+    if (
+      (this.state === 'launch' ||
+        this.state === 'down' ||
+        (this.state === 'hurt' && [102, 114, 115].includes(this.id))) &&
+      rules.rise[this.clip.recovery] &&
+      this.time + 1e-8 >= this.span
+    ) {
+      if (this.hp > 0) {
+        this.jump = this.jumps = this.vz = 0
+        this.start('down', this.clip.recovery, 30, Infinity)
+        this.plan = ''
+      } else this.start('dead', 98, 25)
+      return
+    }
+    if (this.link && this.clip.start + this.f + 1e-6 >= this.link.end) {
+      const { target } = this.link
+      this.link = undefined
+      this.attack('@' + target, other, aim, target)
+      if (this.time === 0) return
+    }
+    if (this.state === 'dodge') this.move(this.roll.clone().multiplyScalar(dt * 145))
+    if (
+      !this.free &&
+      (this.time >= this.span ||
+        ((!!this.bladeFinish || this.state === 'hop') && this.span - this.time < 1e-8))
+    ) {
+      if (this.state === 'attack' && follow[this.id]) {
+        if (this.id === 374) {
+          const join = baseAt(data.moves[375], 0).sub(baseAt(this.clip, this.length))
+          this.move(join.applyAxisAngle(new V(0, 0, 1), Math.PI - this.face))
+        }
+        if ([339, 340, 341, 342].includes(follow[this.id]) && this.jumps) return
+        // Aim once at takeoff. The target can still move out of the way.
+        const turn = this.id === 312 && this.locked && other.state !== 'dodge'
+        if ((this.id === 313 || this.id === 572) && this.locked && other.state !== 'dodge')
+          this.face = angle(other.p.clone().sub(this.p))
+        if (this.id === 293 && this.locked && other.state !== 'dodge') {
+          const delta = other.p.clone().sub(this.p)
+          const heading = angle(delta)
+          if (Math.abs(diff(heading, this.face)) < 1.15) this.face = heading
+        }
+        this.start('attack', follow[this.id])
+        if (turn) this.secondHeading = angle(other.p.clone().sub(this.p))
+        return
+      }
+      this.start('idle', 6 + this.wi)
+    }
+    if (!this.free) return
+    if (cmd === 'switch') {
+      this.equip()
+      return
+    }
+    if (cmd === 'dodge' && this.cool <= 0 && !this.jump) {
+      this.roll.copy(dist ? move : direction(aim).negate())
+      this.face = angle(this.roll)
+      this.cool = 0.85
+      this.start('dodge', 176, 29, 0.39)
+      this.emit('sound', 'flip')
+      return
+    }
+    if (cmd === 'jump' && this.jumps < 2) {
+      const bearing = diff(angle(move), input.moveYaw ?? aim)
+      const side =
+        !dist || Math.abs(bearing) < Math.PI / 4
+          ? 0
+          : Math.abs(bearing) > (3 * Math.PI) / 4
+            ? 3
+            : bearing > 0
+              ? 1
+              : 2
+      if (!this.jumps) {
+        // Reversing W to S must not turn a full forward sprint into a
+        // full-speed backwards launch. Keep airborne momentum on jump 2.
+        const launch =
+          side === 3 ? rules.backJumpSpeed : (side === 0 && this.runSpeed) || rules.walkSpeed[side]
+        this.drift.copy(move).multiplyScalar(dist ? launch : 0)
+      }
+      this.jumps++
+      this.takeoff = rules.jump.poses[side]
+      this.vz = high ? rules.jump.high : rules.jump.short
+      this.start('air', this.takeoff)
+      this.emit('sound', 'qfhijump')
+    }
+    if (direct(cmd) || ['light', 'heavy', 'thrust', 'ult'].includes(cmd)) {
+      this.attack(cmd, other, aim)
+      return
+    }
+    const guard = input.guard && !this.jumps
+    const hop = input.hop ? 'WDAS'.indexOf(input.hop) : -1
+    if (hop >= 0 && !cmd && !guard && !this.jumps) {
+      this.face = aim
+      this.start('hop', rules.hops[this.wi][hop])
+      return
+    }
+    const heading = guard || input.aim != null ? aim : dist ? angle(move) : this.face
+    this.face += clamp(diff(heading, this.face), -0.28, 0.28)
+    // Movement is camera-relative. A turning actor or a lagging lock-on
+    // camera must not make a held forward diagonal switch to a sidestep.
+    const moveYaw = input.moveYaw ?? heading
+    const rel = diff(angle(move), moveYaw)
+    const walk =
+      Math.abs(rel) <= Math.PI / 4 + 1e-6
+        ? 0
+        : Math.abs(rel) >= (3 * Math.PI) / 4 - 1e-6
+          ? 3
+          : rel > 0
+            ? 1
+            : 2
+    let id = 6 + this.wi,
+      state = 'idle'
+    if (this.jumps) {
+      state = 'air'
+      id = this.takeoff + Number(this.vz < rules.jump.fall)
+    } else if (!guard && !dist && (landed || (this.state === 'land' && this.time < this.span))) {
+      id = 180
+      state = 'land'
+    } else if (guard) {
+      id = this.weapon.guard.stance
+      state = 'guard'
+    } else if (dist && walk === 0) {
+      state = 'run'
+      id = rules.run.pose
+    } else if (dist) {
+      state = 'move'
+      id = rules.walk[walk]
+    }
+    if (id !== this.id || state !== this.state) this.start(state, id)
+    if (state === 'run') {
+      const { loopStart } = this.clip
+      if (this.f >= this.length)
+        this.f = loopStart + ((this.f - this.length) % (this.length - loopStart))
+      const { limit, accel, drag, lateral } = rules.run
+      // Ground drive falls off with the fourth power of the speed ratio.
+      const v = this.runSpeed + dt * accel * (1 - (this.runSpeed / limit) ** 4)
+      this.runSpeed = v - dt * drag * v * v
+      const runHeading = moveYaw + Math.atan(Math.tan(rel) * lateral)
+      const advance = direction(runHeading)
+      // Repeated projections at contact amplify even sin(pi)'s rounding error
+      // into a sidestep. Preserve a straight approach along the contact line.
+      const toOther = other.p.clone().sub(this.p).setZ(0)
+      if (toOther.lengthSq() > 0 && toOther.normalize().dot(advance) > 1 - 1e-10) advance.copy(toOther)
+      this.move(advance.multiplyScalar(dt * this.runSpeed))
+      return
+    }
+    if (state === 'air' || state === 'land') this.f = Math.min(this.length, this.f)
+    else this.f %= this.length
+    if (dist && !this.jumps) this.move(move.clone().multiplyScalar(dt * rules.walkSpeed[walk]))
+  }
+  check(other: Fighter, probe?: Probe) {
+    const dummy = probe === 'stationary-test-target'
+    if (this.state !== 'attack' || other.hp <= 0) return
+    const frame = this.clip.start + this.f
+    // Use the latest open interval when a POS entry extends past the
+    // next interval (notably 562). Never extend a window past its pose.
+    let active = -1
+    for (const [i, [a, b]] of this.clip.hits.entries()) {
+      if (frame + 1e-6 >= a && frame < b + 1 - 1e-6) active = i
+    }
+    const spin = this.id === 293,
+      thrust = this.id === 294
+    for (const [from, to, duration, r, g, b] of this.clip.drags) {
+      if (this.f > 0 && frame >= from && frame < to + 1) {
+        if (spin || thrust) streak(this.oldEdge, this.oldTip, this.edge, this.tip, 0x69baff, duration)
+        else streak(this.oldHilt, this.oldTip, this.hilt, this.tip, (r << 16) | (g << 8) | b, duration)
+      }
+    }
+    // A change of POS interval is not an exit. Keep observing an
+    // existing overlap until the weapon actually clears the target.
+    const sweep = (activeStrike = true) =>
+      this.sensor.sweep(
+        this.wi,
+        other.rig,
+        this.oldHilt,
+        this.hilt,
+        this.oldRotation,
+        this.bladeRotation,
+        activeStrike,
+      )
+    if (active < 0 || (spin && !this.f) || (thrust && !this.spear.beamLength)) {
+      const reentered = this.sensor.touching && sweep(false).entered
+      if (reentered || !this.sensor.touching) this.clearContact()
+      return
+    }
+    const zones = this.clip.zones[active] || []
+    const charging = this.id === 310,
+      landing = this.id === 331
+    if (thrust && this.hits.has(active)) return
+    const delta = other.p.clone().sub(this.p),
+      w = this.weapon
+    const wave = landing ? landingWave(this.clipTime(), this.rig.group) : null
+    const canCut = zones.includes('weapon') && !thrust && !charging
+    const cut = canCut ? sweep() : null
+    if (!canCut) this.sensor.reset()
+    // Downed and rising opponents still have a moving skinned surface.
+    // Neither state makes a real weapon crossing disappear.
+    const prone = other.state === 'down' || other.state === 'rise'
+    let hit = prone && zones.includes('effect') ? this.poseFx?.boxContact(this.sensor, other.rig) : null
+    if (!hit)
+      for (const [bone, radius] of [
+        [13, 7],
+        [11, 9],
+        [2, 9],
+        [0, 9],
+        [4, 6],
+        [8, 6],
+      ]) {
+        const p = new V().setFromMatrixPosition(other.rig.bones[bone].matrixWorld)
+        if ((spin || thrust) && this.spear.contains(p, radius)) {
+          hit = p
+          break
+        }
+        if (thrust) continue
+        if (charging) {
+          if (
+            this.clipTime() >= this.clip.fx.AttackWave01.keys[0][0] &&
+            this.bladeFinish?.chargeContact(p, radius)
+          ) {
+            hit = p
+            break
+          }
+          continue
+        }
+        if (!hit && wave && wave(p, radius)) hit = p
+        if (
+          !hit &&
+          this.bladeSpin &&
+          zones.includes('effect') &&
+          this.bladeFinish?.waveContact(p, radius)
+        )
+          hit = p
+        if (!hit)
+          for (const zone of zones) {
+            if (typeof zone !== 'number') continue
+            const bone = this.rig.bones[zone]
+            const joint = new V().setFromMatrixPosition(bone.matrixWorld)
+            const parent = new V().setFromMatrixPosition(bone.parent.matrixWorld)
+            if (segmentDistance(joint, parent, p) <= radius + 5) {
+              hit = p
+              break
+            }
+          }
+        if (!hit && zones.includes('effect') && this.poseFx?.contact(p, radius, prone)) hit = p
+        if (hit) break
+      }
+    // Coalesce simultaneous body, weapon and effect contacts.
+    const enter = cut?.entered && (!this.inContact || this.hadWeapon)
+    // P08: overlapping lightning, whirl and slam effects can pulse again
+    // after six 30 Hz frames. Require a live volume on every pulse. Never
+    // carry this clock into another attack or gate ordinary blade re-entry.
+    const sustained = charging || landing || this.bladeSpin || this.id === 565 || this.id === 572
+    // The wrist and forearm can trail the edge through the same cut.
+    // Only a fresh weapon crossing may repeat that cut in its POS window.
+    const limbOnly = this.hits.has(active) && !zones.includes('effect') && (!canCut || this.wi === 2)
+    const fresh = sustained
+      ? !!(hit || cut?.point) &&
+        this.time + 1e-8 >= this.pulseAt &&
+        (this.id !== 572 || !this.hits.size || this.poseFx.volumes.some((layer) => layer.active))
+      : enter || (!limbOnly && !this.inContact && !!hit)
+    if (cut?.entered) this.hadWeapon = true
+    // If the forearm arrived first, keep that overlap until the limb clears
+    // or the weapon takes over. A subsequent blade exit still re-arms it.
+    this.inContact =
+      this.sensor.touching || (!!hit && (!limbOnly || (this.inContact && !this.hadWeapon)))
+    if (!this.inContact) this.hadWeapon = false
+    if (!fresh || (other.state === 'dodge' && other.time < 0.31)) return
+    hit = cut?.point ?? hit
+    if (!hit) return
+    if (sustained) this.pulseAt = this.time + 6 / 30
+    this.hits.add(active)
+    const [, , fallback, push, pierce, stun, front, back, left, right, guardMove, guardHold] =
+      this.clip.hits[active]
+    // A vaulting body strike can already straddle the target on its
+    // first active sample. Use the incoming trajectory in that overlap.
+    const incoming = this.id === 292 && delta.length() < 19 ? this.face : angle(delta)
+    const side = incomingSide(diff(incoming + Math.PI, other.face))
+    const pose = [front, right, left, back][side] || fallback
+    const previousPose = other.id,
+      previousState = other.state
+    const guarding = other.state === 'guard' || other.state === 'block'
+    const blocked = guarding && !pierce
+    const result = settleHit(
+      w.stats.attack,
+      other.weapon.stats.defense,
+      this.clip.combat,
+      other.hpUnits,
+      other.rage,
+      blocked,
+    )
+    this.damageUnits += result.lost
+    this.strikes++
+    other.hpUnits -= result.lost
+    const priorRage = other.rage
+    if (!other.castingUltimate) other.rage = result.rage
+    if (!blocked) {
+      this.chain++
+      this.chainTime = 1.24
+    }
+    if (blocked) {
+      // Four frontal variations, then right, left and back. Hold the last frame
+      // during guard stun. Keeping guard held returns directly to the stance.
+      const chosen =
+        other.weapon.guard.poses[side === 0 ? (this.guardVariant ?? Math.floor(rand() * 4)) : side + 3]
+      other.start('block', chosen)
+      other.span += guardHold
+      other.reactionScale = guardMove
+      // Place the flash and steel impact on the defending weapon.
+      const edge = other.tip.clone().sub(other.hilt)
+      const u = clamp(hit.clone().sub(other.hilt).dot(edge) / (edge.lengthSq() || 1), 0, 1)
+      hit = other.hilt.clone().addScaledVector(edge, u)
+      guardFlash(hit, other.clip.flash)
+    } else if ((!other.castingUltimate || !other.hp) && pose >= 103 && pose <= 106) {
+      // An authored uppercut landing (118) also uses the gravity integrator,
+      // but it has no player jump to carry into another hit.
+      if (!other.jumps || !(other.state === 'air' || other.state === 'attack' || other.airborneLaunch))
+        other.jump = other.jumps = other.vz = 0
+      other.start('launch', pose)
+      other.reactionScale = push
+    } else if (!other.hp && !dummy) {
+      other.start('dead', 98, 25)
+      other.jump = other.jumps = other.vz = 0
+    } else if (!other.castingUltimate) {
+      const knockdown = !dummy && pose >= 95 && pose <= 99
+      if (knockdown) {
+        other.start('down', pose)
+        other.jump = other.jumps = other.vz = 0
+      } else {
+        const motion = data.moves[pose] ? pose : 91
+        other.start('hurt', motion)
+        if (this.wi === 2 && motion >= 90 && motion <= 99) other.reactionLead = reactionBlend
+        if (this.wi === 2 && motion >= 90 && motion <= 94) {
+          // The POS 90–94 loops hold their final key. 9.07 samples from
+          // 295/296 show ~0.55s until a free action, including the lead-in.
+          const hold = normalCut(this.id) ? stun + 0.15 : stun
+          other.span = Math.max((other.length + 1) / other.speed + reactionBlend, hold)
+        } else if (motion === 109 || motion === 110) {
+          other.reactionLead = reactionBlend
+          other.speed = other.clip.speed * 30
+          other.span = Math.max((other.length + 1) / other.speed + reactionBlend, stun)
+        } else other.span += stun
+      }
+      other.reactionScale = dummy ? 0 : push
+    }
+    spark(hit, blocked)
+    this.emit('sound', 'w0' + w.id + (blocked ? 'grd0' + (1 + Math.floor(rand() * 3)) : 'hit01'))
+    this.emit('hit', {
+      other,
+      attackPose: this.id,
+      previousPose,
+      previousState,
+      window: active,
+      frame,
+      amount: result.lost / rules.hpScale,
+      rageLost: Math.max(0, priorRage - other.rage),
+      point: hit,
+      blocked,
+      spin,
+      breakGuard: guarding && !blocked,
+    })
+  }
+  ai(other: Fighter, level: number): Input {
+    const delta = other.p.clone().sub(this.p),
+      d = delta.length(),
+      aim = angle(delta)
+    const input: Input = { move: new V(), aim }
+    if (level === 0) return input
+    if (this.prone) {
+      this.think -= dt
+      if (this.think <= 0) input.command = 'light'
+      return input
+    }
+    // React to a nearby airborne opponent using the same input and physics.
+    if (this.hold) {
+      input.jumpHeld = true
+      return input
+    }
+    this.think -= dt
+    if (this.think <= 0) {
+      const r = rand()
+      this.think = [0, 0.74, 0.46, 0.27][level] * (0.65 + rand() * 0.7)
+      if (rand() < 0.25) this.lateral *= -1
+      if (this.free && !this.jumps && other.state === 'air' && other.vz > 0 && d <= this.weapon.range) {
+        this.plan = ''
+        input.command = 'jump'
+        input.jumpHeld = other.vz > rules.jump.short
+        return input
+      }
+      if (other.state === 'attack' && d < 58 && r < 0.17 * level) {
+        this.plan = rand() < 0.27 ? 'dodge' : 'guard'
+      } else if (d > this.weapon.range - 4) this.plan = d < 76 && r < 0.21 * level ? 'thrust' : 'in'
+      else if (this.rage >= rules.ultimateCost) this.plan = 'ult'
+      else
+        this.plan =
+          r < 0.08 ? 'out' : r < 0.23 ? 'side' : r < 0.38 ? 'guard' : r < 0.55 ? 'heavy' : 'light'
+      if (['thrust', 'dodge', 'ult', 'heavy', 'light'].includes(this.plan)) input.command = this.plan
+    }
+    if (this.plan === 'guard') input.guard = true
+    if (this.plan === 'in' && d > 30) input.move = direction(aim)
+    if (this.plan === 'side') input.move = direction(aim + this.lateral * 1.57)
+    if (this.plan === 'out') input.move = direction(aim + Math.PI)
+    return input
+  }
+}
+// The replay tracks the origin at the feet. A running fighter leans
+// well in front of it. Use the last synchronized pelvis, spine and head
+// to keep the bodies apart while ignoring the weapon and reaching arms.
+function lean(f: Fighter, axis: T.Vector3, sign: number) {
+  if (!f.free && f.state !== 'hurt' && f.state !== 'block' && !normalCut(f.id)) return 0
+  const origin = f.rig.group.position
+  let extent = 0
+  for (const bone of [0, 11, 13]) {
+    const world = f.rig.bones[bone].matrixWorld.elements
+    extent = Math.max(extent, sign * ((world[12] - origin.x) * axis.x + (world[13] - origin.y) * axis.y))
+  }
+  return extent
+}
+export function separate(a: Fighter, b: Fighter, probe?: Probe) {
+  const fixed = probe === 'stationary-test-target'
+  const axis = b.p.clone().sub(a.p).setZ(0)
+  const d = axis.length()
+  if (Math.abs(a.jump - b.jump) >= 28) return
+  if (!d) axis.subVectors(b.previousPosition, a.previousPosition).setZ(0)
+  if (!axis.lengthSq()) axis.set(1, 0, 0)
+  axis.normalize()
+  const sweep = wideSweep(a.id) || wideSweep(b.id)
+  const drive = a.state === 'run' || b.state === 'run' || normalCut(a.id) || normalCut(b.id)
+  const previousGap = Math.hypot(
+    a.previousPosition.x - b.previousPosition.x,
+    a.previousPosition.y - b.previousPosition.y,
+  )
+  // A change of posture alone must not generate a push. In particular,
+  // don't snap to a wide sweep radius when starting at close quarters.
+  const envelope = sweep ? 19 : drive ? bodyGap + lean(a, axis, 1) + lean(b, axis, -1) : bodyGap
+  const gap = clamp(previousGap, bodyGap, envelope)
+  if (d >= gap) return
+  // A pole vault and a travelling spin can cross the target. Keep the
+  // weapon collision active even when skipping horizontal body separation.
+  if (
+    [a, b].some(
+      (f) =>
+        (f.id === 292 && f.clip.start + f.f <= f.clip.hits[0][1]) ||
+        (f.bladeSpin &&
+          f.f + f.clip.start >= f.clip.hits[0][0] &&
+          f.f + f.clip.start <= f.clip.hits[0][1]),
+    )
+  )
+    return
+  // Resolve the approach along its normal only. Tangential motion is
+  // untouched. The guard absorbs pressure even when there is no weapon hit.
+  const depth = gap - d
+  const approach = (f: Fighter) => f.p.clone().sub(f.previousPosition).dot(axis)
+  const driveA = Math.max(0, approach(a))
+  const driveB = Math.max(0, -approach(b))
+  let shareB = depth / 2
+  // Once the weapon has connected, the receiver's own reaction track
+  // supplies the push. Do not apply the same drive a second time.
+  if (!sweep && driveA > driveB + 1e-6)
+    shareB = normalCut(a.id) && a.hits.size ? 0 : Math.min(shareB, pushSpeed * dt)
+  if (!sweep && driveB > driveA + 1e-6)
+    shareB = depth - (normalCut(b.id) && b.hits.size ? 0 : Math.min(shareB, pushSpeed * dt))
+  if (fixed) shareB = 0
+  const correct = (f: Fighter, amount: number) => {
+    const start = f.p.clone()
+    f.move(axis.clone().multiplyScalar(amount))
+    return f.p.clone().sub(start).dot(axis)
+  }
+  // If the edge of the floor stops one fighter, the other has to yield.
+  const pushed = shareB ? correct(b, shareB) : 0
+  const left = depth - pushed + correct(a, pushed - depth)
+  if (!fixed && left > 1e-6) correct(b, left)
+}
+
+export function endingDuration(player: Fighter, rival: Fighter) {
+  let duration = 0.95
+  for (const f of [player, rival]) {
+    if (f.hp && f.castingUltimate && (!player.hp || !rival.hp)) {
+      let remaining = f.span - f.time
+      for (let next = follow[f.id]; next; next = follow[next]) remaining += attackDuration(next)
+      duration = Math.max(duration, remaining + 0.08)
+    }
+  }
+  return duration
+}
+
+export function tickEnding(player: Fighter, rival: Fighter) {
+  // Finish the active strike without accepting inputs, AI or new hits.
+  for (const f of [player, rival]) {
+    if (f.hp && !f.castingUltimate) continue
+    f.link = undefined
+    f.tick({ move: new V() }, f === player ? rival : player)
+    f.sync()
+  }
+}

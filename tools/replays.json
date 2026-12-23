@@ -1,0 +1,715 @@
+{
+  "versions": {
+    "9": 140,
+    "1": 28
+  },
+  "directions": {
+    "9": {
+      "103": 43,
+      "105": 4,
+      "104": 10,
+      "100": 1,
+      "106": 5
+    },
+    "1": {
+      "100": 21,
+      "98": 1,
+      "95": 1
+    }
+  },
+  "land": {
+    "103": [
+      6237,
+      0.647
+    ],
+    "105": [
+      1366,
+      0.748
+    ],
+    "106": [
+      1492,
+      0.6
+    ],
+    "104": [
+      1678,
+      0.552
+    ]
+  },
+  "pairs": {
+    "298-302": {
+      "count": 1,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": 1.171,
+      "duration": 1.171,
+      "blend": 0.35,
+      "incoming": 0.1,
+      "travel": 22.389,
+      "follow": 1.581
+    },
+    "301-296": {
+      "count": 53,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": 1.397,
+      "duration": 1.284,
+      "blend": 0.4,
+      "incoming": 0.25,
+      "travel": 35.53,
+      "follow": 15.232,
+      "push": 143.707
+    },
+    "301-309": {
+      "count": 4,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": 1.396,
+      "duration": 1.339,
+      "blend": 0.4,
+      "incoming": 0.175,
+      "travel": 40.771,
+      "follow": 98.806
+    },
+    "302-299": {
+      "count": 3,
+      "parent": 296,
+      "matched": 0,
+      "commonTime": 1.31,
+      "duration": 1.295,
+      "blend": 0.34,
+      "incoming": 0.25,
+      "travel": 6.964,
+      "push": 116.297,
+      "follow": 28.518
+    },
+    "302-303": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "303-305": {
+      "count": 3,
+      "parent": 295,
+      "matched": 0,
+      "commonTime": 1.146,
+      "duration": 1.17,
+      "blend": 0.35,
+      "incoming": 0.2,
+      "travel": 3.5,
+      "follow": 18.869
+    },
+    "305-299": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "565-297": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "565-299": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "565-301": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "565-302": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "565-305": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "565-374": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "283-284": {
+      "count": 171,
+      "parent": 282,
+      "matched": 0,
+      "commonTime": 0.821,
+      "duration": 0.821,
+      "blend": 0.2,
+      "incoming": 0.1,
+      "travel": 35.463,
+      "push": 71.582
+    },
+    "283-286": {
+      "count": 3,
+      "parent": 282,
+      "matched": 0,
+      "commonTime": 0.838,
+      "duration": 0.838,
+      "blend": 0.2,
+      "incoming": 0.1,
+      "travel": 28.901,
+      "follow": 0.25
+    },
+    "283-287": {
+      "count": 2,
+      "parent": 282,
+      "matched": 0,
+      "commonTime": 0.823,
+      "duration": 0.823,
+      "blend": 0.2,
+      "incoming": 0.1,
+      "travel": 29.441,
+      "follow": 23.898
+    },
+    "283-290": {
+      "count": 11,
+      "parent": 282,
+      "matched": 0,
+      "commonTime": 0.816,
+      "duration": 0.816,
+      "blend": 0.2,
+      "incoming": 0.1,
+      "push": 73.06,
+      "travel": 35.892,
+      "follow": 2.205
+    },
+    "287-286": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "287-287": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "287-290": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "291-280": {
+      "count": 1,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": 1.786,
+      "duration": 1.786,
+      "blend": 0.3,
+      "incoming": 0.1,
+      "travel": 33.354
+    },
+    "291-284": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "291-285": {
+      "count": 3,
+      "parent": 289,
+      "matched": 0,
+      "commonTime": 1.607,
+      "duration": 1.61,
+      "blend": 0.3,
+      "incoming": 0.05,
+      "push": 118.224,
+      "travel": 33.061,
+      "follow": 32.871
+    },
+    "291-286": {
+      "count": 1,
+      "parent": 289,
+      "matched": 0,
+      "commonTime": 1.613,
+      "duration": 1.613,
+      "blend": 0.3,
+      "incoming": 0.05,
+      "travel": 33.901,
+      "follow": 4.743
+    },
+    "291-287": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "291-288": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "291-289": {
+      "count": 10,
+      "parent": 289,
+      "matched": 0,
+      "commonTime": 1.609,
+      "duration": 1.697,
+      "blend": 0.3,
+      "incoming": 0.075,
+      "travel": 34.966,
+      "follow": 11.236
+    },
+    "291-290": {
+      "count": 4,
+      "parent": 289,
+      "matched": 0,
+      "commonTime": 1.603,
+      "duration": 1.605,
+      "blend": 0.3,
+      "incoming": 0.05,
+      "push": 121.501,
+      "travel": 17.393,
+      "follow": 0.0
+    },
+    "291-571": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "292-284": {
+      "count": 205,
+      "parent": 282,
+      "matched": 10,
+      "commonTime": 0.719,
+      "duration": 0.754,
+      "blend": 0.3,
+      "incoming": 0.1,
+      "push": 178.052,
+      "travel": 160.328
+    },
+    "292-286": {
+      "count": 7,
+      "parent": 287,
+      "matched": 0,
+      "commonTime": 0.825,
+      "duration": 0.834,
+      "blend": 0.3,
+      "incoming": 0.2,
+      "travel": 153.513,
+      "follow": 3.75
+    },
+    "292-287": {
+      "count": 17,
+      "parent": 282,
+      "matched": 0,
+      "commonTime": 0.719,
+      "duration": 0.82,
+      "blend": 0.3,
+      "incoming": 0.2,
+      "travel": 156.998,
+      "follow": 18.2,
+      "push": 165.019
+    },
+    "292-290": {
+      "count": 8,
+      "parent": 285,
+      "matched": 0,
+      "commonTime": 0.908,
+      "duration": 0.903,
+      "blend": 0.3,
+      "incoming": 0.3,
+      "travel": 177.264,
+      "push": 67.166,
+      "follow": 4.198
+    },
+    "563-280": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "563-284": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "563-285": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "563-286": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "563-287": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "563-290": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "571-280": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "571-284": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "571-285": {
+      "count": 2,
+      "parent": 279,
+      "matched": 0,
+      "commonTime": 0.991,
+      "duration": 0.991,
+      "blend": 0.25,
+      "incoming": 0.15,
+      "travel": 23.552
+    },
+    "571-286": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "571-287": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "571-290": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "264-266": {
+      "count": 1,
+      "parent": 272,
+      "matched": 0,
+      "commonTime": 0.746,
+      "duration": 0.746,
+      "blend": 0.25,
+      "incoming": 0.2,
+      "travel": 13.865
+    },
+    "274-268": {
+      "count": 19,
+      "parent": 266,
+      "matched": 0,
+      "commonTime": 1.256,
+      "duration": 1.263,
+      "blend": 0.25,
+      "incoming": 0.2,
+      "travel": 9.014,
+      "follow": 18.31
+    },
+    "561-264": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "561-267": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "561-269": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "561-270": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "561-273": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "561-274": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "260-265": {
+      "count": 20,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": 0.254,
+      "duration": 0.254,
+      "blend": 0.1,
+      "incoming": 0.1,
+      "travel": 23.005
+    },
+    "271-270": {
+      "count": 1,
+      "parent": 269,
+      "matched": 0,
+      "commonTime": 0.918,
+      "duration": 0.918,
+      "blend": 0.25,
+      "incoming": 0.2,
+      "travel": 45.277
+    },
+    "285-292": {
+      "count": 78,
+      "parent": 0,
+      "matched": 24,
+      "commonTime": 0.83,
+      "duration": 0.861,
+      "blend": 0.3,
+      "incoming": 0.1,
+      "travel": 39.035,
+      "push": 34.839,
+      "follow": 156.813
+    },
+    "288-292": {
+      "count": 7,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": 1.093,
+      "duration": 1.093,
+      "blend": 0.35,
+      "incoming": 0.1,
+      "travel": 65.964,
+      "follow": 155.854
+    },
+    "292-288": {
+      "count": 1,
+      "parent": 282,
+      "matched": 0,
+      "commonTime": 0.779,
+      "duration": 0.779,
+      "blend": 0.3,
+      "incoming": 0.1,
+      "travel": 157.972
+    },
+    "292-571": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "298-300": {
+      "count": 4,
+      "parent": 0,
+      "matched": 1,
+      "commonTime": 1.16,
+      "duration": 1.16,
+      "blend": 0.35,
+      "incoming": 0.1,
+      "push": 55.883,
+      "travel": 25.06,
+      "follow": 82.062
+    },
+    "298-301": {
+      "count": 6,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": 1.159,
+      "duration": 1.159,
+      "blend": 0.35,
+      "incoming": 0.1,
+      "travel": 25.302,
+      "follow": 34.3
+    },
+    "298-306": {
+      "count": 2,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": 1.162,
+      "duration": 1.162,
+      "blend": 0.35,
+      "incoming": 0.1,
+      "travel": 76.633,
+      "follow": 60.552
+    },
+    "302-300": {
+      "count": 33,
+      "parent": 0,
+      "matched": 1,
+      "commonTime": 1.113,
+      "duration": 1.294,
+      "blend": 0.35,
+      "incoming": 0.25,
+      "travel": 6.827,
+      "follow": 65.569,
+      "push": 94.982
+    },
+    "302-301": {
+      "count": 13,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": 1.104,
+      "duration": 1.16,
+      "blend": 0.35,
+      "incoming": 0.1,
+      "travel": 6.613,
+      "follow": 31.923,
+      "push": 28.218
+    },
+    "302-306": {
+      "count": 4,
+      "parent": 299,
+      "matched": 0,
+      "commonTime": 1.345,
+      "duration": 1.345,
+      "blend": 0.35,
+      "incoming": 0.275,
+      "travel": 9.552,
+      "follow": 54.335
+    },
+    "561-266": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "561-271": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "561-275": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "561-277": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "563-288": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "563-292": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "565-300": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "565-306": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "571-288": {
+      "count": 0,
+      "parent": 0,
+      "matched": 0,
+      "commonTime": null,
+      "duration": null
+    },
+    "571-292": {
+      "count": 12,
+      "parent": 279,
+      "matched": 2,
+      "commonTime": 0.939,
+      "duration": 0.944,
+      "blend": 0.25,
+      "incoming": 0.15,
+      "push": 89.857,
+      "travel": 21.893,
+      "follow": 157.432
+    },
+    "299-309": {
+      "count": 36,
+      "parent": 0,
+      "matched": 6,
+      "commonTime": 0.809,
+      "duration": 0.811,
+      "blend": 0.3,
+      "incoming": 0.1,
+      "travel": 41.468,
+      "follow": 95.944,
+      "push": 98.949
+    }
+  }
+}

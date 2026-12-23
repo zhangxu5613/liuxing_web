@@ -1,0 +1,1172 @@
+import { Match, type Loadout, decodeInput, encodeInput, invitation } from './online'
+import { books, Directions, names, entry, costs } from './commands'
+import { data, V, ready, weapons } from './assets'
+import { initWorld, floor, render, resize, camera, scene, renderer } from './world'
+import {
+  dt,
+  angle,
+  direction,
+  diff,
+  clamp,
+  Fighter,
+  separate,
+  effects,
+  endingDuration,
+  tickEnding,
+} from './combat'
+const $ = (s: string) => document.getElementById(s)!
+const defaults = {
+  id: 0,
+  weapon: 2,
+  weaponVersion: 2,
+  rival: 1,
+  arm: 1,
+  level: 2,
+  music: 25,
+  sfx: 65,
+  mute: false,
+  sens: 48,
+  quality: 1.5,
+  lock: true,
+  seconds: 120,
+}
+let opt = { ...defaults }
+try {
+  const saved = JSON.parse(localStorage.getItem('meteor-web-1') || '{}')
+  // Apply the new starting weapon once without discarding the user's other settings.
+  if (saved.weaponVersion !== 2) delete saved.weapon
+  Object.assign(opt, saved)
+} catch {}
+const save = () => {
+  try {
+    localStorage.setItem('meteor-web-1', JSON.stringify(opt))
+  } catch {}
+}
+let mode = 'home',
+  panel = '',
+  player: Fighter,
+  rival: Fighter,
+  dummyGuard = false,
+  training = false
+let yaw = 0,
+  pitch = 0.24,
+  sideView = 0,
+  cameraYaw = 0,
+  cameraPitch = 0,
+  clock = 120,
+  elapsed = 0,
+  dummyWait = 0,
+  freeze = 0,
+  shake = 0,
+  locked = true,
+  debug = false,
+  zoom = 96
+let death = 0,
+  win = '',
+  notes = 0,
+  noticeTimer,
+  started = false,
+  track = '',
+  music: HTMLAudioElement
+const keys = new Set<string>()
+const directions = new Directions()
+// Only the first edge in a simulation tick counts. The pose does not
+// advance during hit stop. Holding or spamming cannot feed future moves.
+let lastContact = ''
+const impactOrigin = new V()
+let trackingReaction = false
+let impactDistance = 0
+const priorDistances: number[] = []
+const rivalStart = new V()
+let bodyPush = 0
+function reactionLabel(f: Fighter) {
+  if (f.prone) return '倒地'
+  if (f.state === 'down') return '跌倒中'
+  if (f.state === 'launch') return '击飞'
+  if (f.state === 'rise' || f.state === 'roll') return '起身'
+  if (f.state === 'block' || f.state === 'guard') return '格挡'
+  if (f.state === 'hurt') {
+    if (f.id === 109 || f.id === 110) return '站立硬直'
+    if (f.id === 114 || f.id === 115 || f.id === 102) return '倒地受击'
+    if (f.id === 100 || f.id === 118) return '挑空'
+    return '受击退步'
+  }
+  if (f.state === 'idle') return '站立'
+  return f.state
+}
+let pressed = ''
+function pressOnce(command: string) {
+  if (!pressed) pressed = command
+}
+let lastCast = '',
+  lastInput = '',
+  castTime = 0
+function strike() {
+  const held = [...keys]
+    .filter((k) => /^Key[WASD]$/.test(k))
+    .map((k) => k[3])
+    .join('')
+  const input = directions.take(
+    performance.now(),
+    held,
+    player.wi,
+    player.jumps > 0 && player.jump > 0,
+    player.state === 'attack' ? player.id : 0,
+  )
+  lastInput = (input.code ? input.code.split('').join(' → ') + ' + ' : '') + '攻击'
+  pressOnce(match?.playing ? '!' + input.code : input.command)
+}
+const sfxPool = {}
+function sound(key) {
+  if (opt.mute || !opt.sfx || !data.sounds[key]) return
+  const list = (sfxPool[key] ??= [])
+  let a = list.find((el) => el.ended || el.paused)
+  if (!a) {
+    if (list.length >= 4) return
+    a = new Audio(data.sounds[key])
+    list.push(a)
+  }
+  a.currentTime = 0
+  a.volume = opt.sfx * (key.includes('grd') ? 0.009 : 0.006)
+  a.play().catch(() => {})
+}
+function audio() {
+  $('sound').classList.toggle('mute', opt.mute)
+  if (!started) return
+  const key = mode === 'home' ? 'menu' : 's4'
+  if (key !== track) {
+    music?.pause()
+    track = key
+    music = new Audio(data.sounds[key])
+    music.loop = true
+  }
+  music.volume = opt.music * 0.006
+  if (opt.mute || !opt.music || document.hidden) music.pause()
+  else if (music.paused) music.play().catch(() => {})
+}
+function tip(text) {
+  $('notice').textContent = text
+  $('notice').hidden = false
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => ($('notice').hidden = true), 1350)
+}
+function place(el, point) {
+  const p = point.clone().project(camera)
+  el.style.left = (p.x + 1) * 50 + '%'
+  el.style.top = (1 - p.y) * 50 + '%'
+  el.hidden = p.z > 1 || p.z < 0
+}
+function emit(type, x) {
+  if (type === 'sound') return sound(x)
+  if (type === 'tech') {
+    lastCast = x
+    castTime = elapsed + 2
+  }
+  if (type === 'note') {
+    $('announce').textContent = x
+    notes = 0.8
+  }
+  if (type === 'hit') {
+    if (x.other === rival) {
+      if (lastContact && player.chain > 1 && !x.blocked) {
+        priorDistances.push(impactDistance)
+        if (priorDistances.length > 2) priorDistances.shift()
+      } else priorDistances.length = 0
+      impactOrigin.copy(rival.p)
+      trackingReaction = true
+      impactDistance = 0
+      lastContact =
+        x.attackPose +
+        ' · ' +
+        x.previousPose +
+        ' → ' +
+        rival.id +
+        '  ' +
+        (x.blocked ? '格挡' : x.amount ? '扣血 ' + x.amount : '扣怒 ' + x.rageLost)
+    }
+    shake = x.spin ? 0.28 : x.blocked ? 1.55 : 1.25
+    freeze = x.blocked ? 3 * dt : 0
+    if (!x.spin && !x.blocked && x.other === player)
+      $('flash').animate([{ opacity: 0.8 }, { opacity: 0 }], 260)
+    const el = document.createElement('span')
+    el.textContent = x.blocked
+      ? '格挡'
+      : (x.breakGuard ? '破防 ' : '') +
+        (x.amount ? '−' + x.amount : x.rageLost ? '怒气 −' + x.rageLost : '命中')
+    if (x.blocked) el.style.color = '#b6f2ff'
+    place(el, x.point)
+    $('float').append(el)
+    setTimeout(() => el.remove(), 780)
+  }
+}
+function hide() {
+  panel = ''
+  $('overlay').hidden = true
+  $('panel').innerHTML = ''
+}
+function modal(id, title, body, actions) {
+  panel = id
+  $('overlay').hidden = false
+  $('panel').innerHTML =
+    '<h2>' +
+    title +
+    '</h2>' +
+    body +
+    '<div>' +
+    actions
+      .map(
+        ([name], i) =>
+          '<button class="action ' +
+          (i === 0 ? 'primary' : '') +
+          '" id="btn' +
+          i +
+          '">' +
+          name +
+          '</button>',
+      )
+      .join('') +
+    '</div>'
+  actions.forEach(([, run], i) => ($('btn' + i).onclick = run))
+}
+function row(label, value) {
+  return '<div class="row"><span>' + label + '</span><span>' + value + '</span></div>'
+}
+function select(id, label, names, values = names.map((_, i) => i), elementId = id) {
+  return (
+    '<label class="row">' +
+    label +
+    '<select id="' +
+    elementId +
+    '">' +
+    names
+      .map(
+        (v, i) =>
+          '<option value="' +
+          values[i] +
+          '" ' +
+          (opt[id] == values[i] ? 'selected' : '') +
+          '>' +
+          v +
+          '</option>',
+      )
+      .join('') +
+    '</select></label>'
+  )
+}
+function bind(ids) {
+  for (const id of ids)
+    $(id).oninput = (e) => {
+      opt[id] = Number((e.target as HTMLInputElement).value)
+      save()
+      audio()
+      if (id === 'quality') fit()
+    }
+}
+let match: Match | undefined
+let countdown = 0
+let confirmLeave = 0
+function leaveRoom() {
+  const current = match
+  match = undefined
+  current?.close()
+  countdown = confirmLeave = 0
+}
+function lobby() {
+  leaveRoom()
+  if (!document.querySelector('meta[name="meteor-tox"]')) {
+    modal(
+      'network',
+      '联机对战',
+      '<p>双方分别打开项目目录里的「联机对战.command」，在启动器打开的页面建房或加入。</p><p>本机服务已启动时，可以直接进入联机版。</p>',
+      [
+        ['进入联机版', () => location.assign('http://127.0.0.1:5197/?online=1')],
+        ['返回', hide],
+      ],
+    )
+    return
+  }
+  modal(
+    'network',
+    '联机对战',
+    '<p>四方阵　·　双人对战　·　Tox 加密连接</p>' +
+      select('id', '侠客', data.names) +
+      select(
+        'weapon',
+        '兵器',
+        weapons.map((w) => w.name),
+        undefined,
+        'roomWeapon',
+      ) +
+      select('seconds', '建房时限', ['一分钟', '两分钟', '五分钟'], [60, 120, 300]) +
+      '<p>房主创建后复制房间 ID 发给好友。加入后自动开战，时限由房主决定。</p>' +
+      '<input id="roomInput" class="room-code" aria-label="房间 ID" autocomplete="off" autocapitalize="off" maxlength="90" spellcheck="false" placeholder="加入好友时粘贴房间 ID">' +
+      '<p id="roomHint" role="status">直连会向对手显示 IP 地址，请只邀请信任的人。</p>',
+    [
+      ['创建房间', () => connectRoom('')],
+      ['加入房间', joinRoom],
+      ['返回', hide],
+    ],
+  )
+  bind(['seconds'])
+  for (const id of ['id', 'weapon'])
+    $(id === 'weapon' ? 'roomWeapon' : id).oninput = (e) => {
+      opt[id] = Number((e.target as HTMLSelectElement).value)
+      preview()
+    }
+  $('roomInput').onkeydown = (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      joinRoom()
+    }
+  }
+}
+function joinRoom() {
+  const code = ($('roomInput') as HTMLInputElement).value.trim()
+  if (!invitation.test(code)) {
+    $('roomHint').textContent = '请粘贴以 MJ1- 开头的完整房间 ID。'
+    $('roomInput').focus()
+    return
+  }
+  connectRoom(code)
+}
+function connectRoom(id: string) {
+  const host = !id
+  const me = { actor: opt.id, weapon: opt.weapon, seconds: opt.seconds }
+  const cancel = () => {
+    leaveRoom()
+    lobby()
+  }
+  const copy = async () => {
+    const field = $('roomCode') as HTMLTextAreaElement
+    if (!field?.value) return
+    field.select()
+    try {
+      await navigator.clipboard.writeText(field.value)
+      tip('房间 ID 已复制')
+    } catch {
+      tip('已选中房间 ID，请使用复制快捷键')
+    }
+  }
+  modal(
+    'waiting',
+    host ? '等待对手' : '加入房间',
+    row('出战', data.names[me.actor] + '　·　' + weapons[me.weapon].name) +
+      (host
+        ? '<p>将下方完整 ID 发给对手，第一位加入的玩家将与你对战。</p><textarea class="room-code" rows="3" id="roomCode" aria-label="房间 ID" readonly spellcheck="false"></textarea>'
+        : '') +
+      '<p id="roomStatus" role="status">正在启动 Tox…</p><p>建立连接可能需要几十秒，请保持游戏窗口打开。</p>',
+    host
+      ? [
+          ['复制 ID', copy],
+          ['解散房间', cancel],
+        ]
+      : [['取消加入', cancel]],
+  )
+  if (host) ($('btn0') as HTMLButtonElement).disabled = true
+  match = new Match(host, me, id, {
+    room(code) {
+      ;($('roomCode') as HTMLTextAreaElement).value = code
+      ;($('btn0') as HTMLButtonElement).disabled = false
+      $('roomStatus').textContent = '房间已创建，正在接入 Tox 网络…'
+    },
+    status(message) {
+      if ($('roomStatus')) $('roomStatus').textContent = message
+    },
+    ready(opponent) {
+      begin(false, me.weapon, opponent)
+    },
+    stop(message) {
+      if (death || mode === 'end') return
+      home()
+      modal('network', '联机结束', '<p id="reason"></p>', [
+        ['返回联机大厅', lobby],
+        ['主菜单', hide],
+      ])
+      $('reason').textContent = message
+    },
+  })
+}
+function networkBack() {
+  if (panel === 'waiting') {
+    leaveRoom()
+    lobby()
+    return
+  }
+  if (panel === 'network') {
+    hide()
+    return
+  }
+  if (!match?.playing || death) return
+  if (performance.now() < confirmLeave) {
+    home()
+    return
+  }
+  confirmLeave = performance.now() + 2500
+  tip('联机中无法单独暂停，2.5 秒内再按一次 Esc 离开房间')
+}
+
+function setup() {
+  modal(
+    'setup',
+    '单机对战',
+    row('出战侠客', data.names[opt.id] + '　·　' + weapons[opt.weapon].name) +
+      select('rival', '对手', data.names) +
+      select(
+        'arm',
+        '对手兵器',
+        weapons.map((w) => w.name),
+      ) +
+      select('level', '难度', ['入门', '普通', '高手'], [1, 2, 3]) +
+      select('seconds', '时限', ['一分钟', '两分钟', '五分钟'], [60, 120, 300]) +
+      '<p>四方阵　·　先将对手气血打空，或在结束时保有更多气血。</p>',
+    [
+      ['出阵', () => begin(false)],
+      ['返回', hide],
+    ],
+  )
+  bind(['rival', 'arm', 'level', 'seconds'])
+}
+function picker() {
+  modal(
+    'choose',
+    '侠客录',
+    '<div class="grid">' +
+      data.names
+        .map(
+          (n, i) =>
+            '<button id="c' + i + '" class="' + (opt.id === i ? 'active' : '') + '">' + n + '</button>',
+        )
+        .join('') +
+      '</div>' +
+      select(
+        'weaponChoice',
+        '随身兵器',
+        weapons.map((w) => w.name),
+      ) +
+      '<p>选定侠客后，可在主菜单预览持械姿态。</p>',
+    [
+      [
+        '选定',
+        () => {
+          opt.weapon = Number(($('weaponChoice') as HTMLSelectElement).value)
+          hide()
+          preview()
+        },
+      ],
+      ['返回', hide],
+    ],
+  )
+  const sel = $('weaponChoice') as HTMLSelectElement
+  sel.value = String(opt.weapon)
+  data.names.forEach(
+    (_, i) =>
+      ($('c' + i).onclick = () => {
+        opt.id = i
+        opt.weapon = Number(sel.value)
+        hide()
+        preview()
+      }),
+  )
+}
+const back = () => (mode === 'play' ? pause() : hide())
+function linksFor(wi: number, id: number) {
+  const clip = data.moves[id]
+  if (!clip?.links?.length || player.link) return ''
+  if (!player.linkWindow)
+    return player.f + clip.start < clip.chain[0][0] ? '等待衔接窗口' : '衔接窗口已关闭'
+  const primary = weapons[wi].light[0]
+  const seen = new Set<number>()
+  const commands = []
+  for (const target of clip.links) {
+    const root = entry(target)
+    if (seen.has(root) || (costs[root] || 0) > player.rage) continue
+    seen.add(root)
+    const key =
+      root === primary || root === 260
+        ? '平攻'
+        : [265, 282].includes(root)
+          ? 'S'
+          : books[wi].find((row) => row[1] === root)?.[0]
+    if (key) commands.push(key)
+  }
+  if (!commands.length) return ''
+  return '可接 · ' + commands.join('　') + '　｜　方向后按左键或 J'
+}
+function book() {
+  const i = mode === 'home' ? opt.weapon : player.wi
+  const extra = [
+    '在衔接窗口内点按普攻，依次使出乱草、巧篆、重隶。空中可接轻行、正楷，空中 S 攻击为刻铭。S 后再攻接风残草尽，重复 SW、WW 分别接孤雁回、忌秋风。',
+    '在衔接窗口内点按普攻，依次使出刺、进、挑。空中攻击为空踢，空中 S 攻击为坠，再按攻击接跋扈飞扬。',
+    '在衔接窗口内点按普攻，依次使出蚀月斩、吞日斩、殒星斩。空中攻击为空踢，空中 S 攻击为落崖险。重复 WW、SS 分别接人仰马翻、赤兔穷追。',
+  ][i]
+  const list = books[i]
+    .map(
+      ([seq, id, name, cost]) =>
+        '<div><kbd>' +
+        seq.split('').join(' ') +
+        '</kbd><b>' +
+        name +
+        '</b><small>' +
+        (cost ? cost + ' 气' : '') +
+        '</small></div>',
+    )
+    .join('')
+  modal(
+    'book',
+    weapons[i].name + '招式',
+    '<p>按顺序输入方向，最后按左键或 J。每两键间隔不超过 0.48 秒。</p><section class="book">' +
+      list +
+      '</section><p>' +
+      extra +
+      (i === 2 ? ' S W 攻击后再按一次攻击，接殒星斩。' : '') +
+      '</p>',
+    [['返回', hide]],
+  )
+}
+function guide() {
+  modal(
+    'guide',
+    '操作指南',
+    [
+      ['前跑　／　走步', '按住 W　／　A、S、D'],
+      ['跳步', '双击同一方向键'],
+      ['短跳　／　高跳　／　二段跳', '点按空格　／　按住空格　／　空中再按'],
+      ['轻击　／　三连击', '左键或 J　／　在可接时点按'],
+      ['组合招式　／　招式表', '方向序列 + 左键或 J　／　H'],
+      ['防御　／　翻滚', '按住右键或 K　／　Shift'],
+      ['重击　／　突进', 'L　／　I'],
+      ['满怒必杀　／　切换兵器', 'R　／　E'],
+      ['锁定或解锁　／　自由转向', 'Q　／　鼠标或方向键'],
+      ['镜头远近　／　复位满怒（修炼）', '滚轮　／　T'],
+      ['暂停　／　全屏　／　声音', 'Esc 或 P　／　F　／　M'],
+      ['动作帧与命中统计', 'F3'],
+    ]
+      .map(([a, b]) => row(a, b))
+      .join(''),
+    [
+      ['返回', back],
+      ['招式表', book],
+    ],
+  )
+}
+function settings() {
+  const slider = (key, label) =>
+    '<label class="row">' +
+    label +
+    '<input id="' +
+    key +
+    '" type="range" value="' +
+    opt[key] +
+    '" min="0" max="100"></label>'
+  modal(
+    'config',
+    '设置',
+    slider('music', '音乐') +
+      slider('sfx', '音效') +
+      slider('sens', '鼠标灵敏度') +
+      select('quality', '渲染精度', ['节能', '均衡', '高清'], [1, 1.5, 2]) +
+      select('lock', '开局锁定对手', ['关闭', '开启'], [0, 1]),
+    [
+      ['完成', back],
+      [
+        '恢复默认',
+        () => {
+          Object.assign(opt, { music: 25, sfx: 65, sens: 48, quality: 1.5, lock: true, mute: false })
+          save()
+          fit()
+          audio()
+          settings()
+        },
+      ],
+    ],
+  )
+  bind(['music', 'sfx', 'sens', 'quality', 'lock'])
+}
+function release() {
+  keys.clear()
+  directions.clear()
+  pressed = ''
+  if (document.pointerLockElement) document.exitPointerLock()
+}
+function pause() {
+  if (mode !== 'play' || death) return
+  release()
+  modal(
+    'pause',
+    '暂停',
+    row(training ? '武学修炼' : '四方阵', player.name + '　·　' + player.weapon.name) +
+      row('命中次数', player.strikes) +
+      row('造成伤害', player.damage),
+    [
+      ['继续', hide],
+      ['重新开始', () => begin(training)],
+      ['操作指南', guide],
+      ['设置', settings],
+      ['主菜单', home],
+    ],
+  )
+}
+function fit() {
+  resize(opt.quality)
+  camera.clearViewOffset()
+  if (mode === 'home') {
+    camera.fov = innerWidth / innerHeight < 1 ? 59 : 47
+    camera.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.21, 0, innerWidth, innerHeight)
+  } else camera.fov = 51
+  camera.updateProjectionMatrix()
+}
+function preview() {
+  player?.dispose()
+  player = new Fighter(opt.id, opt.weapon, false, emit)
+  player.reset(0, 435, Math.PI + 0.89)
+  $('heroName').textContent = player.name
+  $('weapon').textContent = player.weapon.name
+  camera.position.copy(player.p).add(new V(0, -70, 20))
+  camera.lookAt(player.p.clone().add(new V(0, 0, 17)))
+  save()
+}
+function home() {
+  leaveRoom()
+  release()
+  hide()
+  effects(0, true)
+  rival?.dispose()
+  rival = null
+  mode = 'home'
+  dummyGuard = false
+  death = 0
+  $('hud').hidden = true
+  $('home').hidden = false
+  document.body.classList.remove('play')
+  preview()
+  fit()
+  audio()
+}
+function begin(practice, wi = opt.weapon, opponent?: Loadout) {
+  release()
+  hide()
+  effects(0, true)
+  player?.dispose()
+  rival?.dispose()
+  lastContact = lastCast = lastInput = ''
+  trackingReaction = false
+  castTime = 0
+  if (!training || !practice) dummyGuard = false
+  training = practice
+  mode = 'play'
+  elapsed = dummyWait = death = shake = freeze = 0
+  locked = !!opt.lock
+  const guest = opponent && !match.host
+  countdown = opponent ? 120 : 0
+  clock = guest ? opponent.seconds : opt.seconds
+  player = new Fighter(opt.id, wi, false, emit)
+  rival = new Fighter(opponent?.actor ?? opt.rival, opponent?.weapon ?? opt.arm, true, emit)
+  const [x, y] = data.waypoints[12]
+  const offset = practice ? 18 : guest ? -48 : 48
+  player.reset(x, y - offset, guest ? Math.PI : 0)
+  rival.reset(x, y + offset, guest ? 0 : Math.PI)
+  rivalStart.copy(rival.p)
+  priorDistances.length = 0
+  impactDistance = bodyPush = 0
+  // Decode the compact steel impacts before the first collision.
+  for (const weapon of weapons)
+    for (let i = 1; i <= 3; i++) {
+      const key = 'w0' + weapon.id + 'grd0' + i
+      if (data.sounds[key] && !sfxPool[key]) sfxPool[key] = [new Audio(data.sounds[key])]
+    }
+  if (practice) player.rage = data.rules.rageLimit
+  $('home').hidden = true
+  $('hud').hidden = false
+  $('float').innerHTML = ''
+  document.body.classList.add('play')
+  yaw = guest ? Math.PI : 0
+  sideView = 0
+  pitch = 0.255
+  zoom = 100
+  emit('note', training ? '武学修炼' : '出阵')
+  audio()
+  fit()
+  view(0, true)
+  hud()
+}
+function finish() {
+  const online = !!match
+  leaveRoom()
+  release()
+  mode = 'end'
+  if (win === '胜') sound('mmwinin')
+  modal(
+    'end',
+    win,
+    row('用时', Math.ceil(elapsed) + ' 秒') +
+      row('命中次数', player.strikes) +
+      row('造成伤害', player.damage) +
+      row('剩余气血', player.hp + '　／　' + rival.hp),
+    [
+      online
+        ? [
+            '联机大厅',
+            () => {
+              home()
+              lobby()
+            },
+          ]
+        : ['再来一局', () => begin(false)],
+      ['主菜单', home],
+    ],
+  )
+}
+function control() {
+  const step = directions.takeStep()
+  const down = (key: string) => Number(keys.has(key) || key[3] === step)
+  const axis = (a, b) => down(a) - down(b)
+  const move = direction(yaw)
+    .multiplyScalar(axis('KeyW', 'KeyS'))
+    .addScaledVector(direction(yaw + Math.PI / 2), axis('KeyD', 'KeyA'))
+    .normalize()
+  const command = pressed
+  pressed = ''
+  const aim = locked ? angle(rival.p.clone().sub(player.p)) : yaw
+  const guard = keys.has('KeyK') || keys.has('Mouse2')
+  const hop = directions.takeHop(player.free && !player.jumps && !guard)
+  return { move, moveYaw: yaw, command, aim, guard, hop, jumpHeld: keys.has('Space') }
+}
+function tick() {
+  if (death) {
+    notes -= dt
+    tickEnding(player, rival)
+    death -= dt
+    if (death <= 0) finish()
+    return
+  }
+  if (freeze > 0) {
+    freeze -= dt
+    return
+  }
+  const net = match
+  const pair = net?.next(() => encodeInput(control(), locked))
+  if (net && !pair) return
+  if (countdown > 0) {
+    countdown--
+    if (!countdown) {
+      release()
+      emit('note', '出阵')
+    }
+    return
+  }
+  elapsed += dt
+  notes -= dt
+  if (!training) clock -= dt
+  const human = pair ? decodeInput(pair[0], player, rival) : control()
+  const ai = pair ? decodeInput(pair[1], rival, player) : rival.ai(player, training ? 0 : opt.level)
+  const [first, second] = net && !net.host ? [rival, player] : [player, rival]
+  if (net) {
+    // Both peers advance and resolve simultaneous contacts in host order.
+    first.guardVariant = net.frame % 4
+    second.guardVariant = (net.frame + 2) % 4
+  }
+  if (training) {
+    ai.guard = dummyGuard
+    if (rival.prone && player.state !== 'attack') ai.command = 'light'
+  }
+  const before = player.wi
+  if (!net) player.locked = locked
+  const previousPose = player.id
+  first.tick(first === player ? human : ai, second)
+  second.tick(second === player ? human : ai, first)
+  if (previousPose !== player.id && (player.state === 'attack' || data.moves[previousPose]?.combat))
+    directions.clear()
+  if (before !== player.wi) {
+    lastCast = ''
+    castTime = 0
+    directions.clear()
+  }
+  const { x, y } = rival.p
+  separate(first, second)
+  if (training && (rival.state === 'guard' || rival.state === 'idle'))
+    bodyPush += Math.hypot(rival.p.x - x, rival.p.y - y)
+  if (trackingReaction) {
+    impactDistance = Math.hypot(rival.p.x - impactOrigin.x, rival.p.y - impactOrigin.y)
+    if (rival.free || rival.prone || rival.state === 'dead') trackingReaction = false
+  }
+  player.sync()
+  rival.sync()
+  first.check(second)
+  second.check(first)
+  net?.verify(first, second)
+  if (net && net !== match) return
+  if (training && rival.hp === 0 && (dummyWait += dt) >= 1.5) {
+    rival.reset(rival.p.x, rival.p.y, rival.face)
+    rival.rage = 0
+    dummyWait = 0
+  }
+  if (!training && (player.hp === 0 || rival.hp === 0 || clock <= 0)) {
+    death = endingDuration(player, rival)
+    win = player.hp === rival.hp ? '平' : player.hp > rival.hp ? '胜' : '负'
+  }
+}
+function view(t, instant = false) {
+  const delta = rival.p.clone().sub(player.p),
+    dist = delta.length()
+  if (locked) {
+    // Crossing a locked target reverses the bearing. Limit angular speed
+    // while the blade travels past, without steering the attack itself.
+    const turn = diff(angle(delta), yaw) * Math.min(1, t * 10)
+    yaw += player.bladeFinish || rival.bladeFinish ? clamp(turn, -5 * t, 5 * t) : turn
+  } else yaw += t * 2.3 * (Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')))
+  pitch = clamp(pitch + t * (Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'))), -0.04, 0.65)
+  const a = player.p.clone()
+  // Keep the blade overhead and the landing area in the same shot. In free
+  // view only the player's own leap changes the camera.
+  const showRival = locked && dist < 200
+  const lift = Math.max(
+    player.bladeSpin ? 0 : player.jump,
+    showRival && !rival.bladeSpin && rival.bladeViewHeight ? rival.jump : 0,
+  )
+  const bladeHeight = Math.max(player.bladeViewHeight, showRival ? rival.bladeViewHeight : 0)
+  a.z += 19 + lift * 0.64
+  if (locked) a.addScaledVector(delta, Math.min(0.32, 44 / Math.max(1, dist)))
+  // Pan around the locked duel, leaving the input heading and free camera alone.
+  const caster = player.castingSpear ? player : rival.castingSpear ? rival : null
+  let progress = 0
+  if (locked && caster) {
+    progress = clamp(caster.id === 293 ? caster.time / 2.6 : (caster.span - caster.time) / 0.88, 0, 1)
+    progress = progress * progress * (3 - 2 * progress)
+    if (caster === rival) progress *= 0.68
+    progress *= clamp((170 - dist) / 72, 0, 1)
+  }
+  sideView += (progress - sideView) * (1 - Math.exp(-t * 7))
+  if (sideView < 0.0001 && !progress) sideView = 0
+  cameraYaw = yaw + sideView * 1.04
+  cameraPitch = pitch * (1 - sideView * 0.54)
+  a.z += sideView * 2
+  const dir = direction(cameraYaw),
+    right = direction(cameraYaw + Math.PI / 2)
+  // Shoulder offset keeps both fighters readable at melee range.
+  const radius = Math.max(
+    70 + bladeHeight * 1.94,
+    Math.max(70, zoom * (1 - sideView * 0.18)) + (locked ? Math.min(dist * 0.35, 65) : 0),
+  )
+  const here = a
+    .clone()
+    .addScaledVector(dir, -radius * Math.cos(cameraPitch))
+    .addScaledVector(right, locked ? -0.49 * radius : -12)
+  here.z += radius * Math.sin(cameraPitch)
+  const z = floor(here.x, here.y)
+  here.z = Math.max(here.z, z + 6)
+  camera.position.lerp(here, instant ? 1 : 1 - Math.exp(-t * 17))
+  if (shake > 0) {
+    a.x += shake * (Math.random() - 0.5)
+    a.z += shake * (Math.random() - 0.5)
+    shake = Math.max(0, shake - t * 8)
+  }
+  camera.lookAt(a)
+  camera.updateMatrixWorld()
+}
+function label(el, text) {
+  if (el.textContent !== text) el.textContent = text
+}
+let fps = 60
+function hud() {
+  for (const f of [player, rival]) {
+    const node = $(f === player ? 'own' : 'foe')
+    label(node.querySelector('b'), f === rival && training ? f.name + ' · 陪练' : f.name)
+    label(node.querySelector('span'), f.weapon.name + '　气血 ' + f.hp + '　怒气 ' + f.rage)
+    node.querySelector<HTMLElement>('.bar i')!.style.width = (100 * f.hp) / f.maxHp + '%'
+    node.querySelector<HTMLElement>('.rage i')!.style.width = (100 * f.rage) / data.rules.rageLimit + '%'
+  }
+  const text =
+    (training ? '∞' : Math.max(0, Math.ceil(clock))) +
+    '<small>' +
+    (training ? '修炼' : match ? 'Tox · ' + match.link : '四方阵') +
+    '</small>'
+  if ($('clock').innerHTML !== text) $('clock').innerHTML = text
+  if (locked) place($('target'), rival.p.clone().add(new V(0, 0, rival.jump + 41)))
+  else $('target').hidden = true
+  label($('combo'), player.chain >= 2 ? player.chain + ' 连击' : '')
+  if (match?.playing && !death && match.waiting) $('announce').textContent = '等待对手同步…'
+  else if (countdown) $('announce').textContent = String(Math.ceil(countdown / 60))
+  else if (notes <= 0 || $('announce').textContent === '等待对手同步…') $('announce').textContent = ''
+  label(
+    $('skill'),
+    (player.rage >= data.rules.ultimateCost ? '满怒 · R ' + player.weapon.names[2] + '　' : '') +
+      (training
+        ? '累计伤害 ' + player.damage + '　T 复位满怒　G ' + (dummyGuard ? '解除格挡' : '陪练格挡')
+        : ''),
+  )
+  const seq = directions.active(performance.now())
+  const next = player.link?.target
+  const hints = player.prone
+    ? '倒地　方向键 W A S D 翻滚　攻击或防御起身'
+    : training && player.state === 'attack'
+      ? linksFor(player.wi, player.id)
+      : ''
+
+  label(
+    $('cast'),
+    seq
+      ? seq.split('').join(' → ') + '  +  左键 / J'
+      : next
+        ? '已接 · ' + names[next] + '  ' + next
+        : castTime > elapsed
+          ? lastInput + '　' + lastCast
+          : training
+            ? '方向组合 + 左键 / J　·　H 查看招式'
+            : '',
+  )
+  label(
+    $('help'),
+    hints ||
+      'W 前跑　A S D 走步　左键 连击　右键 防御　' +
+        (match ? '' : 'H 招式表　') +
+        'E 换兵器　Q ' +
+        (locked ? '解锁' : '锁定') +
+        (match ? '　Esc 退出' : '　Esc 暂停'),
+  )
+  $('stats').hidden = !debug
+  if (debug)
+    $('stats').textContent =
+      Math.round(fps) +
+      ' FPS\nPose ' +
+      player.id +
+      '  /  ' +
+      player.state +
+      '\n帧 ' +
+      Math.min(player.clip.end, Math.floor(player.clip.start + player.f + 1e-6)) +
+      '  /  ' +
+      player.clip.end +
+      '\n衔接 ' +
+      (player.clip.chain.map(([a, b]) => a + '–' + b).join(' ') || '—') +
+      '\n攻击 ' +
+      player.clip.hits.map((h) => h[0] + '–' + h[1]).join(' ') +
+      '\n离地 ' +
+      player.clearance.toFixed(1) +
+      '\n距离 ' +
+      Math.round(player.p.distanceTo(rival.p)) +
+      '\n命中 ' +
+      player.strikes +
+      '  伤害 ' +
+      player.damage +
+      '\n对手 ' +
+      rival.id +
+      '  /  ' +
+      reactionLabel(rival) +
+      '\n对手 HP ' +
+      rival.hpUnits +
+      '  ANG ' +
+      rival.rage +
+      (lastContact
+        ? '\n上次命中 ' +
+          lastContact +
+          '\n近三击位移 ' +
+          [...priorDistances, impactDistance].map((d) => d.toFixed(1)).join(' / ')
+        : '') +
+      (training
+        ? '\n对手距起点 ' +
+          Math.hypot(rival.p.x - rivalStart.x, rival.p.y - rivalStart.y).toFixed(1) +
+          '\n站立受推累计 ' +
+          bodyPush.toFixed(1)
+        : '')
+}
+function fullscreen() {
+  try {
+    ;(document.fullscreenElement
+      ? document.exitFullscreen()
+      : document.documentElement.requestFullscreen()
+    ).catch(() => tip('请使用浏览器的全屏功能'))
+  } catch {
+    tip('请使用浏览器的全屏功能')
+  }
+}
+function mute() {
+  opt.mute = !opt.mute
+  save()
+  audio()
+  tip(opt.mute ? '声音已关闭' : '声音已开启')
+}
+function change(n) {
+  opt.id = (opt.id + n + 20) % 20
+  preview()
+}
+function swap() {
+  opt.weapon = (opt.weapon + 1) % 3
+  preview()
+  sound('changewp')
+}
+function events() {
+  const buttons = {
+    prev: () => change(-1),
+    next: () => change(1),
+    weapon: swap,
+    fight: setup,
+    online: lobby,
+    train: () => begin(true),
+    choose: picker,
+    guide,
+    config: settings,
+    sound: mute,
+    screen: fullscreen,
+  }
+  for (const [id, go] of Object.entries(buttons)) $(id).onclick = go
+  const unlock = () => {
+    if (!started) {
+      started = true
+      audio()
+    }
+  }
+  window.addEventListener('pointerdown', unlock, true)
+  $('overlay').addEventListener('click', (e) => {
+    if (e.target === $('overlay') && (panel === 'waiting' || panel === 'network')) return networkBack()
+    if (e.target === $('overlay') && panel !== 'end') panel === 'pause' ? hide() : back()
+  })
+  window.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest?.('button')) sound('ok')
+  })
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
+    unlock()
+    const c = e.code
+    if (panel === 'network' || panel === 'waiting') {
+      if (c === 'Escape') networkBack()
+      return
+    }
+    if (match?.playing && (c === 'Escape' || c === 'KeyP')) return networkBack()
+    if (match?.playing && (c === 'KeyH' || countdown > 0)) return
+    if (c === 'Escape' || c === 'KeyP') {
+      if (panel === 'end') return
+      if (panel) ['pause', 'book'].includes(panel) ? hide() : back()
+      else pause()
+      return
+    }
+    if (c === 'KeyM') return mute()
+    if (c === 'KeyF') return fullscreen()
+    if (c === 'KeyH' && !death && mode !== 'end' && (!panel || panel === 'book')) {
+      if (panel) hide()
+      else {
+        release()
+        book()
+      }
+      return
+    }
+    if (panel) return
+    if (mode === 'home') {
+      if (c === 'ArrowLeft' || c === 'ArrowRight') change(c === 'ArrowLeft' ? -1 : 1)
+      if (c === 'KeyE') swap()
+      if (c === 'Enter' && document.activeElement === document.body) setup()
+      return
+    }
+    if (mode !== 'play' || death) return
+    e.preventDefault()
+    if (/^Key[WASD]$/.test(c) && !keys.has(c)) directions.push(c[3], performance.now())
+    keys.add(c)
+    if (c === 'KeyJ') {
+      strike()
+      return
+    }
+    if (['KeyR', 'KeyI', 'KeyL', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight'].includes(c)) {
+      lastInput = c.replace('Key', '')
+      directions.clear()
+    }
+    if (c === 'KeyG' && training) {
+      dummyGuard = !dummyGuard
+      tip(dummyGuard ? '陪练开始格挡' : '陪练解除格挡')
+      return
+    }
+    if (c === 'KeyT' && training) return begin(true, player.wi)
+    if (c === 'F3') debug = !debug
+    if (c === 'KeyQ') {
+      locked = !locked
+      if (locked && document.pointerLockElement) document.exitPointerLock()
+      if (!locked) {
+        tip('自由视角 · 移动鼠标或按方向键')
+        try {
+          renderer.domElement.requestPointerLock()?.catch(() => {})
+        } catch {}
+      }
+    }
+    const action = {
+      KeyJ: 'light',
+      KeyI: 'thrust',
+      KeyL: 'heavy',
+      KeyR: 'ult',
+      KeyE: 'switch',
+      Space: 'jump',
+      ShiftLeft: 'dodge',
+      ShiftRight: 'dodge',
+    }[c]
+    if (action) pressOnce(action)
+  })
+  window.addEventListener('keyup', (e) => {
+    if (keys.delete(e.code) && /^Key[WASD]$/.test(e.code)) directions.release(e.code[3])
+  })
+  window.addEventListener('mousedown', (e) => {
+    if (mode !== 'play' || panel || death || countdown) return
+    keys.add('Mouse' + e.button)
+    if (e.button === 0) strike()
+  })
+  window.addEventListener('mouseup', (e) => keys.delete('Mouse' + e.button))
+  window.addEventListener('mousemove', (e) => {
+    if (mode !== 'play' || panel) return
+    const scale = (opt.sens + 10) * 0.000057
+    if (!locked) yaw += clamp(e.movementX, -80, 80) * scale
+    if (!locked || e.buttons === 4) pitch = clamp(pitch + e.movementY * scale, -0.04, 0.65)
+  })
+  window.addEventListener('wheel', (e) => {
+    if (!panel && mode === 'play') zoom = clamp(zoom + e.deltaY * 0.09, 70, 165)
+  })
+  window.addEventListener('contextmenu', (e) => {
+    if (mode === 'play') e.preventDefault()
+  })
+  window.addEventListener('resize', fit)
+  window.addEventListener('blur', () => {
+    if (match) {
+      release()
+      return
+    }
+    keys.clear()
+    if (!panel) pause()
+  })
+  window.addEventListener('pagehide', leaveRoom)
+  document.addEventListener('visibilitychange', audio)
+}
+let last = 0,
+  accum = 0,
+  time = 0
+function loop(ms) {
+  const t = Math.min(0.1, (ms - last) / 1000)
+  last = ms
+  fps += (1 / Math.max(t, 0.001) - fps) * 0.06
+  if (!panel || mode === 'home') {
+    time += t
+    if (mode === 'home') {
+      player.rig.group.rotation.z = -0.89 + 0.12 * Math.sin(time * 0.72)
+      player.rig.pose(6 + opt.weapon, (time * 30) % player.length, t)
+    } else if (mode === 'play') {
+      accum += t
+      while (accum >= dt && !panel) {
+        tick()
+        accum -= dt
+      }
+      if (rival) {
+        effects(t)
+        view(t)
+        hud()
+      }
+    }
+    render(time, mode === 'home' ? 0 : cameraYaw, mode === 'home' ? 0.044 : cameraPitch, mode === 'home')
+  }
+  requestAnimationFrame(loop)
+}
+async function main() {
+  await ready
+  initWorld()
+  events()
+  home()
+  if (new URLSearchParams(location.search).get('online') === '1') lobby()
+  $('load').hidden = true
+  requestAnimationFrame(loop)
+}
+main().catch((e) => {
+  $('load').textContent = '载入失败 ' + e.message
+  console.error(e)
+})

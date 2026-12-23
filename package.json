@@ -1,0 +1,28 @@
+{
+  "name": "meteor-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tools/test.mjs && node tools/audit.mjs && node tools/chase.mjs && node tools/transitions.mjs && node tools/duels.mjs && node tools/field.mjs && node tools/contact.mjs && node tools/blade_video.mjs",
+    "report": "node tools/test.mjs --report && node tools/audit.mjs --report && node tools/chase.mjs --report && node tools/transitions.mjs && node tools/duels.mjs && node tools/field.mjs --report && node tools/contact.mjs && node tools/blade_video.mjs --report",
+    "check": "tsc --noEmit",
+    "test:online": "node tools/online.mjs",
+    "build:tox": "cd net && go build -trimpath -o ../meteor-tox ."
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.170.0",
+    "esbuild": "0.25.0",
+    "linkedom": "^0.18.12",
+    "typescript": "5.8.3",
+    "ws": "^8.18.3"
+  },
+  "overrides": {
+    "htmlparser2": {
+      "domutils": "^4.1.2"
+    }
+  }
+}

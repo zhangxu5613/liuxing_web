@@ -1,0 +1,119 @@
+"""Validate the shipped tracks against the local pack. No game process needed."""
+import base64
+import json
+import re
+import struct
+from pathlib import Path
+from convert import read, txt, poses, combat_records, combat_rules, weapon_stats, pose_effect, bones
+
+pack = json.loads((Path(__file__).resolve().parents[1]/'assets/data.json').read_text())
+moves = {int(k): c for k,c in pack['moves'].items() if 'combat' in c}
+expected = {*range(260,278), *range(279,308), *range(309,315), 331, *range(338,343),
+            368,369,374,375,560,561,562,563,565,571,572,573}
+assert set(moves) == expected
+original = poses(0)
+amb = read('Common/character.amb')
+act = re.sub('#.*','',txt('Common/character.act'))
+records = combat_records()
+for key,value in combat_rules().items():
+    assert pack['rules'][key] == json.loads(json.dumps(value)),key
+for weapon,model in zip(pack['weapons'],['w0_0','w7_0','w5_0']):
+    assert weapon['stats'] == weapon_stats(records,model)
+for group in pack['groups']:
+    tag = str(group[0]) + ('-'+str(group[-1]) if len(group)>1 else '')
+    assert 'group('+tag+')' in act,tag
+lookup={name.lower().replace('_',' '):n for n,(name,*_) in enumerate(bones(0))}
+def sections(actor):
+    chunks=re.split(r'(?im)^Pose[ \t]+(\d+)',txt(f'Pmodel/P{actor}.pos'))
+    return {int(k):re.sub(r'\s+',' ',re.sub('#.*','',s)).strip().lower()
+            for k,s in zip(chunks[1::2],chunks[2::2]) if int(k) in expected}
+bodies=sections(0)
+for actor in range(1,20):
+    body=sections(actor)
+    for k in expected:
+        assert bodies[k]==body[k],(actor,k)
+samples=windows=links=effects=sounds=trails=0
+for k,c in moves.items():
+    s,e=original[k][1:3]
+    assert (s,e+int(k==314))==(c['start'],c['end'])
+    raw=base64.b64decode(c['frames'])
+    assert len(raw)==560*(c['end']-s+1)
+    for j in range(s,c['end']+1):
+        # Independent byte comparison against the AMB source layout.
+        i=j*698
+        socket=i+526
+        row=amb[i+29:i+521]+amb[socket+165:socket+193]+amb[socket+132:socket+160]+amb[socket:socket+12]
+        assert row==raw[(j-s)*560:(j-s+1)*560],(k,j)
+        samples+=1
+    text=bodies[k]
+    rates={n:rate for x,y,rate in c['rates'] for n in range(x,y+1)}
+    assert set(rates)==set(range(s,e+1))
+    for frame in range(s,e+1):
+        rate=1.
+        for rule in re.findall(r'(?:action|blend)\s*\{([^}]*)\}',text):
+            fields=dict(re.findall(r'(start|end|speed)\s+([\d.]+)',rule))
+            if int(fields['start'])<=frame<=int(fields['end']):rate=float(fields['speed'])
+        assert rate==rates[frame],(k,frame,rate,rates[frame])
+    action_frames=set()
+    for kind,rule in re.findall(r'(action|blend)\s*\{([^}]*)\}',text):
+        fields=dict(re.findall(r'(start|end)\s+(\d+)',rule))
+        section=set(range(int(fields['start']),int(fields['end'])+1))
+        if kind=='action':action_frames.update(section)
+        else:action_frames.difference_update(section)
+    assert c['exits']==[n for n in range(s+1,e+1) if n-1 in action_frames and n not in action_frames],k
+    assert abs(c['intro']-sum(1/(30*rates[n]) for n in range(s,min(action_frames))))<1e-6,k
+    time=re.search(r'nextpose\s*\{[^}]*time\s+([\d.]+)',text)
+    assert c['transition']==(float(time[1]) if time else 0),k
+    assert c['hits']==original[k][5] and c['chain']==original[k][6]
+    for j,hit in enumerate(re.findall(r'attack\s*\{([^}]*)\}',text)):
+        assert c['zones'][j]==[lookup.get(b,b) for b in re.findall('"([^"]+)"',hit)],(k,j)
+        windows+=1
+    match=re.search(r'\b'+str(k)+r'\s*\(([^)]*)\)',act)
+    targets=list(map(int,re.findall(r'\d+',match[1]))) if match else []
+    assert targets==c['links'],k
+    assert set(targets)<=expected
+    links+=len(targets)
+    auto=re.search(r'\blink\s+(\d+)',text)
+    assert c['follow']==(int(auto[1]) if auto else None)
+    drags=[list(map(float,re.findall(r'[\d.]+',drag))) for drag in re.findall(r'drag\s*\{([^}]*)\}',text)]
+    assert drags==c['drags'], k
+    trails+=len(drags)
+    ef=read('SFX/pos%d.ef'%k)
+    assert struct.unpack_from('<I',ef,11)[0]==len(c['layers'])+len(c['cues'])
+    layers,cues=pose_effect(k)
+    assert json.loads(json.dumps(layers))==c['layers'] and cues==c['cues']
+    assert all(name in pack['sounds'] for _,name in c['audio'])
+    effects+=len(layers)
+    sounds+=len(cues)
+    _,props,mods,offset,_=records[3,k]
+    stats=c['combat']
+    assert offset==stats['offset']
+    assert stats['attackPercent']==sum(m[6] for m in mods if m[2]==3)
+    assert props.get(16)==stats['onHitItem']
+    item=props.get(16)
+    rage=sum(m[6] for m in records[2,item][2] if m[2]==6) if item else 0
+    assert rage==stats['rageDelta'],(k,rage)
+print('Verified',len(moves),'clips x 20 actors,',samples,'AMB samples,',windows,'attack windows,',
+      links,'ACT links,',effects,'layers,',sounds,'sound cues,',trails,'trails')
+
+# Check the source selector and each frame of the four jump directions,
+# fall, landing and variable side-impact clips for the whole roster.
+for actor,person in enumerate(pack['people']):
+    table=poses(actor)
+    personal=read(f'Pmodel/P{actor}.amb')
+    raw_pos=re.split(r'(?im)^Pose[ \t]+(\d+)',txt(f'Pmodel/P{actor}.pos'))
+    reactions={int(k):re.sub('#.*','',s) for k,s in zip(raw_pos[1::2],raw_pos[2::2])}
+    for k in [*range(151,159),180,*range(95,101),*range(102,107),112,113,114,115,118,119,120]:
+        src,s,e=table[k][:3]
+        clip=person['walk'].get(str(k),pack['moves'][str(k)])
+        link=re.search(r'(?im)^\s*link\s+(\d+)',reactions[k])
+        if 95<=k<=120:assert clip.get('recovery')==(int(link[1]) if link else None),(actor,k)
+        assert (s,e)==(clip['start'],clip['end']),(actor,k)
+        raw=base64.b64decode(clip['frames'])
+        source=personal if src else amb
+        for j in range(s,e+1):
+            i=j*698
+            socket=i+526
+            row=source[i+29:i+521]+source[socket+165:socket+193]+source[socket+132:socket+160]+source[socket:socket+12]
+            assert row==raw[(j-s)*560:(j-s+1)*560],(actor,k,j)
+print('Verified jumps, landings and side reactions for 20 actors')

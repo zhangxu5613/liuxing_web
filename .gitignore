@@ -1,0 +1,17 @@
+.DS_Store
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+*.log
+/meteor-tox
+/meteor-tox.exe
+/流星蝴蝶剑.html
+/全武器核对.html
+/assets/data.json
+*.mrc
+*.mp4
+*.zip
+*.tox
