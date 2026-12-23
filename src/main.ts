@@ -114,7 +114,7 @@ function strike() {
     performance.now(),
     held,
     player.wi,
-    player.jumps > 0 && player.jump > 0,
+    player.jumps > 0,
     player.state === 'attack' ? player.id : 0,
     player.rig.form,
   )

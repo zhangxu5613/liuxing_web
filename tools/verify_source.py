@@ -112,12 +112,21 @@ print('Verified',len(moves),'clips x 20 actors,',samples,'AMB samples,',windows,
 
 # Check the source selector and each frame of the four jump directions,
 # fall, landing and variable side-impact clips for the whole roster.
+loop_file=(Path(__file__).resolve().parents[1]/'src/reaction.ts').read_text()
+loops={int(k):json.loads(v) for k,v in re.findall(r'(?m)^  (\d+): (\[[0-9., ]+\])',loop_file)}
+assert set(loops)=={90,91,92,93,94,109,110,118,121}
 for actor,person in enumerate(pack['people']):
     table=poses(actor)
     personal=read(f'Pmodel/P{actor}.amb')
     raw_pos=re.split(r'(?im)^Pose[ \t]+(\d+)',txt(f'Pmodel/P{actor}.pos'))
     reactions={int(k):re.sub('#.*','',s) for k,s in zip(raw_pos[1::2],raw_pos[2::2])}
-    for k in [*range(151,159),180,*range(95,101),*range(102,107),112,113,114,115,118,119,120]:
+    for k,params in loops.items():
+        _,start,end,lo,hi=table[k][:5]
+        speeds={a.lower():float(b) for a,b in re.findall(
+            r'(?i)(action|blend)\s*\{[^}]*?speed\s+([\d.]+)',reactions[k])}
+        rate=speeds.get('action',1)
+        assert params==[lo-start,hi-start,rate,speeds.get('blend',rate)],(actor,k,params)
+    for k in [*range(151,159),180,*range(90,101),*range(102,107),109,110,112,113,114,115,118,119,120,121]:
         src,s,e=table[k][:3]
         clip=person['walk'].get(str(k),pack['moves'][str(k)])
         link=re.search(r'(?im)^\s*link\s+(\d+)',reactions[k])

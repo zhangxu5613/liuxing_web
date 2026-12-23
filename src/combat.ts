@@ -2,6 +2,7 @@ import { airPose, formLight, costs, direct, follow, names, entry, chainTarget } 
 import * as T from 'three'
 import { data, clipFor, V, Rig, weapons, flat, tex } from './assets'
 import { sample } from './effect'
+import { reactionLoops, reactionTrack } from './reaction'
 import { BladeFinisher, landingWave } from './blade'
 import { partIndex, WeaponSensor } from './contact'
 import { PoseFx } from './posefx'
@@ -235,6 +236,8 @@ export class Fighter {
   jumps = 0
   private hold = 0
   private airborneLaunch = false
+  private targetValue = 0
+  private recoveryTrack?: ReturnType<typeof reactionTrack>
   private takeoff = 151
   private drift = new V()
   private kickStartAngle = 0
@@ -382,7 +385,9 @@ export class Fighter {
     this.start('idle', this.rig.idle)
     this.sync(true)
   }
-  start(state, id, speed = 30, duration = 0) {
+  start(state, id, speed = 30, duration = 0, targetValue = 0) {
+    this.targetValue = targetValue
+    this.recoveryTrack = undefined
     if (state === 'attack' && this.wi === 6) {
       const form = [430, 448].includes(id)
         ? 1
@@ -398,7 +403,14 @@ export class Fighter {
     }
     if (id === 338) this.kickStartAngle = this.rig.group.rotation.z
     // Reset authored lifts on interruption, including between adjacent tracks.
-    if (rising(this.id) || spinning(this.id) || rising(id) || spinning(id)) {
+    if (state === 'attack' && rising(this.id) && airPose(id) && this.jump > 0) {
+      // Launches 253 and 471 end above ground. Keep the takeoff height
+      // when the successor starts using relative airborne motion.
+      this.jumps = 1
+      this.takeoff = rules.jump.poses[0]
+      this.drift.set(0, 0, 0)
+      this.vz = 0
+    } else if (rising(this.id) || spinning(this.id) || rising(id) || spinning(id)) {
       this.vz = this.jumps = 0
       this.jump = rising(id) ? Math.max(0, baseAt(data.moves[id], 0).z) : 0
     }
@@ -467,6 +479,11 @@ export class Fighter {
       }
     }
     this.reactionLead = state === 'launch' || state === 'down' || state === 'hop' ? reactionBlend : 0
+    if (state === 'hurt' && reactionLoops[id]) {
+      this.recoveryTrack = reactionTrack(id, this.length, targetValue)
+      this.reactionLead = reactionBlend
+      this.span = reactionBlend + this.recoveryTrack.seconds
+    }
     this.pulseAt = -Infinity
     this.hits.clear()
   }
@@ -657,6 +674,10 @@ export class Fighter {
     // Single-frame 112/113 are held until a recovery input. Do not
     // forward that same button as a queued attack on the next tick.
     if (this.prone) {
+      // 112/113 start their own hold after flight. In the 9.07 recordings
+      // the first rise or roll clusters around TargetValue + 150 ms.
+      this.time += dt
+      if (this.time + 1e-8 < this.targetValue + reactionBlend + 1 / 30 + dt) return
       if (dist || cmd === 'dodge') {
         const bearing = dist ? diff(angle(move), aim) : Math.PI
         const roll =
@@ -765,11 +786,9 @@ export class Fighter {
     if (this.state === 'hurt' && this.id === 100) {
       this.jump = baseAt(this.clip, this.time * this.speed).z
       if (this.time + 1e-8 >= (this.length + 1) / this.speed + reactionBlend) {
-        const hold = this.span - this.time
         this.drift.set(0, 0, 0)
-        this.start('hurt', this.clip.recovery)
+        this.start('hurt', this.clip.recovery, 30, 0, this.targetValue)
         this.jumps = 1
-        this.span = Math.max(this.span, hold)
         return
       }
     }
@@ -808,8 +827,9 @@ export class Fighter {
           this.emit('sound', key)
         }
       }
-    } else if (this.reactionLead) {
-      this.f = Math.max(0, this.time - this.reactionLead) * this.speed
+    } else if (this.reactionLead || this.recoveryTrack) {
+      const elapsed = Math.max(0, this.time - this.reactionLead)
+      this.f = this.recoveryTrack ? this.recoveryTrack.frame(elapsed) : elapsed * this.speed
     } else this.f += dt * this.speed
     if (tracked || ['launch', 'block', 'hurt', 'down'].includes(this.state)) {
       // Clip 60 begins with the preceding clip's terminal sample, then resets its base.
@@ -913,7 +933,11 @@ export class Fighter {
     ) {
       if (this.hp > 0) {
         this.jump = this.jumps = this.vz = 0
-        this.start('down', this.clip.recovery, 30, Infinity)
+        // A spear vortex spends part of its recovery in suspension.
+        // Count that lead once in the time from impact to the first roll.
+        const suspended = Math.max(0, this.reactionLead - reactionBlend)
+        this.start('down', this.clip.recovery, 30, Infinity, this.targetValue)
+        this.time = suspended
         this.plan = ''
       } else this.start('dead', 98, 25)
       return
@@ -927,7 +951,7 @@ export class Fighter {
     if (this.state === 'dodge') this.move(this.roll.clone().multiplyScalar(dt * 145))
     if (
       !this.free &&
-      (this.time >= this.span ||
+      ((this.recoveryTrack ? this.time > this.span + 1e-8 : this.time >= this.span) ||
         ((!!this.bladeFinish || this.state === 'hop') && this.span - this.time < 1e-8))
     ) {
       if (this.state === 'attack') {
@@ -979,7 +1003,11 @@ export class Fighter {
         if (turn) this.secondHeading = angle(other.p.clone().sub(this.p))
         return
       }
+      // A guard sampled while hurt cannot block the contact on the
+      // recovery tick. Read held input again on the next simulation tick.
+      const recovering = !!this.recoveryTrack
       this.start('idle', this.rig.idle)
+      if (recovering) return
     }
     if (!this.free) return
     if (cmd === 'switch') {
@@ -1303,7 +1331,7 @@ export class Fighter {
       // but it has no player jump to carry into another hit.
       if (!other.jumps || !(other.state === 'air' || other.state === 'attack' || other.airborneLaunch))
         other.jump = other.jumps = other.vz = 0
-      other.start('launch', pose)
+      other.start('launch', pose, 30, 0, stun)
       if (spin && !other.airborneLaunch) {
         // The victim is suspended through the first part of each P07
         // sphere impact. Allow one AMB step before the next live check.
@@ -1322,25 +1350,17 @@ export class Fighter {
         // the victim is still in the air. Preserve height, then let gravity
         // land the victim before the separate strike of 563.
         const drop = this.id === 562 && other.id === 100 ? other.jump : 0
-        other.start('down', pose)
+        other.start('down', pose, 30, 0, stun)
         other.jump = drop
         other.vz = 0
         other.jumps = drop > 0 ? 1 : 0
         if (drop) other.drift.set(0, 0, 0)
       } else {
         const motion = data.moves[pose] ? pose : 91
-        other.start('hurt', motion)
-        if (this.wi !== 0 && motion >= 90 && motion <= 99) other.reactionLead = reactionBlend
-        if (this.wi !== 0 && motion >= 90 && motion <= 94) {
-          // The POS 90–94 loops hold their final key. 9.07 samples from
-          // 295/296 show ~0.55s until a free action, including the lead-in.
-          const hold = this.wi === 1 ? Math.max(0.4, stun) : normalCut(this.id) ? stun + 0.15 : stun
-          other.span = Math.max((other.length + 1) / other.speed + reactionBlend, hold)
-        } else if (motion === 109 || motion === 110) {
-          other.reactionLead = reactionBlend
-          other.speed = other.clip.speed * 30
-          other.span = Math.max((other.length + 1) / other.speed + reactionBlend, stun)
-        } else other.span += stun
+        other.start('hurt', motion, 30, 0, stun)
+        // Preserve the sword's immediate displacement during the blend.
+        // Retiming the motion here also changes the gap on its second cut.
+        if (this.wi === 0 && motion >= 90 && motion <= 94) other.reactionLead = 0
       }
       other.reactionScale = dummy ? 0 : push
     }

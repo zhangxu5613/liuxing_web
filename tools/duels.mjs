@@ -82,7 +82,15 @@ function play(d, go, jump) {
   return h
 }
 
-const results = [runCase(301, 36, 120, -5), runCase(283, 19, 165, -100), play(130, 40, 52)]
+// 301 has TargetValue 1.0. The old 120 degree example only hit
+// because the victim had already stood up. Keep that negative control.
+// rec107-001 at 511.511 uses a -45 degree relative bearing (field.mjs).
+const stillDown = runCase(301, 36, 120, -5)
+assert.deepEqual(
+  stillDown.map((h) => h[0]),
+  [301],
+)
+const results = [runCase(301, 36, 135, -5), runCase(283, 19, 165, -100), play(130, 40, 52)]
 console.log(JSON.stringify(results))
 assert.deepEqual(
   results.map((row) => row.map(([id, , response, amount]) => [id, response, amount])),
@@ -101,6 +109,7 @@ assert.deepEqual(
     ],
   ],
 )
+assert.equal(results[0][1][1], 113)
 assert.equal(results[2][0][1], 151)
 assert.ok(results[2][0][6] > 0)
 assert.equal(scene.children.length, 0)

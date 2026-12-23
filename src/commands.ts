@@ -330,7 +330,12 @@ export class Directions {
     let id = 0,
       code = ''
     if (weapon >= 3) {
-      const airborne = air || (!!prior && airPose(prior))
+      // Resolve the next button against the destination group. A diving
+      // strike can end on the ground and a launcher can lead to an air cut.
+      const links: number[] = data.moves[prior]?.links ?? []
+      const airborne = links.length
+        ? links.every(airPose) || (prior === 558 && seq.endsWith('SS'))
+        : air || (!!prior && airPose(prior))
       const table = airborne ? skies[weapon] : listFor(weapon, form)
       for (const [pattern, pose] of table)
         if (seq.endsWith(pattern) && (!id || pattern.length > code.length)) {
@@ -339,7 +344,9 @@ export class Directions {
         }
       if (!id && weapon === 6) id = formLight[form]
       if (!seq && prior === 541) id = 542
-      if (!seq && [233, 235, 241, 250, 438, 466].includes(prior)) id = prior
+      // A neutral press after 七星踏 or 邪蛇 selects the light group.
+      // Repeating S still requests 跨虎步 or 土龙.
+      if (!seq && [233, 235, 250, 466].includes(prior)) id = prior
     } else if (prior === 282 && (!seq || seq === 'S')) {
       id = 283
       code = seq ? 'S' : ''

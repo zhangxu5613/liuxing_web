@@ -173,8 +173,12 @@ for (const [from, to] of [...old, ...additional]) {
   const common = mrc.count ? route(from, to, 36, 0, 0, 'idle', pre) : null
   const wakes = []
   for (const d of distances) {
-    wakes.push(route(from, to, d, 0, 0, 'rise'))
-    if (pre) wakes.push(route(from, to, d, 0, 0, 'rise', pre))
+    // After a knockdown, a later link can catch the rise where an
+    // immediate swing passes overhead. Retain the early control as well.
+    for (const phase of phases) {
+      wakes.push(route(from, to, d, phase, 0, 'rise'))
+      if (pre) wakes.push(route(from, to, d, phase, 0, 'rise', pre))
+    }
   }
   for (const d of distances) for (const phase of phases) samples.push(route(from, to, d, phase))
   const base = samples.find((r) => r.d === 36 && r.phase === 0)
