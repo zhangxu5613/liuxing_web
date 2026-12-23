@@ -1,0 +1,34 @@
+// Bootstrap once from the game already installed on this server.
+// Git tracks the required content hash, never the local game pack.
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+const expected = readFileSync('deploy/assets.sha256', 'utf8').trim()
+if (!/^[a-f0-9]{64}$/.test(expected)) throw Error('资源版本格式有误')
+const dir = join(homedir(), '.local/share/liuxing')
+const cache = join(dir, expected + '.json')
+const page = '/srv/liuxing/current/index.html'
+const missing = '需要匹配的本地资源文件 ' + cache
+let data
+if (existsSync(cache)) {
+  data = readFileSync(cache)
+} else {
+  if (!existsSync(page)) throw Error(missing)
+  const html = readFileSync(page)
+  const tag = '<script type="application/json" id="data">'
+  const start = html.indexOf(tag)
+  const end = html.indexOf('</script>', start + tag.length)
+  if (start < 0 || end === -1) throw Error(missing)
+  data = html.subarray(start + tag.length, end)
+}
+if (createHash('sha256').update(data).digest('hex') !== expected) throw Error(missing)
+JSON.parse(data.toString('utf8'))
+if (!existsSync(cache)) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  writeFileSync(cache, data, { flag: 'wx', mode: 0o600 })
+}
+mkdirSync('assets', { recursive: true })
+writeFileSync('assets/data.json', data, { mode: 0o600 })
+console.log('资源校验通过', expected)

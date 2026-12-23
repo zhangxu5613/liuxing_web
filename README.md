@@ -8,7 +8,29 @@
 
 网站版通过同源 WSS 将输入发给服务器。每位玩家的 Tox 实例运行在服务器端，服务器可以看到输入。浏览器之间没有直接的端到端加密，房间与本机直连版隔离。退出或关闭网页即离开房间。
 
-执行 `npm run build:hosted` 生成 `dist/liuxing/index.html` 与 gzip 文件。网站版使用 `deploy/` 的 Nginx 配置和 systemd 单元，读取 `/srv/liuxing/current/` 中的两个页面文件及 Linux 版 `liuxing-tox`。网站服务以 `-site https://sbtool.cn` 限定来源，通过本机 15197 端口提供桥接。配置中的域名、目录和端口针对本次部署。
+### 通过 GitHub 发布到 sbtool.cn
+
+将代码推送到 [GitHub main](https://github.com/zhangxu5613/liuxing_web/tree/main) 后，在本机执行下面一条命令。已登录服务器时直接运行 `~/liuxing_web/deploy.sh`。
+
+```sh
+ssh ubuntu@sbtool.cn '~/liuxing_web/deploy.sh'
+```
+
+脚本从 GitHub 拉取 main，只允许快进。它在独立目录构建指定提交，运行类型检查、武器回归测试、网站构建和 gzip 校验。首次发布或 net 目录变动时会编译并测试联机服务。服务器上的已跟踪文件若有未提交改动，脚本会停止，保留修改。只执行 git pull 不会改变线上版本。
+
+| 服务器命令 | 用途 |
+|---|---|
+| `~/liuxing_web/deploy.sh` | 拉取并发布。同一提交已上线时检查文件和服务后退出 |
+| `~/liuxing_web/deploy.sh status` | 显示线上和上一版提交，检查页面、联机服务及文件校验值 |
+| `~/liuxing_web/deploy.sh rollback` | 切回上一次成功版本，无需 GitHub 或重新编译。再执行一次可切回 |
+| `~/liuxing_web/deploy.sh rebuild` | 即使提交没变也重新构建网站和联机程序 |
+| `FULL_TEST=1 ~/liuxing_web/deploy.sh rebuild` | 重建前运行全套 npm test，耗时较长 |
+
+发布目录为 `/srv/liuxing/releases`，`current` 和 `previous` 分别指向当前和上一次版本。每版记录 Git 提交、校验值和该项目的三个服务配置。发布只切换站点专属文件。Nginx 配置改变时会先检查后重载。联机程序或服务单元发生变化需重启联机服务，会中断进行中的房间。切换后若本机 HTTPS 返回的压缩页面与构建结果不同，或联机服务未就绪，脚本自动回退。发布不负责清理历史版本。
+
+**服务器环境**使用既有的 Ubuntu 24.04 站点、HTTPS 证书、Nginx 路由及 systemd 的 `liuxing-tox` 服务。部署账号需要对站点安装、链接切换和相关服务管理命令具有免密 sudo 权限。构建使用普通账号，需要 git、Node.js 22 和 npm、curl、gzip、tar、xz、flock、C 编译器、make、cmake、pkg-config、libsodium-dev 和 Go 1.23 以上。脚本优先使用 Ubuntu 的 golang-1.25-go。若仅需恢复部署仓库，执行 `git clone --branch main --single-branch https://github.com/zhangxu5613/liuxing_web.git ~/liuxing_web`。脚本针对已配置的站点，不能单独初始化一台空白服务器。
+
+**游戏资源**由服务器保留在 `~/.local/share/liuxing/<SHA256>.json`。第一次会从已安装的页面提取，再按 `deploy/assets.sha256` 校验。公开仓库只存散列值。常规代码修改只需推送并部署。如果更换游戏资源或修改转换格式，需要先在服务器本地准备对应的资源文件，并将新散列值提交到仓库。校验不符时不切换站点。
 
 ## 兵器与人物
 

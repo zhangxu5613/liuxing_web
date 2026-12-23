@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Called from deploy.sh with a private, clean git archive as the working directory.
+set -Eeuo pipefail
+action=$1
+commit=$2
+root=/srv/liuxing
+site=https://sbtool.cn/liuxing
+service=liuxing-tox
+configs=(/etc/nginx/conf.d/liuxing-limits.conf /etc/nginx/snippets/liuxing-locations.conf /etc/systemd/system/liuxing-tox.service)
+old=$(readlink -e "$root/current")
+[[ $old == "$root"/releases/* && -x $old/liuxing-tox ]] || { echo '找不到既有站点' >&2; exit 1; }
+
+show_release() {
+  printf '%s' "${1##*/}"
+  if [[ -f "$1/REVISION" ]]; then printf '  Git %s' "$(<"$1/REVISION")"; fi
+  echo
+}
+check_site() {
+  local release=$1 ready=
+  for n in {1..12}; do
+    ready=$(curl --max-time 2 -fsS http://127.0.0.1:15197/ready 2>/dev/null) || true
+    if [[ $ready == meteor-tox-1 ]]; then break; fi
+    sleep 1
+  done
+  [[ $ready == meteor-tox-1 ]] || return 1
+  systemctl is-active -q "$service" || return 1
+  systemctl is-active -q nginx || return 1
+  curl -fsS --max-time 15 --resolve sbtool.cn:443:127.0.0.1 \
+    -H 'Accept-Encoding: gzip' "$site" -o response.gz || return 1
+  cmp -s response.gz "$release/index.html.gz" || return 1
+}
+verify_files() {
+  (cd "$1" && sha256sum --quiet -c SHA256SUMS)
+}
+# Only switch links inside the site's dedicated directory.
+point() {
+  local temp="$root/.$1-$$"
+  sudo -n ln -s -- "$2" "$temp"
+  sudo -n mv -Tf -- "$temp" "$root/$1"
+}
+apply_config() {
+  local path
+  for path in "${configs[@]}"; do
+    if ! cmp -s "$1/${path##*/}" "$path"; then
+      sudo -n install -m 0644 "$1/${path##*/}" "$path"
+    fi
+  done
+  if (( nginx_changed )); then
+    sudo -n nginx -t
+    sudo -n systemctl reload nginx
+  fi
+  if (( unit_changed )); then sudo -n systemctl daemon-reload; fi
+  if (( restart )); then sudo -n systemctl restart "$service"; fi
+}
+recover() {
+  trap - EXIT HUP INT TERM
+  echo '切换未完成，正在恢复旧版本' >&2
+  point current "$old"
+  apply_config "$PWD/before"
+  check_site "$old" || { echo '旧版本恢复检查未通过，请查看服务日志' >&2; exit 1; }
+  echo "已恢复 $old" >&2
+  exit 1
+}
+
+printf '当前版本  '; show_release "$old"
+if [[ $action == status ]]; then
+  if [[ -L $root/previous ]]; then printf '上个版本  '; show_release "$(readlink -e "$root/previous")"; fi
+  if [[ -e $old/SHA256SUMS ]]; then verify_files "$old"; fi
+  check_site "$old"
+  echo "站点及联机服务正常  $site"
+  exit 0
+fi
+sudo -n true
+if [[ $action == rollback ]]; then
+  target=$(readlink -e "$root/previous") || { echo '还没有可回滚的版本' >&2; exit 1; }
+  [[ $target == "$root"/releases/* && $target != "$old" && -x $target/liuxing-tox ]]
+  verify_files "$target"
+else
+  echo "发布提交  $commit"
+  if [[ $action == deploy && -f $old/REVISION && $(<"$old/REVISION") == "$commit" ]]; then
+    verify_files "$old"
+    check_site "$old"
+    echo '线上已经是此提交，跳过构建和重启'
+    exit 0
+  fi
+  node deploy/resource.mjs
+  npm ci --include=dev --prefer-offline --ignore-scripts --no-audit --no-fund
+  npm run check
+  if [[ ${FULL_TEST:-0} == 1 ]]; then npm test; else npm run test:weapons; fi
+  npm run build:hosted
+  stage=$PWD/dist/liuxing
+  gzip -dc "$stage/index.html.gz" | cmp - "$stage/index.html"
+  grep -Fq '<meta name="meteor-tox" content="hosted">' "$stage/index.html"
+  # A change under net/ includes dependencies, embedded nodes and the native build recipe.
+  (cd net && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) | sha256sum | cut -d' ' -f1 > "$stage/BRIDGE_SOURCE"
+  if [[ $action != rebuild ]] && cmp -s "$old/BRIDGE_SOURCE" "$stage/BRIDGE_SOURCE"; then
+    verify_files "$old"
+    cp "$old/liuxing-tox" "$stage/"
+  else
+    echo '构建并测试 Linux Tox 服务'
+    bash net/build-linux.sh "$stage/liuxing-tox"
+  fi
+  echo "$commit" > "$stage/REVISION"
+  for path in "${configs[@]}"; do cp "deploy/${path##*/}" "$stage/"; done
+  (cd "$stage" && sha256sum index.html index.html.gz liuxing-tox *.conf *.service REVISION BRIDGE_SOURCE > SHA256SUMS)
+  target="$root/releases/$(date -u +%Y%m%dT%H%M%SZ)-${commit:0:12}-$$"
+  sudo -n mkdir -m 0755 "$target"
+  sudo -n install -m 0644 "$stage"/{index.html,index.html.gz,*.conf,*.service,REVISION,BRIDGE_SOURCE,SHA256SUMS} "$target/"
+  sudo -n install -m 0755 "$stage/liuxing-tox" "$target/"
+  verify_files "$target"
+fi
+
+# Snapshot the actual config before changing anything, including on the first migration.
+mkdir before
+cp "${configs[@]}" before/
+if [[ ! -e $old/SHA256SUMS ]]; then
+  # The original manual installation has no revision or config in its directory.
+  sudo -n install -m 0644 before/* "$old/"
+  (cd "$old" && sha256sum index.html index.html.gz liuxing-tox *.conf *.service) > legacy.sums
+  sudo -n install -m 0644 legacy.sums "$old/SHA256SUMS"
+fi
+nginx_changed=0
+unit_changed=0
+restart=0
+for path in "${configs[@]}"; do
+  if ! cmp -s "$target/${path##*/}" "$path"; then
+    if [[ $path == *.service ]]; then unit_changed=1; else nginx_changed=1; fi
+  fi
+done
+if (( unit_changed )) || ! cmp -s "$old/liuxing-tox" "$target/liuxing-tox"; then restart=1; fi
+printf '准备启用  '; show_release "$target"
+trap recover EXIT
+trap 'exit 1' HUP INT TERM
+point current "$target"
+apply_config "$target"
+check_site "$target"
+point previous "$old"
+trap - EXIT HUP INT TERM
+echo "发布完成  $site  联机服务重启=$restart"
