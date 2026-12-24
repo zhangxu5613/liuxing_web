@@ -10,24 +10,24 @@ import (
 // Keep all bootstrap traffic on the loopback adapter for this test.
 func TestTox(t *testing.T) {
 	start := time.Now()
-	a, err := newPeer("", true)
+	a, err := newPeer("", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer a.close()
-	b, err := newPeer(a.code, true)
+	b, err := newPeer(a.code, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.close()
-	bad, err := newPeer(a.code[:len(a.code)-3]+map[bool]string{true: "QAI", false: "QAE"}[a.code[len(a.code)-3:] != "QAI"], true)
+	bad, err := newPeer(a.code[:len(a.code)-3]+map[bool]string{true: "QAI", false: "QAE"}[a.code[len(a.code)-3:] != "QAI"], true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer bad.close()
 	peers := []*peer{a, b, bad}
 	for i := 0; i < 3; i++ {
-		extra, err := newPeer("", true)
+		extra, err := newPeer("", true, false)
 		if err != nil {
 			t.Fatal(err)
 		}

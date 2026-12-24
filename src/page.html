@@ -16,7 +16,7 @@
 <div id="load"><svg><use href="#butterfly"/></svg><br>正在载入四方阵</div>
 <main id="home" hidden>
  <div class="top"><span class="location"><i></i> 四 方 阵 <em>／</em> 月 夜</span>
- <div class="icons"><button id="sound" aria-label="声音" title="声音 M"><svg><use href="#speaker"/></svg></button><button id="screen" aria-label="全屏" title="全屏 F"><svg><use href="#full"/></svg></button><button id="config" aria-label="设置" title="游戏设置"><svg><use href="#gear"/></svg></button></div></div>
+ <div class="icons"><button id="sound" aria-label="声音" title="声音 M"><svg><use href="#speaker"/></svg></button><button id="screen" aria-label="全屏" title="全屏 F"><svg><use href="#full"/></svg></button><button id="config" aria-label="设置" title="游戏设置"><svg><use href="#gear"/></svg>设置</button></div></div>
  <section id="brand"><div class="orn"><span></span><svg><use href="#butterfly"/></svg><span></span></div>
  <h1>流星蝴蝶剑</h1>
  <div class="sub">M E T E O R　 ·　 B U T T E R F L Y　 ·　 S W O R D</div>
@@ -29,18 +29,19 @@
  <button id="guide"><i></i>操作指南<small>05</small></button>
  </nav>
  <section id="hero"><button id="prev" aria-label="上一位">‹</button><div><strong id="heroName"></strong><button id="weapon"></button></div><button id="next" aria-label="下一位">›</button></section>
- <footer><span><kbd>←</kbd> <kbd>→</kbd> 切换侠客　 <kbd>E</kbd> 换兵器</span><span>四方阵　/　9.07 · Tox</span></footer>
+ <footer><span><kbd>←</kbd> <kbd>→</kbd> 切换侠客　 <kbd id="swapKey">E</kbd> 换兵器</span><span>四方阵　/　9.07 · Tox</span></footer>
 </main>
 <section id="hud" hidden>
  <header><div class="fighter" id="own"><div><b></b><span></span></div><div class="bar"><i></i></div><div class="rage"><i></i></div></div>
  <div id="clock"></div>
  <div class="fighter" id="foe"><div><b></b><span></span></div><div class="bar"><i></i></div><div class="rage"><i></i></div></div></header>
+ <div id="roomBanner" hidden><b id="practiceName" dir="auto"></b><span id="practiceStatus"></span></div>
  <div id="target">◇</div><div id="announce"></div><div id="combo"></div><div id="float"></div><pre id="stats" hidden></pre>
  <div id="cast"></div><div id="help"></div><div id="skill"></div>
 </section>
 <div id="flash"></div>
 <div id="overlay" hidden><section id="panel"></section></div>
-<div id="notice" hidden></div>
+<div id="notice" role="status" hidden></div>
 <script type="application/json" id="data">/*DATA*/</script>
 <script>window.onerror=(m,u,l)=>{document.querySelector('#load').hidden=false;document.querySelector('#load').textContent='载入异常，请使用开启 WebGL 2 的浏览器。 '+m+' @'+l}</script>
 <script>/*GAME*/</script>

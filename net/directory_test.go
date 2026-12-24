@@ -15,7 +15,7 @@ import (
 func exampleRoom() directoryRequest {
 	return directoryRequest{
 		Action:      "create",
-		listing:     listing{Name: "  金陵 · 四方阵  ", Version: "907-duel-9", Seconds: 120},
+		listing:     listing{Name: "  金陵 · 四方阵  ", Version: "907-duel-10", Seconds: 120},
 		credentials: credentials{ToxID: strings.Repeat("ab", 38), Ticket: strings.Repeat("ef", 12)},
 	}
 }
@@ -34,6 +34,8 @@ func TestDirectory(t *testing.T) {
 	}
 	for _, test := range []func(*directoryRequest){
 		func(r *directoryRequest) { r.Seconds = 999 },
+		func(r *directoryRequest) { r.Player = strings.Repeat("游", 17) },
+		func(r *directoryRequest) { r.Player = "影\u202e子" },
 		func(r *directoryRequest) { r.Version = "" },
 		func(r *directoryRequest) { r.ToxID = "invalid" },
 		func(r *directoryRequest) { r.Ticket = "" },
@@ -172,5 +174,23 @@ func TestNativeDirectory(t *testing.T) {
 	nativeDirectory(w, r)
 	if w.Code != http.StatusForbidden {
 		t.Fatal("browser accessed launcher API")
+	}
+}
+
+func TestRoomDurations(t *testing.T) {
+	d := newDirectory(1)
+	for _, v := range []int{60, 120, 300, 600, 900, 1800, 3600} {
+		r := exampleRoom()
+		r.Player = "月下客"
+		r.Seconds = v
+		_, l, e := d.apply(r)
+		if e != nil {
+			t.Fatal(e)
+		}
+		list, _, _ := d.apply(directoryRequest{Action: "list"})
+		if len(list.Rooms) != 1 || list.Rooms[0].Seconds != v || list.Rooms[0].Player != r.Player {
+			t.Fatal(list)
+		}
+		l.release()
 	}
 }

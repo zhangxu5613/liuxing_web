@@ -5,7 +5,13 @@ import { parseHTML } from 'linkedom'
 import WebSocket from 'ws'
 
 const file = (f) => readFileSync(f, 'utf8')
-export async function createClient(actor, wi, host = 'localhost', hosted = false) {
+export async function createClient(
+  actor,
+  wi,
+  host = 'localhost',
+  hosted = false,
+  storage = new Map(),
+) {
   const protocol = hosted ? 'https:' : 'http:'
   const origin = protocol + '//' + host
   const { window, document } = parseHTML(
@@ -56,7 +62,10 @@ export async function createClient(actor, wi, host = 'localhost', hosted = false
     location: { host, protocol },
     innerWidth: 1280,
     innerHeight: 720,
-    localStorage: { getItem: () => null, setItem: () => {} },
+    localStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    },
     Audio: class {
       play() {
         return Promise.resolve()

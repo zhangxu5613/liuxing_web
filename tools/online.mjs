@@ -46,7 +46,7 @@ const list = async () => {
   const data = await res.json()
   assert.ok(Array.isArray(data.rooms))
   for (const r of data.rooms)
-    assert.deepEqual(Object.keys(r).sort(), ['id', 'name', 'seconds', 'version'])
+    assert.deepEqual(Object.keys(r).sort(), ['id', 'name', 'player', 'seconds', 'version'])
   return data.rooms
 }
 let a, b
@@ -70,6 +70,41 @@ try {
   // The guest's first async request needs an explicit user gesture.
   const capture = b.canvas.requestPointerLock
   b.canvas.requestPointerLock = () => Promise.reject(new Error('no user activation'))
+  const seconds = spear ? 3600 : 1800
+  function identify(c, name) {
+    c.el('config').onclick()
+    c.el('playerName').value = name
+    if (c === a) {
+      c.el('tab1').onclick()
+      c.el('bindKeyW').onclick()
+      c.press('KeyX')
+      c.el('bindKeyJ').onclick()
+      c.press('KeyC')
+    }
+    c.el('btn0').onclick()
+  }
+  identify(a, '长风')
+  identify(b, '邀月<剑>')
+  async function practice() {
+    await wait(() => a.g.mode === 'play' && !a.g.net.playing, 15000)
+    assert.ok(!a.el('roomBanner').hidden && a.el('foe').hidden)
+    assert.equal(a.g.a.rage, 100)
+    const pos = a.g.a.p.clone()
+    a.key('KeyX')
+    for (let i = 0; i < 30; i++) a.turn()
+    a.key('KeyX', false)
+    assert.ok(pos.distanceTo(a.g.a.p) > 5)
+    a.press('KeyC')
+    a.turn()
+    assert.equal(a.g.a.state, 'attack')
+    assert.equal(a.el('clock').textContent, '∞修炼')
+    assert.equal(a.g.time, seconds)
+    a.press('KeyV')
+    assert.ok(!a.el('foe').hidden)
+    a.press('KeyV')
+    assert.ok(a.el('foe').hidden)
+    a.g.a.hpUnits = 700
+  }
   a.el('online').onclick()
   b.el('online').onclick()
   const name = hosted ? '四方阵测试 ' + Date.now().toString().slice(-6) : '竹影 <img src=x> ' + port
@@ -80,9 +115,11 @@ try {
     b.el('roomInput').value = 'bad'
     b.el('btn1').onclick()
     assert.ok(!b.g.net && b.el('roomHint').textContent.includes('MJ1-'))
-    a.el('seconds').oninput({ target: { value: 60 } })
+    a.el('seconds').oninput({ target: { value: seconds } })
     a.el('btn0').onclick()
-    await wait(() => a.el('roomCode')?.value)
+    await practice()
+    a.press('Escape')
+    assert.ok(a.el('roomCode')?.value)
     const code = a.el('roomCode').value
     assert.match(code, /^MJ1-[a-zA-Z0-9_-]{67}$/)
     if (!hosted) assert.equal((await list()).length, 0)
@@ -100,18 +137,22 @@ try {
       a.el('roomName').value = '解散测试'
       a.el('btn0').onclick()
       await wait(async () => (await list()).length === 1)
-      a.el('btn0').onclick()
+      await wait(() => a.g.mode === 'play')
+      a.pointer(null)
+      a.el('btn1').onclick()
       await wait(async () => (await list()).length === 0)
     }
     a.el('btn0').onclick()
     a.el('roomName').value = name
-    a.el('seconds').oninput({ target: { value: 60 } })
+    a.el('seconds').oninput({ target: { value: seconds } })
     a.el('btn0').onclick()
     assert.ok(!a.el('roomCode'))
     assert.equal(a.el('currentRoom').textContent, name)
     await wait(async () => (await list()).some((r) => r.name === name), 15000)
     const entry = (await list()).find((r) => r.name === name)
-    assert.equal(entry.seconds, 60)
+    assert.equal(entry.seconds, seconds)
+    assert.equal(entry.player, '长风')
+    await practice()
     assert.match(entry.version, /^907-duel-/)
     publicId = entry.id
     b.el('btn1').onclick()
@@ -139,8 +180,16 @@ try {
     Object.assign(new b.window.Event('mousedown', { bubbles: true }), { button: 0 }),
   )
   assert.ok(b.document.pointerLockElement === b.canvas)
-  assert.equal(a.g.time, 60)
-  assert.equal(b.g.time, 60)
+  assert.equal(a.el('clock').textContent.slice(0, 5), spear ? '60:00' : '30:00')
+  assert.equal(a.g.time, seconds)
+  assert.equal(b.g.time, seconds)
+  assert.equal(a.g.a.rage, 0)
+  assert.equal(a.g.a.hp, 200)
+  assert.ok(a.el('roomBanner').hidden && !a.el('foe').hidden)
+  assert.equal(a.el('notice').textContent, '邀月<剑> 加入了房间')
+  assert.equal(b.el('notice').textContent, '已加入 长风 的房间')
+  assert.equal(a.el('foe').querySelector('b').textContent, '邀月<剑>')
+  assert.equal(b.el('foe').querySelector('b').textContent, '长风')
   assert.equal(a.g.a.wi, b.g.b.wi)
   assert.equal(a.g.b.wi, b.g.a.wi)
   assert.equal(a.g.a.actor, b.g.b.actor)
@@ -160,22 +209,22 @@ try {
     net.next = (sample) =>
       next(() => {
         const n = net.frame + net.local.length
-        if (!i && n === 136) c.key('KeyW')
-        if (!i && n === 163) c.key('KeyW', false)
+        if (!i && n === 136) c.key('KeyX')
+        if (!i && n === 163) c.key('KeyX', false)
         if (!i && n === 167) c.press('KeyS')
-        if (!i && n === 170) c.press('KeyW')
+        if (!i && n === 170) c.press('KeyX')
         if (spear) {
-          if (!i && n === 173) c.press('KeyW')
-          if (!i && n === 176) c.press('KeyJ')
+          if (!i && n === 173) c.press('KeyX')
+          if (!i && n === 176) c.press('KeyC')
         } else {
-          if (!i && n === 172) c.press('KeyJ')
+          if (!i && n === 172) c.press('KeyC')
           if (i && n === 310) c.press('KeyJ')
           if (i && n === 370) c.press('KeyE')
           if (!i && n === 387) c.key('KeyD')
           if (!i && n === 393) c.press('Space')
           if (!i && n === 402) {
             c.key('KeyD', false)
-            c.press('KeyJ')
+            c.press('KeyC')
           }
         }
 

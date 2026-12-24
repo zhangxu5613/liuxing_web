@@ -2,6 +2,8 @@ import { canTarget, releaseRange, rimPitch, sideAngle } from './target'
 import { skies, forms, listFor, formLight } from './commands'
 import {
   Match,
+  durationLabel,
+  durations,
   type Loadout,
   decodeInput,
   encodeInput,
@@ -11,6 +13,8 @@ import {
   versionLabel,
   type RoomRequest,
 } from './online'
+import { actions, keyName, readBindings, validPlayerName } from './bindings'
+import { normalizeKey, preferences, settingsPage } from './settings'
 import { watchRooms } from './rooms'
 import { books, Directions, names, entry, costs } from './commands'
 import { data, V, ready, weapons, page, loadTextures } from './assets'
@@ -37,12 +41,8 @@ const defaults = {
   rival: 1,
   arm: 1,
   level: 2,
-  music: 25,
-  sfx: 65,
-  mute: false,
-  sens: 48,
-  quality: 1.5,
-  lock: 2,
+  ...preferences,
+  relayOnly: 0,
   seconds: 120,
 }
 let opt = { ...defaults }
@@ -52,6 +52,20 @@ try {
   if (saved.weaponVersion !== 2) delete saved.weapon
   Object.assign(opt, saved)
 } catch {}
+opt.bindings = readBindings(opt.bindings)
+if (!validPlayerName(opt.nickname)) opt.nickname = ''
+if (!durations.includes(opt.seconds)) opt.seconds = 120
+const myName = () => opt.nickname || data.names[opt.id]
+const logical = (code: string) =>
+  actions.find(([id]) => opt.bindings[id] === normalizeKey(code))?.[0] || ''
+const assigned = (code: string) => keyName(opt.bindings[code] || code)
+const displayKeys = (text: string) =>
+  text.replace(/左键|右键|空格|Shift|[WASDJKEQLIRHTGBV](?![a-z])/g, (token) =>
+    assigned(
+      { 左键: 'Mouse0', 右键: 'Mouse2', 空格: 'Space', Shift: 'ShiftLeft' }[token] || 'Key' + token,
+    ),
+  )
+const sequence = (code: string, join = ' → ') => code.split('').map(displayKeys).join(join)
 const save = () => {
   try {
     localStorage.setItem('meteor-web-1', JSON.stringify(opt))
@@ -134,7 +148,7 @@ function strike() {
     player.state === 'attack' ? player.id : 0,
     player.rig.form,
   )
-  lastInput = (input.code ? input.code.split('').join(' → ') + ' + ' : '') + '攻击'
+  lastInput = (input.code ? sequence(input.code) + ' + ' : '') + '攻击'
   pressOnce(match?.playing ? '!' + input.code : input.command)
 }
 const sfxPool = {}
@@ -165,11 +179,11 @@ function audio() {
   if (opt.mute || !opt.music || document.hidden) music.pause()
   else if (music.paused) music.play().catch(() => {})
 }
-function tip(text) {
+function tip(text, duration = 1350) {
   $('notice').textContent = text
   $('notice').hidden = false
   clearTimeout(noticeTimer)
-  noticeTimer = setTimeout(() => ($('notice').hidden = true), 1350)
+  noticeTimer = setTimeout(() => ($('notice').hidden = true), duration)
 }
 function place(el, point) {
   const p = point.clone().project(camera)
@@ -224,10 +238,12 @@ function emit(type, x) {
 }
 function hide() {
   panel = ''
+  editing = undefined
   $('overlay').hidden = true
   $('panel').innerHTML = ''
 }
 function modal(id, title, body, actions) {
+  editing = undefined
   panel = id
   $('overlay').hidden = false
   $('panel').innerHTML =
@@ -286,15 +302,25 @@ function bind(ids) {
     }
 }
 let match: Match | undefined
-let countdown = 0
+let countdown = 0,
+  matchDuration = 0
 let confirmLeave = 0
 let roomName = ''
+let waitingHost = false,
+  showDummy = false
+let inviteCode = '',
+  activeRoom = '',
+  opposingName = '',
+  networkStatus = ''
+const solo = () => waitingHost && !showDummy
 let stopRooms: (() => void) | undefined
 function leaveRoom() {
   stopRooms?.()
   stopRooms = undefined
   const current = match
   match = undefined
+  waitingHost = showDummy = false
+  inviteCode = activeRoom = opposingName = networkStatus = ''
   current?.close()
   countdown = confirmLeave = 0
 }
@@ -323,6 +349,7 @@ function lobby() {
     'network',
     '联机对战',
     roomSubtitle() +
+      '<div class="row"><span>玩家名</span><button id="editPlayer" title="玩家设置"></button></div>' +
       select('id', '侠客', data.names) +
       select(
         'weapon',
@@ -331,6 +358,7 @@ function lobby() {
         undefined,
         'roomWeapon',
       ) +
+      (hosted ? '' : select('relayOnly', 'Tox 连接', ['自动', '仅 TCP 中继'])) +
       '<p>公开房间可在大厅直接加入，双方就绪后自动开战。</p>' +
       (hosted ? '' : '<p>直连时对手可以看到你的 IP 地址。仅与好友对战可使用私人邀请。</p>') +
       '<button id="privateRoom" class="room-link">私人邀请</button>',
@@ -340,15 +368,19 @@ function lobby() {
       ['返回', hide],
     ],
   )
+  if (!hosted) bind(['relayOnly'])
+  const playerLabel = () => ($('editPlayer').textContent = myName() + '　·　设置')
+  playerLabel()
+  $('editPlayer').onclick = () => openSettings(lobby)
   $('privateRoom').onclick = privateRoom
   for (const id of ['id', 'weapon'])
     $(id === 'weapon' ? 'roomWeapon' : id).oninput = (e) => {
       opt[id] = Number((e.target as HTMLSelectElement).value)
       preview()
+      playerLabel()
     }
 }
-const roomDuration = () =>
-  select('seconds', '对战时限', ['一分钟', '两分钟', '五分钟'], [60, 120, 300])
+const roomDuration = () => select('seconds', '对战时限', durations.map(durationLabel), durations)
 function createRoom() {
   leaveRoom()
   const publish = () => {
@@ -368,7 +400,7 @@ function createRoom() {
     roomSubtitle() +
       '<label class="room-field">房间名<input id="roomName" autocomplete="off" maxlength="48" placeholder="输入房间名，最多 24 个字符"></label>' +
       roomDuration() +
-      '<p id="roomHint" role="status">房间将公开显示，第一位加入的玩家与你对战。</p>',
+      '<p id="roomHint" role="status">创建后可先自由练习，对手加入后开始计时。</p>',
     [
       ['确认创建', publish],
       ['返回', lobby],
@@ -376,7 +408,7 @@ function createRoom() {
   )
   bind(['seconds'])
   const input = $('roomName') as HTMLInputElement
-  input.value = roomName || data.names[opt.id] + '的擂台'
+  input.value = roomName || myName() + '的擂台'
   input.onkeydown = (e) => {
     if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault()
@@ -422,7 +454,7 @@ function privateRoom() {
     '私人邀请',
     roomSubtitle() +
       roomDuration() +
-      '<p id="roomHint" role="status">私人房间不出现在公开列表中。创建后把邀请码发给好友。</p>' +
+      '<p id="roomHint" role="status">私人房间不出现在公开列表中。进入练习后按 Esc 复制邀请码。</p>' +
       '<input id="roomInput" class="room-code" aria-label="邀请码" autocomplete="off" autocapitalize="off" maxlength="90" spellcheck="false" placeholder="加入好友时粘贴邀请码">',
     [
       ['创建私人房', () => connectRoom({ action: 'private', room: '' })],
@@ -440,47 +472,49 @@ function connectRoom(request: RoomRequest) {
   leaveRoom()
   const host = request.action === 'create' || (request.action === 'private' && !request.room)
   const manual = request.action === 'private'
-  const me = { actor: opt.id, weapon: opt.weapon, seconds: opt.seconds }
-  const cancel = manual ? privateRoom : host ? lobby : browseRooms
-  const copy = async () => {
-    const field = $('roomCode') as HTMLTextAreaElement
-    if (!field?.value) return
-    field.select()
-    try {
-      await navigator.clipboard.writeText(field.value)
-      tip('邀请码已复制')
-    } catch {
-      tip('已选中邀请码，请使用复制快捷键')
-    }
+  const me = {
+    actor: opt.id,
+    weapon: opt.weapon,
+    seconds: opt.seconds,
+    player: myName(),
+    relayOnly: !hosted && opt.relayOnly === 1,
   }
+  const cancel = manual ? privateRoom : host ? lobby : browseRooms
   modal(
     'waiting',
-    host ? '等待对手' : '加入房间',
+    host ? '创建房间' : '加入房间',
     (manual ? '' : '<div id="currentRoom" dir="auto"></div>') +
       row('出战', data.names[me.actor] + '　·　' + weapons[me.weapon].name) +
-      (host ? row('时限', me.seconds / 60 + ' 分钟') : '') +
-      (manual && host
-        ? '<p>把邀请码发给好友</p><textarea class="room-code" rows="3" id="roomCode" aria-label="邀请码" readonly spellcheck="false"></textarea>'
-        : '') +
+      (host ? row('时限', durationLabel(me.seconds)) : '') +
       '<p id="roomStatus" role="status">正在连接…</p><p>建立连接可能需要几十秒，请保持游戏窗口打开。</p>',
-    host
-      ? [...(manual ? [['复制邀请码', copy]] : []), ['解散房间', cancel]]
-      : [['取消加入', cancel]],
+    [[host ? '取消创建' : '取消加入', cancel]],
   )
-  if (request.action !== 'private') $('currentRoom').textContent = request.name
-  if (manual && host) ($('btn0') as HTMLButtonElement).disabled = true
+  activeRoom = request.action === 'private' ? '私人邀请' : request.name
+  if (!manual) $('currentRoom').textContent = activeRoom
+  function practice(code = '') {
+    if (!host || waitingHost || match?.playing) return
+    inviteCode = code
+    waitingHost = true
+    begin(true, me.weapon)
+  }
   match = new Match(host, me, request, {
     room(code) {
-      if (!manual) return
-      ;($('roomCode') as HTMLTextAreaElement).value = code
-      ;($('btn0') as HTMLButtonElement).disabled = false
-      $('roomStatus').textContent = '私人房间已创建，等待好友加入…'
+      if (manual) practice(code)
+    },
+    listed() {
+      if (!manual) practice()
     },
     status(message) {
+      networkStatus = message
       if ($('roomStatus')) $('roomStatus').textContent = message
     },
     ready(opponent) {
+      waitingHost = showDummy = false
+      inviteCode = ''
+      opposingName = opponent.player
+      confirmLeave = 0
       begin(false, me.weapon, opponent)
+      tip(host ? opponent.player + ' 加入了房间' : '已加入 ' + opponent.player + ' 的房间', 3500)
     },
     stop(message) {
       if (death || mode === 'end') return
@@ -499,6 +533,49 @@ function connectRoom(request: RoomRequest) {
       $('reason').textContent = message
     },
   })
+}
+async function copyInvite() {
+  const field = $('roomCode') as HTMLTextAreaElement
+  if (!field?.value) return
+  field.select()
+  try {
+    await navigator.clipboard.writeText(field.value)
+    tip('邀请码已复制')
+  } catch {
+    tip('已选中邀请码，请使用复制快捷键')
+  }
+}
+function hostMenu() {
+  modal(
+    'pause',
+    '等待对手',
+    '<div id="currentRoom" dir="auto"></div>' +
+      row('对战时限', durationLabel(opt.seconds)) +
+      '<p>练习不消耗对战时间，对手加入后双方重新就位。</p>' +
+      (inviteCode
+        ? '<textarea class="room-code" rows="3" id="roomCode" aria-label="邀请码" readonly spellcheck="false"></textarea>'
+        : ''),
+    [
+      ['继续练习', resume],
+      [
+        '解散房间',
+        () => {
+          home()
+          lobby()
+        },
+      ],
+      ...(inviteCode ? [['复制邀请码', copyInvite]] : []),
+      [showDummy ? '移除陪练' : '添加陪练', toggleDummy],
+    ],
+  )
+  $('currentRoom').textContent = activeRoom
+  if (inviteCode) ($('roomCode') as HTMLTextAreaElement).value = inviteCode
+}
+function toggleDummy() {
+  if (!waitingHost) return
+  showDummy = !showDummy
+  dummyGuard = reactOnHit = false
+  begin(true, player.wi)
 }
 function networkBack() {
   if (panel === 'waiting') {
@@ -534,7 +611,7 @@ function setup() {
         weapons.map((w) => w.name),
       ) +
       select('level', '难度', ['入门', '普通', '高手'], [1, 2, 3]) +
-      select('seconds', '时限', ['一分钟', '两分钟', '五分钟'], [60, 120, 300]) +
+      roomDuration() +
       '<p>四方阵　·　先将对手气血打空，或在结束时保有更多气血。</p>',
     [
       ['出阵', () => begin(false)],
@@ -612,10 +689,10 @@ function linksFor(wi: number, id: number) {
         : [265, 282].includes(root)
           ? 'S'
           : [...listFor(wi, player.rig.form), ...skies[wi]].find((row) => row[1] === root)?.[0]
-    if (key) commands.push(key)
+    if (key) commands.push(displayKeys(key))
   }
   if (!commands.length) return ''
-  return '可接 · ' + commands.join('　') + '　｜　方向后按左键或 J'
+  return '可接 · ' + commands.join('　') + displayKeys('　｜　方向后按左键或 J')
 }
 function book() {
   const i = mode === 'home' ? opt.weapon : player.wi
@@ -651,7 +728,7 @@ function book() {
     .map(
       ([seq, id, name, cost]) =>
         '<div><kbd>' +
-        seq.split('').join(' ') +
+        sequence(seq, ' ') +
         '</kbd><b>' +
         name +
         '</b><small>' +
@@ -662,11 +739,12 @@ function book() {
   modal(
     'book',
     weapons[i].name + '招式',
-    '<p>按顺序输入方向，最后按左键或 J。每两键间隔不超过 0.48 秒。</p><section class="book">' +
+    '<p>' +
+      displayKeys('按顺序输入方向，最后按左键或 J。每两键间隔不超过 0.48 秒。') +
+      '</p><section class="book">' +
       list +
       '</section><p>' +
-      extra +
-      (i === 2 ? ' S W 攻击后再按一次攻击，接殒星斩。' : '') +
+      displayKeys(extra + (i === 2 ? ' S W 攻击后再按一次攻击，接殒星斩。' : '')) +
       '</p>',
     [['返回', resume]],
   )
@@ -689,7 +767,7 @@ function guide() {
       ['释放鼠标并暂停　／　全屏　／　声音', 'Esc 或 P　／　F　／　M'],
       ['动作帧与命中统计', 'F3'],
     ]
-      .map(([a, b]) => row(a, b))
+      .map(([a, b]) => row(a, displayKeys(b)))
       .join(''),
     [
       ['返回', back],
@@ -697,38 +775,25 @@ function guide() {
     ],
   )
 }
+let editing: ReturnType<typeof settingsPage> | undefined
 function settings() {
-  const slider = (key, label) =>
-    '<label class="row">' +
-    label +
-    '<input id="' +
-    key +
-    '" type="range" value="' +
-    opt[key] +
-    '" min="0" max="100"></label>'
-  modal(
-    'config',
-    '设置',
-    slider('music', '音乐') +
-      slider('sfx', '音效') +
-      slider('sens', '鼠标灵敏度') +
-      select('quality', '渲染精度', ['节能', '均衡', '高清'], [1, 1.5, 2]) +
-      select('lock', '开局锁定对手', ['关闭', '开启', '仅对战'], [0, 1, 2]),
-    [
-      ['完成', back],
-      [
-        '恢复默认',
-        () => {
-          Object.assign(opt, { music: 25, sfx: 65, sens: 48, quality: 1.5, lock: 2, mute: false })
-          save()
-          fit()
-          audio()
-          settings()
-        },
-      ],
-    ],
+  openSettings(back)
+}
+function openSettings(returnTo: () => void) {
+  editing = settingsPage(
+    opt,
+    data.names[opt.id],
+    modal,
+    (values) => {
+      Object.assign(opt, values)
+      $('swapKey').textContent = assigned('KeyE')
+      save()
+      fit()
+      audio()
+      returnTo()
+    },
+    returnTo,
   )
-  bind(['music', 'sfx', 'sens', 'quality', 'lock'])
 }
 // Pointer lock is independent of Q (target tracking). The browser can
 // consume Escape and notify the game only through pointerlockchange.
@@ -764,6 +829,7 @@ function pointerChanged() {
   }
   if (mouseState !== 'captured') return
   if (match?.playing && !document.hidden && document.hasFocus()) networkBack()
+  else if (waitingHost && !document.hidden && document.hasFocus()) pause()
   else if (match || death) release()
   else pause()
 }
@@ -785,6 +851,7 @@ function resume() {
 function pause() {
   if (mode !== 'play' || death) return
   release()
+  if (waitingHost) return hostMenu()
   modal(
     'pause',
     '暂停',
@@ -839,6 +906,7 @@ function home() {
   death = 0
   $('hud').hidden = true
   $('home').hidden = false
+  $('swapKey').textContent = assigned('KeyE')
   document.body.classList.remove('play')
   preview()
   fit()
@@ -859,16 +927,21 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   training = practice
   mode = 'play'
   elapsed = dummyWait = death = shake = freeze = 0
-  locked = opt.lock === 2 ? !practice : !!opt.lock
+  locked = !solo() && (opt.lock === 2 ? !practice : !!opt.lock)
   const guest = opponent && !match.host
   countdown = opponent ? 120 : 0
-  clock = guest ? opponent.seconds : opt.seconds
+  clock = matchDuration = guest ? opponent.seconds : opt.seconds
   player = new Fighter(opt.id, wi, false, emit)
   rival = new Fighter(opponent?.actor ?? opt.rival, opponent?.weapon ?? opt.arm, true, emit)
   const [x, y] = data.waypoints[12]
   const offset = practice ? 18 : guest ? -48 : 48
   player.reset(x, y - offset, guest ? Math.PI : 0)
   rival.reset(x, y + offset, guest ? 0 : Math.PI)
+  if (solo()) {
+    rival.rig.group.visible = rival.shadow.visible = false
+    // Fighter.tick also reads the distance to its target when moving freely.
+    rival.p.set(10000, 10000, 0)
+  }
   rivalStart.copy(rival.p)
   priorDistances.length = 0
   impactDistance = bodyPush = 0
@@ -943,6 +1016,7 @@ function setTarget(track: boolean) {
   locked = track
 }
 function acquire() {
+  if (solo()) return
   const delta = targetVector()
   if (rival.hp > 0 && canTarget(delta.length(), angle(delta) - yaw)) setTarget(true)
 }
@@ -978,7 +1052,7 @@ function tick() {
     freeze -= dt
     return
   }
-  const net = match
+  const net = match?.playing ? match : undefined
   const pair = net?.next(() => encodeInput(control(), locked))
   if (net && !pair) return
   if (countdown > 0) {
@@ -1008,7 +1082,7 @@ function tick() {
   if (!net) player.locked = locked
   const previousPose = player.id
   first.tick(first === player ? human : ai, second)
-  second.tick(second === player ? human : ai, first)
+  if (!solo()) second.tick(second === player ? human : ai, first)
   // Acquire after the opening move has taken its heading. This also
   // covers a frontal attack that misses. A hit from the side is handled
   // separately in emit(). Invalid inputs do not change the camera.
@@ -1019,6 +1093,10 @@ function tick() {
     lastCast = ''
     castTime = 0
     directions.clear()
+  }
+  if (solo()) {
+    player.sync()
+    return
   }
   const { x, y } = rival.p
   separate(first, second)
@@ -1116,16 +1194,39 @@ function label(el, text) {
 }
 let fps = 60
 function hud() {
+  $('foe').hidden = solo()
+  $('roomBanner').hidden = !waitingHost
+  if (waitingHost) {
+    label($('practiceName'), activeRoom + '　·　' + durationLabel(opt.seconds))
+    label(
+      $('practiceStatus'),
+      (networkStatus || '等待对手加入') +
+        '　' +
+        assigned('KeyV') +
+        (showDummy ? ' 移除陪练' : ' 添加陪练') +
+        '　Esc ' +
+        (inviteCode ? '复制邀请码' : '房间菜单'),
+    )
+  }
   for (const f of [player, rival]) {
     const node = $(f === player ? 'own' : 'foe')
-    label(node.querySelector('b'), f === rival && training ? f.name + ' · 陪练' : f.name)
+    label(
+      node.querySelector('b'),
+      f === player ? myName() : training ? f.name + ' · 陪练' : opposingName || f.name,
+    )
     label(node.querySelector('span'), f.label + '　气血 ' + f.hp + '　怒气 ' + f.rage)
     node.querySelector<HTMLElement>('.bar i')!.style.width = (100 * f.hp) / f.maxHp + '%'
     node.querySelector<HTMLElement>('.rage i')!.style.width =
       (100 * f.rage) / data.rules.rageLimit + '%'
   }
+  const remaining = Math.max(0, Math.ceil(clock))
+  const timed = matchDuration > 300
   const text =
-    (training ? '∞' : Math.max(0, Math.ceil(clock))) +
+    (training
+      ? '∞'
+      : timed
+        ? Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0')
+        : remaining) +
     '<small>' +
     (training ? '修炼' : match ? 'Tox · ' + match.link : '四方阵') +
     '</small>'
@@ -1140,19 +1241,25 @@ function hud() {
     $('announce').textContent = ''
   label(
     $('skill'),
-    (player.rage >= data.rules.ultimateCost ? '满怒 · R ' + player.weapon.names[2] + '　' : '') +
+    (player.rage >= data.rules.ultimateCost
+      ? '满怒 · ' + assigned('KeyR') + ' ' + player.weapon.names[2] + '　'
+      : '') +
       (training
-        ? '累计伤害 ' +
-          player.damage +
-          '　T 复位满怒　G ' +
-          (dummyGuard ? '解除格挡' : '陪练格挡') +
-          (reactOnHit ? '　B 取消受击转防' : '　B 受击转防')
+        ? displayKeys(
+            solo()
+              ? 'T 复位满怒'
+              : '累计伤害 ' +
+                  player.damage +
+                  '　T 复位满怒　G ' +
+                  (dummyGuard ? '解除格挡' : '陪练格挡') +
+                  (reactOnHit ? '　B 取消受击转防' : '　B 受击转防'),
+          )
         : ''),
   )
   const seq = directions.active(performance.now())
   const next = player.link?.target
   const hints = player.prone
-    ? '倒地　方向键 W A S D 翻滚　攻击或防御起身'
+    ? displayKeys('倒地　方向键 W A S D 翻滚　攻击或防御起身')
     : training && player.state === 'attack'
       ? linksFor(player.wi, player.id)
       : ''
@@ -1160,13 +1267,13 @@ function hud() {
   label(
     $('cast'),
     seq
-      ? seq.split('').join(' → ') + '  +  左键 / J'
+      ? sequence(seq) + displayKeys('  +  左键 / J')
       : next
         ? '已接 · ' + names[next] + '  ' + next
         : castTime > elapsed
           ? lastInput + '　' + lastCast
           : training
-            ? '方向组合 + 左键 / J　·　H 查看招式'
+            ? displayKeys('方向组合 + 左键 / J　·　H 查看招式')
             : '',
   )
   // An asynchronous match start may have no user activation left.
@@ -1175,11 +1282,17 @@ function hud() {
     $('help'),
     (needsClick && '点击画面固定鼠标') ||
       hints ||
-      'W 前跑　A S D 走步　左键 连击　右键 防御　' +
-        (match ? '' : 'H 招式表　') +
-        'E 换兵器　Q ' +
-        (locked ? '解锁' : '锁定') +
-        (match ? '　Esc 释放鼠标 · 连按两次退出' : '　Esc 暂停并释放鼠标'),
+      displayKeys(
+        'W 前跑　A S D 走步　左键 连击　右键 防御　' +
+          (match?.playing ? '' : 'H 招式表　') +
+          'E 换兵器　' +
+          (solo() ? '' : locked ? 'Q 解锁' : 'Q 锁定'),
+      ) +
+        (match?.playing
+          ? '　Esc 释放鼠标 · 连按两次退出'
+          : waitingHost
+            ? ''
+            : '　Esc 暂停并释放鼠标'),
   )
   $('stats').hidden = !debug
   if (debug)
@@ -1276,6 +1389,7 @@ function events() {
   document.addEventListener('pointerlockchange', pointerChanged)
   document.addEventListener('pointerlockerror', captureFailed)
   $('overlay').addEventListener('click', (e) => {
+    if (e.target === $('overlay') && editing) return editing.input('Escape')
     if (e.target === $('overlay') && (panel === 'waiting' || panel === 'network'))
       return networkBack()
     if (e.target === $('overlay') && panel !== 'end') panel === 'pause' ? resume() : back()
@@ -1284,15 +1398,31 @@ function events() {
     if ((e.target as HTMLElement).closest?.('button')) sound('ok')
   })
   window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
-    unlock()
+    if (e.repeat || e.isComposing) return
     const c = e.code
+    if (editing) {
+      if (editing.capturing || c === 'Escape') {
+        e.preventDefault()
+        editing.input(c)
+      }
+      return
+    }
+    if (
+      e.metaKey ||
+      e.altKey ||
+      (e.ctrlKey &&
+        !c.startsWith('Control') &&
+        !keys.has(logical('ControlLeft')) &&
+        !keys.has(logical('ControlRight')))
+    )
+      return
+    unlock()
     if (panel === 'network' || panel === 'waiting') {
       if (c === 'Escape') networkBack()
       return
     }
     if (match?.playing && (c === 'Escape' || c === 'KeyP')) return networkBack()
-    if (match?.playing && (c === 'KeyH' || countdown > 0)) return
+    if (match?.playing && countdown > 0) return
     if (c === 'Escape' || c === 'KeyP') {
       if (panel === 'end') return
       if (panel) ['pause', 'book'].includes(panel) ? resume() : back()
@@ -1301,7 +1431,14 @@ function events() {
     }
     if (c === 'KeyM') return mute()
     if (c === 'KeyF') return fullscreen()
-    if (c === 'KeyH' && !death && mode !== 'end' && (!panel || panel === 'book')) {
+    const code = logical(c)
+    if (
+      code === 'KeyH' &&
+      !match?.playing &&
+      !death &&
+      mode !== 'end' &&
+      ((mode === 'home' && !panel) || panel === 'book')
+    ) {
       if (panel) resume()
       else {
         release()
@@ -1312,22 +1449,35 @@ function events() {
     if (panel) return
     if (mode === 'home') {
       if (c === 'ArrowLeft' || c === 'ArrowRight') change(c === 'ArrowLeft' ? -1 : 1)
-      if (c === 'KeyE') swap()
+      if (code === 'KeyE') swap()
       if (c === 'Enter' && document.activeElement === document.body) setup()
       return
     }
     if (mode !== 'play' || death) return
-    e.preventDefault()
+    if (code || c === 'F3') e.preventDefault()
+    gameDown(c === 'F3' ? c : code)
+  })
+  function gameDown(c: string) {
+    if (!c || countdown) return
+    if (c === 'KeyH') {
+      if (!match?.playing) {
+        release()
+        book()
+      }
+      return
+    }
     if (/^Key[WASD]$/.test(c) && !keys.has(c)) directions.push(c[3], performance.now())
     keys.add(c)
-    if (c === 'KeyJ') {
+    if (c === 'KeyJ' || c === 'Mouse0') {
       strike()
       return
     }
     if (['KeyR', 'KeyI', 'KeyL', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight'].includes(c)) {
-      lastInput = c.replace('Key', '')
+      lastInput = assigned(c)
       directions.clear()
     }
+    if (c === 'KeyV' && waitingHost) return toggleDummy()
+    if (solo() && ['KeyB', 'KeyG', 'KeyQ'].includes(c)) return
     if (c === 'KeyB' && training) {
       dummyGuard = false
       reactOnHit = !reactOnHit
@@ -1364,11 +1514,18 @@ function events() {
       ShiftRight: 'dodge',
     }[c]
     if (action) pressOnce(action)
-  })
-  window.addEventListener('keyup', (e) => {
-    if (keys.delete(e.code) && /^Key[WASD]$/.test(e.code)) directions.release(e.code[3])
-  })
+  }
+  function gameUp(physical: string) {
+    const code = logical(physical)
+    if (keys.delete(code) && /^Key[WASD]$/.test(code)) directions.release(code[3])
+  }
+  window.addEventListener('keyup', (e) => gameUp(e.code))
   window.addEventListener('mousedown', (e) => {
+    if (editing?.capturing) {
+      e.preventDefault()
+      editing.input('Mouse' + e.button)
+      return
+    }
     if (mode !== 'play' || panel || death) return
     if (e.target === renderer.domElement && mouseState === 'free') {
       confirmLeave = 0
@@ -1376,11 +1533,10 @@ function events() {
       captureMouse(true)
       if (renderer.domElement.requestPointerLock) return
     }
-    if (countdown) return
-    keys.add('Mouse' + e.button)
-    if (e.button === 0) strike()
+    e.preventDefault()
+    gameDown(logical('Mouse' + e.button))
   })
-  window.addEventListener('mouseup', (e) => keys.delete('Mouse' + e.button))
+  window.addEventListener('mouseup', (e) => gameUp('Mouse' + e.button))
   window.addEventListener('mousemove', (e) => {
     if (mode !== 'play' || panel || death) return
     if (mouseState !== 'captured' && mouseState !== 'fallback') return
@@ -1388,13 +1544,13 @@ function events() {
     const dx = clamp(e.movementX, -80, 80) * scale
     if (locked) return
     yaw += dx
-    pitch = clamp(pitch + clamp(e.movementY, -80, 80) * scale, -0.04, 0.65)
+    pitch = clamp(pitch + clamp(e.movementY, -80, 80) * scale * (opt.invert ? -1 : 1), -0.04, 0.65)
   })
   window.addEventListener('wheel', (e) => {
     if (!panel && mode === 'play') zoom = clamp(zoom + e.deltaY * 0.09, 70, 165)
   })
   window.addEventListener('contextmenu', (e) => {
-    if (mode === 'play') e.preventDefault()
+    if (mode === 'play' || (panel === 'config' && !$('settings1').hidden)) e.preventDefault()
   })
   window.addEventListener('resize', fit)
   window.addEventListener('blur', () => {

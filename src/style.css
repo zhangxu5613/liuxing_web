@@ -703,6 +703,7 @@ header {
 .room-entry:not(:disabled):is(:hover,:focus-visible) { background: #d8974430; }
 .room-entry:disabled { cursor: not-allowed; opacity: .55; }
 .room-entry small {
+  overflow-wrap:anywhere;
   display: block;
   font: 13px/1.6 system-ui;
   color: var(--dim);
@@ -801,3 +802,194 @@ header {
   white-space: nowrap;
 }
 @media(max-width:700px){#transfer{top:auto;bottom:1.5%}}
+
+#config {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  letter-spacing: 0.1em;
+}
+#editPlayer {
+  color: var(--gold);
+  overflow-wrap: anywhere;
+}
+#settingTabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0 0 1.6vh;
+  border-bottom: 1px solid var(--line);
+}
+#settingTabs button {
+  padding: 9px 0;
+  color: var(--dim);
+  font-size: 16px;
+  letter-spacing: 0.06em;
+}
+#settingTabs button[aria-pressed='true'] {
+  color: var(--gold);
+  box-shadow: inset 0 -2px var(--gold);
+  background: linear-gradient(transparent, #dfbc8020);
+}
+#panel .setting-note {
+  font-size: 13px;
+  text-align: left;
+  color: var(--dim);
+  margin: 9px 0 14px;
+}
+#settingStatus ~ div:last-child {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+#settingStatus ~ div:last-child button {
+  margin-inline: 0;
+}
+#panel #settingStatus {
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.setting-slider input {
+  margin-left: auto;
+}
+.setting-slider output {
+  color: var(--gold);
+  min-width: 2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#bindingList {
+  max-height: 42vh;
+  overflow-y: auto;
+  padding: 0 10px 4px 1px;
+  scrollbar-color: var(--line) transparent;
+  scrollbar-width: thin;
+}
+#bindingList h3 {
+  margin: 8px 0;
+  color: var(--gold);
+  font-size: 15px;
+  letter-spacing: 0.2em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#bindingList h3::after {
+  content: '';
+  height: 1px;
+  background: var(--line);
+  flex: 1;
+}
+.binding-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 20px;
+}
+.binding {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #ffffff12;
+  padding: 4px 0 8px;
+}
+.binding kbd {
+  min-width: 70px;
+  padding: 3px 8px;
+  color: var(--ivory);
+  border: 1px solid var(--line);
+  background: #091924;
+  font: 14px/1.55 system-ui;
+}
+.binding:hover kbd {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+#bindPrompt {
+  display: grid;
+  place-items: center;
+  position: fixed;
+  inset: 0;
+  background: #06121eea;
+  color: var(--gold);
+  z-index: 3;
+  padding: 18px;
+  font-size: 20px;
+}
+#roomBanner {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: 4%;
+  right: 5%;
+  text-align: right;
+  max-width: 38%;
+  background: linear-gradient(90deg, transparent, #091924b8);
+  padding: 5px 14px;
+  border-right: 2px solid var(--gold);
+  font-size: 14px;
+}
+#hud:has(#foe:not([hidden])) #roomBanner {
+  top: max(15%, 110px);
+}
+#practiceName {
+  font-size: 18px;
+  color: var(--gold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fighter b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 60%;
+  unicode-bidi: plaintext;
+}
+.fighter {
+  min-width: 0;
+}
+#notice {
+  max-width: 90%;
+  width: max-content;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+@media (max-width: 620px) {
+  .binding-grid {
+    grid-template-columns: 1fr;
+  }
+  #settingTabs button {
+    font-size: 14px;
+    letter-spacing: 0;
+  }
+  #settingTabs {
+    gap: 4px;
+  }
+  #settings0,
+  #settings2 {
+    font-size: 14px;
+  }
+  #settingStatus {
+    min-height: 1.55em;
+  }
+  #settingStatus ~ div:last-child button {
+    padding-inline: 8px;
+    letter-spacing: 0.04em;
+  }
+  #settingStatus ~ div:last-child {
+    gap: 6px;
+  }
+  #roomBanner {
+    top: 16%;
+    right: 4%;
+    max-width: 92%;
+    font-size: 12px;
+  }
+  .icons {
+    gap: 5px;
+  }
+  #config {
+    gap: 2px;
+    font-size: 14px;
+  }
+}

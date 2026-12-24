@@ -39,7 +39,7 @@ func prepare() {
 		// A small isolated DHT for hosted rooms or tests, no external bootstrap.
 		var peers []*peer
 		for i := 0; i < 4; i++ {
-			p, err := newPeer("", true)
+			p, err := newPeer("", true, false)
 			if err != nil {
 				log.Fatal(err)
 			}
@@ -122,8 +122,9 @@ func room(w http.ResponseWriter, req *http.Request) {
 	}
 	ws.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var start struct {
-		Room   *string `json:"room"`
-		Action string  `json:"action"`
+		Room      *string `json:"room"`
+		Action    string  `json:"action"`
+		RelayOnly bool    `json:"relayOnly"`
 		listing
 	}
 	if ws.ReadJSON(&start) != nil {
@@ -166,7 +167,7 @@ func room(w http.ResponseWriter, req *http.Request) {
 		inform("error", "请刷新游戏后重试。")
 		return
 	}
-	p, err := newPeer(id, *loopback)
+	p, err := newPeer(id, *loopback, start.RelayOnly)
 	if err != nil {
 		if start.Action == "join" {
 			inform("error", "房间连接无效，请刷新列表。")
@@ -195,7 +196,8 @@ func room(w http.ResponseWriter, req *http.Request) {
 
 	// A tab that disappears without a TCP close must not leave a public
 	// room for the entire waiting period. Browsers reply to WS ping frames.
-	end := time.Now().Add(20 * time.Minute)
+	// Allow a full hour of practice followed by a full timed duel plus synchronization.
+	end := time.Now().Add(waitLimit + 90*time.Minute)
 	resetDeadline := func(string) error {
 		limit := time.Now().Add(50 * time.Second)
 		if end.Before(limit) {

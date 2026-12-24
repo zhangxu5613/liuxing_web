@@ -1,10 +1,15 @@
+import { validPlayerName } from './bindings'
 import { Directions } from './commands'
 import { type Fighter, type Input, angle } from './combat'
 import { V, weapons } from './assets'
 
-export type Loadout = { actor: number; weapon: number; seconds: number }
+export const durations = [60, 120, 300, 600, 900, 1800, 3600]
+export const durationLabel = (seconds: number) =>
+  seconds === 3600 ? '1 小时' : seconds / 60 + ' 分钟'
+export type Loadout = { actor: number; weapon: number; seconds: number; player: string }
 type Events = {
   room: (id: string) => void
+  listed: () => void
   status: (message: string) => void
   ready: (opponent: Loadout) => void
   stop: (message: string) => void
@@ -14,12 +19,18 @@ export const hosted =
   typeof document !== 'undefined' &&
   document.querySelector('meta[name="meteor-tox"]')?.getAttribute('content') === 'hosted'
 // The animated pose also supplies body contact points on both peers.
-export const version = '907-duel-9'
+export const version = '907-duel-10'
 export type RoomRequest =
   | { action: 'create'; name: string }
   | { action: 'join'; id: string; name: string }
   | { action: 'private'; room: string }
-export type OpenRoom = { id: string; name: string; version: string; seconds: number }
+export type OpenRoom = {
+  id: string
+  name: string
+  version: string
+  seconds: number
+  player?: string
+}
 export function versionLabel(v: string) {
   const parts = /^(\d+)(\d{2})-duel-(\d+)$/.exec(v)
   return parts ? parts[1] + '.' + parts[2] + ' · 联机 v' + parts[3] : v
@@ -40,7 +51,8 @@ export async function openRooms(signal: AbortSignal): Promise<OpenRoom[]> {
       Array.from(r.name).length <= 24 &&
       typeof r.version === 'string' &&
       /^[a-zA-Z0-9._-]{1,32}$/.test(r.version) &&
-      [60, 120, 300].includes(r.seconds),
+      (r.player == null || validPlayerName(r.player)) &&
+      durations.includes(r.seconds),
   )
 }
 
@@ -126,7 +138,7 @@ export class Match {
   }
   constructor(
     readonly host: boolean,
-    private me: Loadout,
+    private me: Loadout & { relayOnly: boolean },
     request: RoomRequest,
     private events: Events,
   ) {
@@ -140,9 +152,15 @@ export class Match {
         request.action === 'private'
           ? { room: request.room }
           : request.action === 'create'
-            ? { action: 'create', name: request.name, version, seconds: me.seconds }
+            ? {
+                action: 'create',
+                name: request.name,
+                version,
+                seconds: me.seconds,
+                player: me.player,
+              }
             : { action: 'join', id: request.id, version }
-      ws.send(JSON.stringify(start))
+      ws.send(JSON.stringify(me.relayOnly ? { ...start, relayOnly: true } : start))
     }
     ws.onmessage = ({ data }) => {
       if (this.finished) return
@@ -167,14 +185,19 @@ export class Match {
       )
         this.fail('对方长时间未响应，对战已结束。')
       else if (!this.linked && !host && now - this.opened > 95000)
-        this.fail('加入超时，请刷新房间列表并检查双方的网络连接。')
-      else if (!this.linked && now - this.opened > 600000) this.fail('房间等待已超时，请重新创建。')
+        this.fail(
+          hosted || me.relayOnly
+            ? '加入超时，请刷新房间列表并检查双方的网络连接。'
+            : '加入超时。双方可在联机大厅选择「仅 TCP 中继」后重新建房。',
+        )
+      else if (!this.linked && now - this.opened > 3600000)
+        this.fail('房间等待已超时，请重新创建。')
     }, 1000)
   }
   private control({ event, value }: { event: string; value: string }) {
     if (event === 'error') return this.fail(value)
     if (event === 'room' && this.host && invitation.test(value)) this.events.room(value)
-    if (event === 'listed') this.events.status('房间已发布，等待对手加入…')
+    if (event === 'listed' && this.host) this.events.listed()
     if (event === 'joining') this.events.status('正在接入 Tox 网络…')
     if (event === 'network')
       this.events.status(
@@ -190,7 +213,15 @@ export class Match {
       this.link = hosted ? '网站房间' : value
       this.lastPacket = performance.now()
       this.events.status('连接成功，正在同步对战…')
-      this.send(['hello', version, this.host, this.me.actor, this.me.weapon, this.me.seconds])
+      this.send([
+        'hello',
+        version,
+        this.host,
+        this.me.actor,
+        this.me.weapon,
+        this.me.seconds,
+        this.me.player,
+      ])
     }
   }
   private receive(body: unknown) {
@@ -198,7 +229,7 @@ export class Match {
     this.lastPacket = performance.now()
     if (body[0] === 'bye') return this.fail('对方已离开房间。')
     if (!this.playing) {
-      const [tag, v, side, actor, weapon, seconds] = body
+      const [tag, v, side, actor, weapon, seconds, player] = body
       if (
         tag !== 'hello' ||
         v !== version ||
@@ -209,12 +240,13 @@ export class Match {
         !Number.isInteger(weapon) ||
         weapon < 0 ||
         weapon >= weapons.length ||
-        ![60, 120, 300].includes(seconds)
+        !durations.includes(seconds) ||
+        !validPlayerName(player)
       )
         throw Error()
       this.playing = true
       this.lastProgress = performance.now()
-      this.events.ready({ actor, weapon, seconds })
+      this.events.ready({ actor, weapon, seconds, player })
       return
     }
     const [tag, n, value] = body

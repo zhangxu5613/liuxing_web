@@ -1,4 +1,4 @@
-import { openRooms, type OpenRoom, version, versionLabel } from './online'
+import { durationLabel, openRooms, type OpenRoom, version, versionLabel } from './online'
 
 // Stop periodic requests when the modal closes. Never let an older response
 // replace a newer list, or replace the UI after a room has been selected.
@@ -34,7 +34,11 @@ export function watchRooms(
       // Room names and versions are supplied by untrusted hosts.
       title.textContent = room.name
       meta.textContent =
-        versionLabel(room.version) + '　·　' + room.seconds / 60 + ' 分钟　·　1 / 2'
+        (room.player ? '房主 ' + room.player + '　·　' : '') +
+        versionLabel(room.version) +
+        '　·　' +
+        durationLabel(room.seconds) +
+        '　·　1 / 2'
       join.textContent = button.disabled ? '版本不同' : '加入　›'
       info.append(title, meta)
       button.append(info, join)

@@ -29,7 +29,7 @@ var versionPattern = regexp.MustCompile("^[A-Za-z0-9._-]{1,32}$")
 var errGone = errors.New("房间已满或已解散，请刷新列表。")
 var errOffline = errors.New("暂时无法连接房间服务，请稍后重试。")
 
-const waitLimit = 10 * time.Minute
+const waitLimit = time.Hour
 const joinLimit = 95 * time.Second
 
 // This is the only room data exposed to the browser.
@@ -38,6 +38,7 @@ type listing struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	Seconds int    `json:"seconds"`
+	Player  string `json:"player,omitempty"`
 }
 
 // ToxID and Ticket travel only between the native bridge and directory.
@@ -91,6 +92,14 @@ func newDirectory(limit int) *directory {
 	return &directory{rooms: make(map[string]*entry), limit: limit}
 }
 
+func validDuration(seconds int) bool {
+	switch seconds {
+	case 60, 120, 300, 600, 900, 1800, 3600:
+		return true
+	}
+	return false
+}
+
 func validName(name string) bool {
 	return name != "" && utf8.RuneCountInString(name) <= 24 && !strings.ContainsFunc(name, func(r rune) bool {
 		return unicode.IsControl(r) || unicode.In(r, unicode.Bidi_Control, unicode.Zl, unicode.Zp) || r == utf8.RuneError
@@ -132,8 +141,12 @@ func (d *directory) apply(req directoryRequest) (directoryResponse, lease, error
 	switch req.Action {
 	case "create":
 		req.Name = strings.TrimSpace(req.Name)
-		if !validName(req.Name) || req.credentials.invite() == "" || (req.Seconds != 60 && req.Seconds != 120 && req.Seconds != 300) {
+		if !validName(req.Name) || req.credentials.invite() == "" || !validDuration(req.Seconds) {
 			return reply, l, errors.New("请使用 1 至 24 个字符的房间名和有效的对战时限。")
+		}
+		req.Player = strings.TrimSpace(req.Player)
+		if req.Player != "" && (!validName(req.Player) || utf8.RuneCountInString(req.Player) > 16) {
+			return reply, l, errors.New("请检查玩家名字。")
 		}
 		if len(d.rooms) >= d.limit {
 			return reply, l, errors.New("大厅房间已满，请稍后再试。")
