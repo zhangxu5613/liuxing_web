@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>九武器连招实测 · 原版与网页</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1540px;background:#f6f6f2;color:#1c3237;font:14px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:32px 4%}h1{font:700 30px serif;margin:6px 0}h2{font-size:16px;margin:0 0 6px}p{margin:6px 0 12px}small,summary,footer{color:#52656b}b{font-weight:600}header{border-top:4px solid #23494b;padding-top:16px}header small{letter-spacing:2px}section,article{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}section div,article div{background:white;border:1px solid #dce3de;padding:12px 16px;border-radius:7px}section strong{display:block;font-size:25px}nav{display:flex;flex-wrap:wrap;gap:8px;padding:16px 0}input,button,select{font:inherit;color:inherit;background:white;border:1px solid #c6d0d0;padding:7px 10px;border-radius:5px;max-width:100%}button,select,summary,tbody tr[data-row]{cursor:pointer}input{flex:1;min-width:180px}button:hover,button:focus,tbody tr[data-row]:hover{background:#e1efeb}button:disabled{opacity:.45;cursor:default}aside{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}th{background:#21484b;color:#fff;font-weight:500}th,td{padding:9px 10px;border-bottom:1px solid #dce4e2}td{background:#fff}tr:hover td,tr[aria-expanded=true] td{background:#ebf4f1}td small{display:block}.warn{color:#a83f25}.ok{color:#146658}article{grid-template-columns:1fr 1fr;white-space:normal;min-width:660px;max-width:1100px}article p{margin:4px auto}article div{font-size:13px;overflow-wrap:anywhere}footer{display:flex;align-items:center;gap:10px;padding:14px 0}footer span{flex:1}details{padding:9px 0}summary{font-weight:600}#count{margin:0 0 8px;font-size:13px}code{font-size:13px} @media(max-width:780px){section{grid-template-columns:1fr 1fr}body{padding:12px}h1{font-size:24px}section div{padding:7px 9px}section strong{font-size:22px}}
+</style>
+<header><small>WINDOWS 9.07.16　 /　四方阵</small><h1>九武器连招实测</h1>
+<p>每组从头出招，保留前置动作与碰撞。展开某一行可查看按键、受击动作、扣血时间和双方位移。</p></header>
+<section id="stats"></section>
+<details><summary>怎么看这份对照</summary>
+<p>一组衔接在不防御和受击后尝试转防两种条件下分别计数。另列怒气不足的输入。双中指前后两段各有扣血。原版陪练尝试格挡有延迟，恢复后再中也能形成两段伤害。网页从前招受击的下一帧持续按防御。</p>
+<p>主对照从原版起手位置开始，按记录的后招按键时间取网页最近的合法帧。伤害按游戏显示血量列出，原始整数除以 10。位移按前招开始至转招的平面直线距离计算，按攻击方 / 受击方排列。所有时间以毫秒计。硬直从受击动作至首次恢复，被打断或没有观察到恢复时留空。原版只记录本次按键，网页窗口为动作文件及过渡推算值。</p>
+<p>动作 17 表示持枪防御，64–67、86–88 表示格挡，112、113 表示倒地，176–179 表示翻滚。相同判定仅比较伤害、扣血次数和后招首次接触是否被挡。位移、状态和时间需另看。完整口径见同目录的实测说明。</p></details>
+<nav><select id="weapon" aria-label="武器"></select><select id="mode" aria-label="条件"></select><select id="result" aria-label="结果"></select><select id="order" aria-label="排序"><option>动作编号顺序</option><option>伤害差从大到小</option><option>受击位移差从大到小</option><option>转招时间差从大到小</option></select><input id="query" aria-label="搜索" placeholder="查招式名、编号、空中或按键"><button id="reset">清除筛选</button></nav>
+<p id="count" aria-live="polite"></p>
+<aside><table><thead><tr><th>衔接 / 操作</th><th>武器 / 条件</th><th>原版伤害</th><th>网页伤害</th><th>原版位移</th><th>网页位移</th><th>对照结果</th></tr></thead><tbody id="body"></tbody></table></aside>
+<footer><span id="page"></span><button id="prev">上一页</button><button id="next">下一页</button></footer>
+<script>
+const rows=/*ROWS*/[];
+const $=id=>document.getElementById(id)
+const esc=s=>String(s??'—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const dual=x=>x?.first>0&&x?.second>0
+const usable=r=>r.take&&!r.limited&&r.match&&!r.match.error
+const missing=r=>usable(r)&&dual(r.take)&&!dual(r.match)
+const counted=r=>r.take&&!r.limited&&!r.take.limited
+const stat=(n,t)=>'<div><small>'+t+'</small><strong>'+n+'</strong></div>'
+const options=(id,label,vals)=>$(id).innerHTML=[label,...new Set(vals)].map(x=>'<option>'+esc(x)+'</option>').join('')
+options('weapon','全部武器',rows.map(r=>r.w))
+options('mode','全部条件',['旧清单 669','旧清单 313','含空中输入',...rows.map(r=>r.condition)])
+options('result','全部结果',['原版双中，网页未复现','原版双中','按键超出网页窗口','两项复查仍未双中','调整后招时机可双中','改变起身输入可双中',...rows.map(r=>r.outcome)])
+const damage=v=>v?.events?v.first/10+' + '+v.second/10:'—'
+const hits=v=>v?.events?[0,1].map(p=>v.events.filter(e=>e[1]===p&&e[4]).length).join(' + '):'—'
+const distance=v=>v?.delta?.join(' / ')??'—'
+const within=r=>usable(r)&&r.take.input>=r.match.window[0]&&r.take.input<=r.match.window[1]
+function detail(v,n){
+ if(!v?.events)return '<div><h2>'+n+'</h2>'+esc(v?.error||(v?.limited?'怒气剩余 '+v.rage+'，后招需要 '+v.cost:'未取得可对照记录'))+'</div>'
+ const pair=v.events.map(([t,p,id,pose,h,b])=>t+' ms　'+(p?'后':'前')+'招 '+id+'　'+(b?'被挡':h?'扣 '+h/10:'接触')+'　动作 '+pose)
+ const states=(v.reactions||v.states).map(x=>Array.isArray(x)?x[1]+' ('+x[0]+' ms)':x)
+ const checkpoints=(v.facing&&v.targetFacing?'<p>朝向（起始 / 转招 / 结束）<br>攻 '+v.facing.join('° / ')+'°　受 '+v.targetFacing.join('° / ')+'°</p>':'')+(v.selfRage?'<p>怒气（起始 / 转招 / 结束）<br>攻 '+v.selfRage.join(' / ')+'　受 '+(v.rageAt||v.rage).join(' / ')+'</p>':'')
+ return '<div><h2>'+n+'</h2><p>按键 '+v.input+'　切招 '+v.change+(v.window?'　窗口 '+v.window.join('–'):'')+'</p><p>硬直 '+esc(v.stun)+'　两段接触间隔 '+esc(v.contact)+'　扣血次数 '+hits(v)+'</p><p>间距（起始 / 转招 / 结束） '+v.gap.join(' / ')+'</p><p>受击动作 '+states.join(' → ')+'　结束怒气 '+(Array.isArray(v.rage)?v.rage.at(-1):v.rage)+'</p>'+checkpoints+'<p>'+ (pair.join('<br>')||'没有记录到扣血或格挡')+'</p></div>'
+}
+let filtered=[],page=0,per=40
+function curves(r){
+ if(!r.match?.travel?.length||!r.take?.travel?.length)return ''
+ const series=[r.take,r.match]
+ const colors=['#126d75','#c65524']
+ const all=series.flatMap(x=>x.travel)
+ const end=Math.max(...all.map(a=>a[0]),1)
+ const scale=Math.max(10,Math.ceil(Math.max(...all.flatMap(a=>a.slice(1)))/10)*10)
+ const x=t=>+(28+385*t/end).toFixed(1)
+ const y=d=>+(113-103*d/scale).toFixed(1)
+ function pane(v,label){
+  let svg='<svg viewBox="0 0 430 139" width="100%" role="img" aria-label="'+label+'"><path d="M28 10 V113 H413 M28 61.5 H413" fill="none" stroke="#d6e3de"/><g font-size="10" fill="#46616a"><text x="0" y="14">'+scale+'</text><text x="12" y="115">0</text><text x="28" y="132">0 ms</text><text x="413" y="132" text-anchor="end">'+end+' ms</text></g>'
+  svg+='<path d="M'+x(v.change)+' 10 V113" stroke="#5e6b7f" stroke-dasharray="3 3"/>'
+  colors.forEach((c,i)=>svg+='<polyline points="'+v.travel.map(a=>x(a[0])+','+y(a[i+1])).join(' ')+'" fill="none" stroke="'+c+'" stroke-width="2"/>')
+  for(const [t,part,id,pose,amount,guard] of v.events)svg+='<circle cx="'+x(t)+'" cy="113" r="3.4" fill="'+(guard?'#778799':'#b5332f')+'"><title>'+t+' ms · '+id+' · '+(guard?'格挡':'扣 '+amount/10)+'</title></circle>'
+  return '<div><b>'+label+'</b>'+svg+'</svg></div>'
+ }
+ return '<p>距前招起点的位移　<span style="color:#126d75">━ 攻击方</span>　<span style="color:#c65524">━ 受击方</span>　竖虚线为切招，横轴圆点为接触</p><article>'+pane(r.take,'原版')+pane(r.match,'网页')+'</article>'
+}
+function expand(tr,r){
+ if(tr.getAttribute('aria-expanded')==='true'){tr.nextElementSibling.remove();tr.setAttribute('aria-expanded','false');return}
+ tr.setAttribute('aria-expanded','true')
+ const extra=document.createElement('tr')
+ extra.innerHTML='<td colspan="7"><article>'+detail(r.take??{error:r.error},'原版 · '+r.key)+detail(r.limited?r.sim:r.match,'网页 · 对照重放')+'</article>'+curves(r)+(r.rise?'<p>另测　倒地时等待原版的动作 '+r.rise.pose+'（'+r.rise.at+' ms），其余时间持续防御。'+(r.rise.performedAt==null?'后招接触前没观察到相同起身动作。':'网页在 '+r.rise.performedAt+' ms 进入相同起身动作。')+'伤害 '+damage(r.rise.result)+'，受击动作 '+r.rise.result.states.join(' → ')+'。</p>':'')+(r.sweep?'<p>已扫描 '+r.sweep.count+' 个可输入帧，双中 '+r.sweep.successes.length+' 帧。'+(r.sweep.successes.length?'后招按键（毫秒） '+r.sweep.successes.join('、'):'')+'</p>':'')+(r.before?'<p>按同一批原版记录重放，修改前网页伤害 '+damage(r.before)+'，位移 '+distance(r.before)+'</p>':'')+'<p>原版试验 '+r.attempted+' 次　'+(r.take?'主样本 '+r.take.try+'　虚拟机 '+r.take.lab+'　':'')+'固定起距最早按键的伤害　修正前 '+damage(r.old)+'　修正后 '+damage(r.sim)+'</p>'+ (r.alternative?'<p>另一次网页输入在 '+r.alternative.input+' ms 双中，伤害 '+damage(r.alternative)+'</p>':'')+'</td>'
+ tr.after(extra)
+}
+function render(){
+ const from=page*per
+ $('body').innerHTML=''
+ for(const r of filtered.slice(from,from+per)){
+  const tr=document.createElement('tr')
+  tr.tabIndex=0;tr.dataset.row=r.key;tr.setAttribute('aria-expanded','false')
+  tr.innerHTML='<td><b>'+esc(r.name)+'</b><small>'+esc(r.commands)+'</small></td><td>'+r.w+'<small>'+r.condition+'</small></td>'+[r.take,r.match].map(v=>'<td>'+damage(v)+'<small>次数 '+hits(v)+'</small></td>').join('')+'<td>'+distance(r.take)+'</td><td>'+distance(r.match)+'</td><td class="'+(missing(r)||!r.take?'warn':r.outcome.endsWith('一致')?'ok':'')+'">'+r.outcome+'<small>'+r.key+(usable(r)&&!within(r)?'　按键在窗口外':'')+'</small></td>'
+  tr.onclick=()=>expand(tr,r)
+  tr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tr.click()}}
+  $('body').append(tr)
+ }
+ $('page').textContent=filtered.length?'第 '+(page+1)+' / '+Math.ceil(filtered.length/per)+' 页':'没有匹配的记录'
+ $('prev').disabled=page===0;$('next').disabled=from+per>=filtered.length
+}
+function update(){
+ const [w,m,res,order]=['weapon','mode','result','order'].map(k=>$(k).selectedIndex)
+ const q=$('query').value.toLowerCase().trim()
+ filtered=rows.filter(r=>(!w||r.w===$('weapon').value)&&
+ (!m||(m<=2?r.source&&r.guard===m-1:m===3?r.commands.includes('空中'):r.condition===$('mode').value))&&
+ (!res||(res===1?missing(r):res===2?dual(r.take):res===3?usable(r)&&!within(r):res===4?missing(r)&&!dual(r.alternative)&&!dual(r.rise?.result):res===5?dual(r.alternative):res===6?dual(r.rise?.result):r.outcome===$('result').value))&&
+ [r.key,r.commands,r.name,r.w].join(' ').toLowerCase().includes(q))
+ const score=r=>!usable(r)?-1:order===1?Math.abs(r.take.first-r.match.first)+Math.abs(r.take.second-r.match.second):order===2?Math.abs(r.take.delta[1]-r.match.delta[1]):Math.abs(r.take.change-r.match.change)
+ filtered.sort((a,b)=>order?score(b)-score(a):a.key.localeCompare(b.key))
+ const n=f=>filtered.filter(f).length
+ $('stats').innerHTML=stat(n(r=>r.attempted)+' / '+filtered.length,'实测条件 / 选中条件')+stat(n(r=>r.take),'有效原版记录')+stat(n(r=>counted(r)&&dual(r.take)),'原版双中')+stat(n(r=>usable(r)&&dual(r.take)&&dual(r.match)),'其中网页也双中')
+ $('count').textContent='共 '+filtered.length+' 条　伤害和次数按前招 + 后招列出，位移按攻击方 / 受击方列出。'
+ page=0;render()
+}
+for(const e of document.querySelectorAll('select,input'))e.oninput=update
+$('prev').onclick=()=>{page--;render();$('count').scrollIntoView()}
+$('next').onclick=()=>{page++;render();$('count').scrollIntoView()}
+$('reset').onclick=()=>{for(const e of document.querySelectorAll('select'))e.selectedIndex=0;$('query').value='';update()}
+update()
+</script></html>

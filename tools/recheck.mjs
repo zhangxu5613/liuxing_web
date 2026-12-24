@@ -97,6 +97,16 @@ for (const row of selected) {
       break
     }
   }
+  if (exampleHit === '—' && [267, 343, 419].includes(row.route[0].id)) {
+    for (const d of [24, 12, 36, 48, 50, 54]) {
+      extra++
+      const test = run(row, -d, 0, false)
+      if (isCombo(test)) {
+        exampleHit = d + ' 背对起手再锁定'
+        break
+      }
+    }
+  }
   const { sourceFrame, changeFrame, nextBlend, firstActive, sourceBlend } = standard
   const intro = Math.round(sourceBlend * 1000)
   const recorded = reference.times.find(([i]) => i === intro)
@@ -247,7 +257,7 @@ if (process.argv.includes('--report')) {
       scenarios.map(describe).join('、') +
       '。标注前跑时，对手在首击前向攻击者跑近，受到首击后持续防御。空中起手沿用短跳第 27 个模拟帧。末列标注一个扣血匹配的回放编号和前招开始秒数。',
     '',
-    '不防御的对照中先测起距 24，再测 12、36、48、50、54，接着在起距 24、12、36、54 测倒地后按攻击起身。按最早时机输入，记录第一种两段扣血的条件。共 ' +
+    '不防御的对照中先测起距 24，再测 12、36、48、50、54，接着在起距 24、12、36、54 测倒地后按攻击起身。背刺另测对手在身后时解锁起手、再锁定接招。按最早时机输入，记录第一种两段扣血的条件。共 ' +
       totals.reachable +
       ' 组有两段扣血，其中原版有双中样本的 ' +
       totals.both +

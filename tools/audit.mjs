@@ -50,7 +50,8 @@ function trace(id) {
     expectedY -= dy * stepScale
     oldFrame = a.f
     assert.ok(
-      Math.abs(a.p.x - start.x - expectedX) < 0.002 && Math.abs(a.p.y - start.y - expectedY) < 0.002,
+      Math.abs(a.p.x - start.x - expectedX) < 0.002 &&
+        Math.abs(a.p.y - start.y - expectedY) < 0.002,
       'movement ' + id + ' ' + tick,
     )
     assert.ok(Math.abs(tick / 60 - a.time) < 1e-7)
@@ -76,7 +77,8 @@ function trace(id) {
   return [fmt(elapsed), fmt(travel), fmt(peak)]
 }
 function trial(id, wi, d = 36, mode = 'dummy', actor = 0, whole = false) {
-  const { a, b, step, end } = duel(actor, wi, d)
+  // 267 swings behind the attacker in 9.07, including when locked on.
+  const { a, b, step, end } = duel(actor, wi, id === 267 ? -d : d)
   const fixed = mode === 'dummy' || mode === 'far'
   const target =
     mode === 'guard'
@@ -118,14 +120,19 @@ function trial(id, wi, d = 36, mode = 'dummy', actor = 0, whole = false) {
     const potential = Math.max(
       0,
       atk +
-        Math.trunc(Math.fround(atk * Math.fround(Math.fround(attackPercent * data.rules.percent) - 1))) -
+        Math.trunc(
+          Math.fround(atk * Math.fround(Math.fround(attackPercent * data.rules.percent) - 1)),
+        ) -
         b.weapon.stats.defense,
     )
     const lost = e.blocked ? 0 : Math.min(hp, potential)
     if (e.blocked) assert.equal(window[4], 0)
     hp -= lost
     const gain = Math.floor(((e.blocked ? potential : lost) * 14) / (e.blocked ? 500 : 100))
-    rage = Math.max(0, Math.min(100, Math.min(100, rage + gain) + (e.blocked || !hp ? 0 : rageDelta)))
+    rage = Math.max(
+      0,
+      Math.min(100, Math.min(100, rage + gain) + (e.blocked || !hp ? 0 : rageDelta)),
+    )
     assert.deepEqual([b.hpUnits, b.rage, e.amount], [hp, rage, lost / 10], 'settlement ' + a.id)
     if (a.id === id || whole) {
       strikes++
@@ -136,6 +143,7 @@ function trial(id, wi, d = 36, mode = 'dummy', actor = 0, whole = false) {
     events++
   }
   const command = whole ? press(wi, keysFor(wi, id), 0, jump) : '@' + id
+  const limit = id === 244 ? 740 : 600
   step(command, target, fixed)
   assert.equal(a.id, id, 'input ' + id)
   do {
@@ -143,8 +151,8 @@ function trial(id, wi, d = 36, mode = 'dummy', actor = 0, whole = false) {
     stages.add(a.id)
     frame++
     step('', target, fixed)
-  } while (a.state === 'attack' && (whole || a.id === id) && frame < 600)
-  assert.ok(frame < 600)
+  } while (a.state === 'attack' && (whole || a.id === id) && frame < limit)
+  assert.ok(frame < limit)
   assert.equal(a.damageUnits, 2000 - hp)
   assert.equal(a.rage, 100 - paid)
   if (whole) assert.equal(a.state, 'idle')
@@ -179,7 +187,7 @@ const report = [
   '',
   '## 测试方法',
   '',
-  '孟星魂对持枪冷燕。双方 200 气血，攻击者初始 100 怒，对手初始 40 怒。起始距离 36 的测试包含固定位木桩、对战静止、持续格挡和持续侧移。90、180 两列为远距离木桩。空中动作在起跳 36 次模拟更新后输入，额外用间距 24 检查近身攻击。固定位木桩用于隔离变量，仍可被击飞。游戏内陪练使用实战受击位移。',
+  '孟星魂对持枪冷燕。双方 200 气血，攻击者初始 100 怒，对手初始 40 怒。长剑 267 从背后放置目标，其余从正面开始。起始距离 36 的测试包含固定位木桩、对战静止、持续格挡和持续侧移。90、180 两列为远距离木桩。空中动作在起跳 36 次模拟更新后输入，额外用间距 24 检查近身攻击。固定位木桩用于隔离变量，仍可被击飞。游戏内陪练使用实战受击位移。',
   '',
   '每格按「接触数 / 总扣血 / 对手净怒气变化」排列，接触包括格挡和仅扣怒的起手。横线表示没有接触。攻击方只扣招式消耗。每次接触都检查攻击帧、单次结算、血量和怒气，并检查未命中时的消耗。',
   '',

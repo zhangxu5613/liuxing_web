@@ -32,6 +32,11 @@ const launchPeaks: Record<number, number> = {
   285: 30,
   289: 66.5,
   316: 37.5,
+  // 66 VM trajectories from the instant 100 starts. The arena edge
+  // can already be several units higher than the original spawn.
+  // Peak relative to the victim at the first lift. 357 continues this arc.
+  356: 45,
+  362: 9.3,
   417: 25,
   471: 49,
 }
@@ -46,6 +51,15 @@ const firstBlendEnd: Record<number, number> = {
   472: 15270,
 }
 const normalCut = (id: number) => id >= 295 && id <= 297
+// In 9.07 these travelling attacks can cross a standing opponent.
+// 240 and 306 take their full step from idle. Linked entries reach
+// contact during the incoming blend and keep pushing from that side.
+const crossesTarget = (f: Fighter) =>
+  [255, 307, 351, 530, 559].includes(f.id) ||
+  ([240, 306].includes(f.id) && !f.linkedEntry) ||
+  (f.id === 556 && f.f + f.clip.start > f.clip.hits[0][1])
+
+const swordDrive = (id: number) => id === 271 || id === 276
 const wideSweep = (id: number) => [270, 273, 374, 375, 572, 573].includes(id)
 // Immobilization is reserved for collision probes in the test harness.
 // Gameplay (including practice) always uses the same mobile opponent.
@@ -205,20 +219,29 @@ function riseHeight(id: number, frame: number) {
 // Ground-started attacks with authored vertical translation. Player-initiated
 // aerial cuts use the current jump and gravity instead of absolute AMB heights.
 const rising = (id: number) =>
-  [244, 253, 325, 326, 327, 328, 350, 357, 358, 425, 426, 471, 558].includes(id) ||
+  [244, 253, 325, 326, 327, 328, 350, 425, 426, 471, 558].includes(id) ||
   id === 304 ||
   id === 314 ||
   id === 562 ||
   id === 563
 const spinning = (id: number) => id === 312 || id === 313
+// NextPose.Time replaces the incoming intro on these automatic transitions.
+function autoBlendSeconds(id: number) {
+  const transfer = id === 293 || (id >= 352 && id <= 363) ? data.moves[id].transition : 0
+  return transfer ? transfer + dt : 0
+}
 function attackDuration(id: number) {
-  return data.moves[id].rates.reduce((seconds, [a, b, rate]) => seconds + (b - a + 1) / (rate * 30), 0)
+  return data.moves[id].rates.reduce(
+    (seconds, [a, b, rate]) => seconds + (b - a + 1) / (rate * 30),
+    0,
+  )
 }
 function trackedFrame(clip, seconds: number) {
   for (const [a, b, speed] of clip.rates) {
     const frames = b - a + 1,
       fps = 30 * speed
-    if (seconds < frames / fps) return Math.min(clip.end - clip.start, a - clip.start + seconds * fps)
+    if (seconds < frames / fps)
+      return Math.min(clip.end - clip.start, a - clip.start + seconds * fps)
     seconds -= frames / fps
   }
   return clip.end - clip.start
@@ -266,6 +289,7 @@ export class Fighter {
   private hold = 0
   private airborneLaunch = false
   private liftChain = false
+  private launchLead = reactionBlend
   private launchPeak = 0
   private targetValue = 0
   private recoveryTrack?: ReturnType<typeof reactionTrack>
@@ -317,6 +341,9 @@ export class Fighter {
   }
   private inContact = false
   private hadWeapon = false
+  private closeWave = false
+  // Keep the last sphere pulse across the 293 → 294 handoff.
+  private sphereReadyAt = -Infinity
   private pulseAt = -Infinity
   private reactionLead = 0
   private clearContact() {
@@ -463,6 +490,7 @@ export class Fighter {
     if (state !== 'launch' && ((this.id === 100 && id !== this.clip.recovery) || this.id === 118))
       this.jump = this.vz = this.jumps = 0
     if (id === 100) {
+      this.launchLead = reactionBlend + (source === 356 ? 2 / 30 : 0)
       this.launchPeak = launchPeaks[source] ?? 0
       this.vz = this.jumps = 0
       this.jump = this.launchPeak ? 0 : baseAt(data.moves[id], 0).z
@@ -480,7 +508,10 @@ export class Fighter {
     this.lingering = undefined
     // The attack volumes from 326 and 456 have keys well beyond their
     // AMB clips. 327 and 487 explicitly test "effect" without a new volume.
-    if (state === 'attack' && ((this.id === 326 && id === 327) || (this.id === 456 && id === 487))) {
+    if (
+      state === 'attack' &&
+      ((this.id === 326 && id === 327) || (this.id === 456 && id === 487))
+    ) {
       this.lingering = this.poseFx
       this.lingeringAge = this.clipTime()
     } else this.poseFx?.dispose()
@@ -513,7 +544,8 @@ export class Fighter {
       id === 100 ||
       (state === 'hurt' && [102, 114, 115].includes(id))
     if (fall) this.speed = (this.clip.speed ?? 1) * 30
-    this.span = duration || (fall ? (this.length + 1) / this.speed + reactionBlend : this.length / speed)
+    this.span =
+      duration || (fall ? (this.length + 1) / this.speed + reactionBlend : this.length / speed)
     if (state === 'hop') {
       // MRC 174 has about 100 ms of anticipation and nine 30 Hz keys.
       // Start at the second keydown, without an extra keyboard delay.
@@ -525,12 +557,24 @@ export class Fighter {
         duration: reactionBlend,
       }
     }
-    this.reactionLead = state === 'launch' || state === 'down' || state === 'hop' ? reactionBlend : 0
+    this.reactionLead =
+      state === 'launch' || state === 'down' || state === 'hop' ? reactionBlend : 0
+    // In the four 9.07 recovery rolls the root stays near the contact
+    // for the opening blend (178 travels ~8.5 units after 150 ms).
+    if (state === 'roll') {
+      this.reactionLead = reactionBlend
+      this.span += reactionBlend
+    }
     if (state === 'hurt' && reactionLoops[id]) {
       this.recoveryTrack = reactionTrack(id, this.length, targetValue)
       this.reactionLead = reactionBlend
       this.span = reactionBlend + this.recoveryTrack.seconds
+      // The shortest 90–94 reactions return to guard at 395–398 ms
+      // in 2,475 replay samples. Keep the final key for a full tick.
+      if (id >= 90 && id <= 94 && targetValue <= 0.2) this.span += dt
     }
+    this.closeWave = false
+    this.sphereReadyAt = -Infinity
     this.pulseAt = -Infinity
     this.hits.clear()
   }
@@ -640,6 +684,9 @@ export class Fighter {
   get prone() {
     return this.state === 'down' && !!rules.rise[this.id]
   }
+  get linkedEntry() {
+    return !!this.blendSeconds
+  }
   // A linked pose without opening Blend keys still spends NextPose.Time
   // moving to key zero. Do not hit or accept the next input during that blend.
   get enteringAction() {
@@ -687,11 +734,9 @@ export class Fighter {
         : aim
     this.origin = entry(id)
     if (this.bonus(10) && id !== 535) this.buffs.delete(10)
-    // Back cuts point along local +Y. The side cut already steps laterally in AMB.
-    // In target-lock mode align the striking side to the opponent.
-    if (this.locked) {
-      if (id === 267 || id === 287 || id === 343 || id === 419) this.face += Math.PI
-    }
+    // The spear's turning strike aligns its striking side. Sword 267,
+    // dagger 343 and knuckles 419 keep their facing and cut behind them.
+    if (this.locked && id === 287) this.face += Math.PI
     if (cost) {
       this.emit('note', this.name + ' · ' + names[id])
     }
@@ -775,7 +820,10 @@ export class Fighter {
     }
     // A double direction is also part of several move commands. Let the
     // attack interrupt the step immediately, before its next translation.
-    if (this.state === 'hop' && (direct(cmd) || ['light', 'heavy', 'thrust', 'ult'].includes(cmd))) {
+    if (
+      this.state === 'hop' &&
+      (direct(cmd) || ['light', 'heavy', 'thrust', 'ult'].includes(cmd))
+    ) {
       this.attack(cmd, other, aim)
       return
     }
@@ -869,7 +917,7 @@ export class Fighter {
       if (this.launchPeak) {
         // The first 100 ms are grounded. The AMB reaches its plateau at
         // key 7. Gravity resumes there, while pose 100 is still playing.
-        const elapsed = this.time - reactionBlend
+        const elapsed = this.time - this.launchLead
         const key = Math.max(0, elapsed * this.speed)
         if (key < 8 + 1e-8) {
           const height = key < 1 ? key * baseAt(this.clip, 0).z : baseAt(this.clip, key - 1).z
@@ -880,7 +928,7 @@ export class Fighter {
           }
         }
       } else this.jump = baseAt(this.clip, this.time * this.speed).z
-      if (this.time + 1e-8 >= (this.length + 1) / this.speed + reactionBlend) {
+      if (this.time + 1e-8 >= this.span) {
         this.drift.set(0, 0, 0)
         this.start('hurt', this.clip.recovery, 30, 0, this.targetValue)
         if (this.jump > 0) this.jumps = 1
@@ -890,7 +938,7 @@ export class Fighter {
     // Follow a displaced target during the locked whirlwind. The rig still
     // supplies all rotation of the blade. In free view keep the initial axis.
     if (
-      [237, 238, 353, 359, 374, 375, 572].includes(this.id) &&
+      [237, 238, 353, 374, 375, 572].includes(this.id) &&
       this.locked &&
       other.state !== 'dodge'
     ) {
@@ -901,13 +949,25 @@ export class Fighter {
     const tracked = this.state === 'attack' || this.state === 'hop' || this.state === 'roll'
     if (this.state === 'attack') {
       this.f = trackedFrame(this.clip, this.clipTime())
+      // Align during the initial Blend only. A rolling target can still
+      // move off the line once the shockwave leaves the spear.
+      if (
+        this.id === 294 &&
+        this.locked &&
+        this.time < this.blendSeconds &&
+        other.state !== 'dodge'
+      ) {
+        const heading = angle(other.p.clone().sub(this.p))
+        if (Math.abs(diff(heading, this.face)) < 1.15) this.face = heading
+      }
       if (this.id === 313 && this.locked) {
         // The second clip begins with a planted wind-up. Spread the turn
         // across these stationary frames, before the next moving sweep.
         const start = this.clip.hits[0][0] - this.clip.start - 1
         if (previous < start)
           this.face +=
-            diff(this.secondHeading, this.face) * Math.min(1, (this.f - previous) / (start - previous))
+            diff(this.secondHeading, this.face) *
+            Math.min(1, (this.f - previous) / (start - previous))
       }
       if (rising(this.id)) this.jump = riseHeight(this.id, this.f)
       // Simultaneous duplicate EF cues share one voice in a two-player mix.
@@ -928,17 +988,37 @@ export class Fighter {
     } else this.f += dt * this.speed
     if (tracked || ['launch', 'block', 'hurt', 'down'].includes(this.state)) {
       // Clip 60 begins with the preceding clip's terminal sample, then resets its base.
-      // In 9.07 links into 297 the actor stays planted through the 25
-      // opening Blend keys. The 6.1-unit pullback belongs to the opener.
+      // The pullback in the opening Blend belongs to a standalone swing.
+      // In 9.07, 230 into either lateral cut stays planted through Blend,
+      // then travels sideways. Replaying it loses 17–18 units of reach.
       const first =
         this.id === 60
           ? 1
-          : this.id === 297 && this.blendSeconds
+          : [237, 238, 297, 360].includes(this.id) && this.blendSeconds
             ? trackedFrame(this.clip, this.clip.intro)
             : 0
       const movement = baseAt(this.clip, Math.max(first, this.f))
       movement.sub(baseAt(this.clip, Math.max(first, previous)))
       if (!tracked) movement.multiplyScalar(this.reactionScale)
+      // On an early link 407 exits halfway through its forward step.
+      // VM traces give 9 and 20 units for the two linked punches.
+      if (this.id === 407 && this.link) movement.multiplyScalar(1.8)
+      if (this.id === 408 && this.blendSeconds) movement.multiplyScalar(1.25)
+      // Fast chained stabs in 9.07 continue to advance after the last
+      // translating key. Integrate the residual step to the Action exit.
+      // A whiff, late input or blocked thrust cannot start a pursuit.
+      const thrustStep = this.id === 279 || this.id === 280
+      if (thrustStep && this.link && this.hits.size && other.state === 'hurt') {
+        const end = this.clip.exits[0] - this.clip.start
+        const last = this.id === 279 ? 9 : 8
+        const stride = this.id === 279 ? 6 : 9
+        const progress = (key: number) => clamp((key - last) / (end - last), 0, 1)
+        movement.y -= stride * (progress(this.f) - progress(previous))
+      }
+      // Under lock both actors travel ~14 units during the rising cuts.
+      // The subsequent lateral sweep follows the initial heading.
+      if (this.locked && this.id === 356) movement.multiplyScalar(2 / 3)
+      if (this.locked && this.id === 359) movement.multiplyScalar(0.9)
       movement.z = 0
       // Limit each velocity sample, not the final distance. High pushes
       // and short link blends can exceed the native actor speed limit.
@@ -946,7 +1026,14 @@ export class Fighter {
       movement.applyAxisAngle(new V(0, 0, 1), Math.PI - this.face)
       if (
         spear ||
-        (this.state === 'attack' && !this.bladeFinish && ![374, 375, 270, 273, 292].includes(this.id))
+        (this.state === 'attack' &&
+          !this.bladeFinish &&
+          !swordDrive(this.id) &&
+          this.id !== 356 &&
+          this.id !== 355 &&
+          this.id !== 556 &&
+          !crossesTarget(this) &&
+          ![374, 375, 270, 273, 292].includes(this.id))
       ) {
         const relative = other.p.clone().sub(this.p)
         relative.z = 0
@@ -954,15 +1041,20 @@ export class Fighter {
         // The spinning shaft needs room before that rush.
         const chasing = followsLaunch(this, other)
         if (!chasing && movement.dot(relative) > 0 && Math.abs(this.jump - other.jump) < 28) {
-          const stop = normalCut(this.id)
-            ? bodyGap - 2 * pushSpeed * dt
-            : this.id === 294
-              ? bodyGap
-              : spear
-                ? 21
-                : this.wi >= 3
-                  ? bodyGap
-                  : 19
+          const stop =
+            this.id === 359
+              ? 27
+              : this.id >= 352 && this.id <= 354
+                ? 18
+                : normalCut(this.id)
+                  ? bodyGap - 2 * pushSpeed * dt
+                  : this.id === 294
+                    ? bodyGap
+                    : spear
+                      ? 21
+                      : (this.wi >= 3 && this.id !== 253) || thrustStep
+                        ? bodyGap
+                        : 19
           movement.clampLength(0, Math.max(0, relative.length() - stop))
         }
       }
@@ -1001,7 +1093,11 @@ export class Fighter {
           const outward = (r * r - gap * gap - step * step) / (2 * gap)
           radial.normalize()
           const across = Math.sqrt(Math.max(0, step * step - outward * outward))
-          movement.set(radial.x * outward - radial.y * across, radial.y * outward + radial.x * across, 0)
+          movement.set(
+            radial.x * outward - radial.y * across,
+            radial.y * outward + radial.x * across,
+            0,
+          )
         }
       }
       if (this.id === 314 || this.id === 331) {
@@ -1067,7 +1163,8 @@ export class Fighter {
         }
         if (
           [
-            332, 333, 334, 336, 339, 340, 341, 342, 344, 345, 346, 347, 427, 428, 429, 459, 483, 484,
+            332, 333, 334, 336, 339, 340, 341, 342, 344, 345, 346, 347, 427, 428, 429, 459, 483,
+            484,
           ].includes(follow[this.id]) &&
           this.jumps
         )
@@ -1088,12 +1185,16 @@ export class Fighter {
         ) {
           this.face = angle(other.p.clone().sub(this.p))
         }
-        const transfer = this.id === 293 ? this.clip.transition : 0
+        // The ball persists across the pose transition. Its pulse must
+        // not suppress the independently active weapon and limb contacts.
+        const remainingPulse = this.pulseAt - this.time
+        const transfer = autoBlendSeconds(this.id)
         this.start('attack', follow[this.id])
+        if (this.id === 294) this.sphereReadyAt = remainingPulse
         if (transfer) {
-          // Include the first sample of the 293 → 294 transition. The
-          // finisher is already live on that sample, including its body.
-          this.blendSeconds = transfer + dt
+          // Include the first transition sample in the incoming pose.
+          // This also restores the POS windows between automatic cuts.
+          this.blendSeconds = transfer
           this.span += this.blendSeconds - this.clip.intro
         }
         if (turn) this.secondHeading = angle(other.p.clone().sub(this.p))
@@ -1199,14 +1300,17 @@ export class Fighter {
       // Repeated projections at contact amplify even sin(pi)'s rounding error
       // into a sidestep. Preserve a straight approach along the contact line.
       const toOther = other.p.clone().sub(this.p).setZ(0)
-      if (toOther.lengthSq() > 0 && toOther.normalize().dot(advance) > 1 - 1e-10) advance.copy(toOther)
+      if (toOther.lengthSq() > 0 && toOther.normalize().dot(advance) > 1 - 1e-10)
+        advance.copy(toOther)
       this.move(advance.multiplyScalar(dt * this.runSpeed))
       return
     }
     if (state === 'air' || state === 'land') this.f = Math.min(this.length, this.f)
     else this.f %= this.length
     if (dist && !this.jumps)
-      this.move(move.clone().multiplyScalar(dt * rules.walkSpeed[walk] * ((this.bonus(5) || 100) / 100)))
+      this.move(
+        move.clone().multiplyScalar(dt * rules.walkSpeed[walk] * ((this.bonus(5) || 100) / 100)),
+      )
   }
   check(other: Fighter, probe?: Probe) {
     const dummy = probe === 'stationary-test-target'
@@ -1224,14 +1328,16 @@ export class Fighter {
       if (this.f > 0 && frame >= from && frame < to + 1) {
         if (spin || thrust)
           streak(this.oldEdge, this.oldTip, this.edge, this.tip, (r << 16) | (g << 8) | b, duration)
-        else streak(this.oldHilt, this.oldTip, this.hilt, this.tip, (r << 16) | (g << 8) | b, duration)
+        else
+          streak(this.oldHilt, this.oldTip, this.hilt, this.tip, (r << 16) | (g << 8) | b, duration)
       }
     }
     // A change of POS interval is not an exit. Keep observing an
     // existing overlap until the weapon actually clears the target.
     const touching = () => this.sensor.touching || this.leftSensor.touching
     const sweep = (activeStrike = true) => {
-      const pairedOverlap = !!this.rig.model.left && (this.sensor.touching || this.leftSensor.touching)
+      const pairedOverlap =
+        !!this.rig.model.left && (this.sensor.touching || this.leftSensor.touching)
       const right = this.sensor.sweep(
         partIndex(this.rig.model),
         other.rig,
@@ -1279,7 +1385,8 @@ export class Fighter {
     // Downed and rising opponents still have a moving skinned surface.
     // Neither state makes a real weapon crossing disappear.
     const prone = other.state === 'down' || other.state === 'rise'
-    let hit = prone && zones.includes('effect') ? this.poseFx?.boxContact(this.sensor, other.rig) : null
+    let hit =
+      prone && zones.includes('effect') ? this.poseFx?.boxContact(this.sensor, other.rig) : null
     if (!hit && zones.includes('effect') && this.lingering)
       hit = this.lingering.boxContact(this.sensor, other.rig)
     if (!hit)
@@ -1292,7 +1399,10 @@ export class Fighter {
         [8, 6],
       ]) {
         const p = new V().setFromMatrixPosition(other.rig.bones[bone].matrixWorld)
-        if ((spin || thrust) && this.spear.contains(p, radius)) {
+        if (
+          (spin || (thrust && this.time + 1e-8 >= this.sphereReadyAt)) &&
+          this.spear.contains(p, radius)
+        ) {
           hit = p
           break
         }
@@ -1335,17 +1445,26 @@ export class Fighter {
       }
     // Coalesce simultaneous body, weapon and effect contacts.
     if (this.id === 468 && this.hits.has(active)) return
+    // 253 changes the lift coefficient between two adjacent POS windows.
+    // A forearm remaining inside the same victim must not cause a second
+    // launch. Keep fresh blade crossings eligible.
+    if (this.id === 253 && active === 1 && this.hits.has(0) && other.id === 100 && !cut?.entered)
+      return
     const enter = cut?.entered && (!this.inContact || this.hadWeapon)
     // P07 and P08: a continuous strike can overlap through several
     // weapon sweeps, body parts or effects. Recheck live contact each time.
     // The pulse clock ends with this pose. Basic stabs use actual re-entry.
     const poleContact =
       (this.id >= 283 && this.id <= 291) || spin || thrust || [562, 563, 571].includes(this.id)
+    // 356 and 358 each drain 19 units twice in most VM traces.
+    const pairedSlash = this.id === 356 || this.id === 358
     const sustained =
       [
-        226, 230, 231, 235, 239, 240, 244, 258, 262, 267, 271, 272, 273, 274, 276, 277, 319, 325, 326,
-        327, 368, 369, 372, 420, 422, 423, 424, 425, 426, 444, 466, 472, 473, 474, 556, 566, 570,
+        226, 230, 231, 235, 239, 240, 244, 258, 262, 267, 271, 272, 273, 274, 276, 277, 319, 325,
+        326, 327, 368, 369, 372, 420, 422, 423, 424, 425, 426, 444, 466, 472, 473, 474, 556, 566,
+        570,
       ].includes(this.id) ||
+      pairedSlash ||
       poleContact ||
       charging ||
       landing ||
@@ -1363,13 +1482,17 @@ export class Fighter {
     // Each independently authored strike in the shadow cuts, thrusts and
     // hammer follow-through is allowed to make contact in its own window.
     const windowHit =
-      (this.id >= 350 && this.id <= 364) || (this.id >= 451 && this.id <= 456) || this.id === 487
+      (!pairedSlash && this.id >= 350 && this.id <= 364) ||
+      (this.id >= 451 && this.id <= 456) ||
+      this.id === 487
     const fresh = windowHit
       ? !this.hits.has(active) && !!(hit || cut?.point || cut?.overlap)
       : sustained
         ? !!(hit || cut?.point || (poleContact && cut?.overlap)) &&
           this.time + 1e-8 >= this.pulseAt &&
-          (this.id !== 572 || !this.hits.size || this.poseFx.volumes.some((layer) => layer.active))
+          ((this.id !== 572 && this.id !== 565) ||
+            !this.hits.size ||
+            this.poseFx.volumes.some((layer) => layer.active))
         : enter || (!limbOnly && !this.inContact && !!hit)
     if (cut?.entered) this.hadWeapon = true
     // If the forearm arrived first, keep that overlap until the limb clears
@@ -1379,7 +1502,16 @@ export class Fighter {
     if (!fresh || (other.state === 'dodge' && other.time < 0.31)) return
     hit = cut?.point ?? hit ?? cut?.overlap
     if (!hit) return
-    if (sustained) this.pulseAt = this.time + rules.contactPeriod
+    // 276 alternates at 207–233 ms in the recorded 9.07 sequences.
+    // Require the first sample past the pulse boundary for that sweep.
+    // At the movement stop the opening blow of 565 pins the victim
+    // through the next pulse. P08 and the wider 36-unit run instead
+    // carry the victim away on the first contact.
+    if (this.id === 565 && !this.hits.size) this.closeWave = delta.setZ(0).length() < 20
+    if (sustained) {
+      const extra = this.id === 276 || this.id === 472 || this.id === 556 || this.closeWave
+      this.pulseAt = this.time + rules.contactPeriod + (extra ? dt : 0)
+    }
     this.hits.add(active)
     const [, , fallback, push, pierce, stun, front, back, left, right, guardMove, guardHold] =
       this.clip.hits[active]
@@ -1413,7 +1545,9 @@ export class Fighter {
       // Four frontal variations, then right, left and back. Hold the last frame
       // during guard stun. Keeping guard held returns directly to the stance.
       const chosen =
-        other.weapon.guard.poses[side === 0 ? (this.guardVariant ?? Math.floor(rand() * 4)) : side + 3]
+        other.weapon.guard.poses[
+          side === 0 ? (this.guardVariant ?? Math.floor(rand() * 4)) : side + 3
+        ]
       other.start('block', chosen)
       other.span += guardHold
       other.reactionScale = guardMove
@@ -1434,11 +1568,13 @@ export class Fighter {
       )
         other.jump = other.jumps = other.vz = 0
       other.start('launch', pose, 30, 0, stun)
-      if (spin && !other.airborneLaunch) {
+      // For the two hammer blows the launch starts late in the strike.
+      if (this.id === 322 || this.id === 323) other.reactionLead = 10 * dt
+      if ((spin || this.closeWave) && !other.airborneLaunch) {
         // The victim is suspended through the first part of each P07
         // sphere impact. Allow one AMB step before the next live check.
         // Timing estimate from 6676–6694. Keep the full unbroken launch.
-        other.reactionLead = rules.contactPeriod - 1 / other.speed
+        other.reactionLead = rules.contactPeriod - (this.closeWave ? 0 : 1 / other.speed)
         other.span += other.reactionLead - reactionBlend
       }
       other.reactionScale = push
@@ -1459,12 +1595,33 @@ export class Fighter {
         other.vz = 0
         other.jumps = drop > 0 ? 1 : 0
         if (drop) other.drift.set(0, 0, 0)
+        // 274 starts the second kick while the first fall is still
+        // sliding. HP leads the 95 reaction on the VM by 2–3 frames.
+        if (this.id === 274 && active === 0) other.reactionLead += 2 / 30
       } else {
         const motion = data.moves[pose] ? pose : 91
-        other.start('hurt', motion, 30, 0, stun, this.id)
-        // Preserve the sword's immediate displacement during the blend.
-        // Retiming the motion here also changes the gap on its second cut.
-        if (this.wi === 0 && motion >= 90 && motion <= 94) other.reactionLead = 0
+        // During the paired lift the second damage tick and the kick
+        // share one flight. Replaying 100 from ground level drops the
+        // victim instantly, then launches them again.
+        const carried =
+          motion === 100 &&
+          (this.id === 356 || this.id === 357) &&
+          (other.id === 100 || other.id === 118)
+        if (!carried) other.start('hurt', motion, 30, 0, stun, this.id)
+        // Eight 253 lifts: first HP loss precedes pose 100 by a median
+        // 59.5 ms. Preserve the recorded flight from the first reaction.
+        if (this.id === 253 && motion === 100) {
+          other.reactionLead = 4 * dt
+          other.launchLead += other.reactionLead
+          other.span += other.reactionLead
+        }
+        // Only delay the start of the push. Its recovery timer stays on
+        // the original POS clock, even when another hit interrupts it.
+        if (motion >= 90 && motion <= 94) {
+          if (this.wi === 0) other.reactionLead = 0
+          if (this.id === 276) other.reactionLead = 1 / 6
+          if (this.id === 407 || this.id === 408) other.reactionLead = 0.15
+        }
       }
       other.reactionScale = dummy ? 0 : push
     }
@@ -1518,7 +1675,13 @@ export class Fighter {
       const r = rand()
       this.think = [0, 0.74, 0.46, 0.27][level] * (0.65 + rand() * 0.7)
       if (rand() < 0.25) this.lateral *= -1
-      if (this.free && !this.jumps && other.state === 'air' && other.vz > 0 && d <= this.weapon.range) {
+      if (
+        this.free &&
+        !this.jumps &&
+        other.state === 'air' &&
+        other.vz > 0 &&
+        d <= this.weapon.range
+      ) {
         this.plan = ''
         input.command = 'jump'
         input.jumpHeld = other.vz > rules.jump.short
@@ -1531,7 +1694,8 @@ export class Fighter {
       else
         this.plan =
           r < 0.08 ? 'out' : r < 0.23 ? 'side' : r < 0.38 ? 'guard' : r < 0.55 ? 'heavy' : 'light'
-      if (['thrust', 'dodge', 'ult', 'heavy', 'light'].includes(this.plan)) input.command = this.plan
+      if (['thrust', 'dodge', 'ult', 'heavy', 'light'].includes(this.plan))
+        input.command = this.plan
     }
     if (this.plan === 'guard') input.guard = true
     if (this.plan === 'in' && d > 30) input.move = direction(aim)
@@ -1549,7 +1713,10 @@ function lean(f: Fighter, axis: T.Vector3, sign: number) {
   let extent = 0
   for (const bone of [0, 11, 13]) {
     const world = f.rig.bones[bone].matrixWorld.elements
-    extent = Math.max(extent, sign * ((world[12] - origin.x) * axis.x + (world[13] - origin.y) * axis.y))
+    extent = Math.max(
+      extent,
+      sign * ((world[12] - origin.x) * axis.x + (world[13] - origin.y) * axis.y),
+    )
   }
   return extent
 }
@@ -1562,8 +1729,13 @@ function followsLaunch(a: Fighter, b: Fighter) {
 export function separate(a: Fighter, b: Fighter, probe?: Probe) {
   const fixed = probe === 'stationary-test-target'
   const axis = b.p.clone().sub(a.p).setZ(0)
-  const d = axis.length()
-  if (Math.abs(a.jump - b.jump) >= 28 || followsLaunch(a, b) || followsLaunch(b, a)) return
+  let d = axis.length()
+  if (
+    (Math.abs(a.jump - b.jump) >= 28 && a.id !== 356 && b.id !== 356) ||
+    followsLaunch(a, b) ||
+    followsLaunch(b, a)
+  )
+    return
   if (!d) axis.subVectors(b.previousPosition, a.previousPosition).setZ(0)
   if (!axis.lengthSq()) axis.set(1, 0, 0)
   axis.normalize()
@@ -1575,7 +1747,34 @@ export function separate(a: Fighter, b: Fighter, probe?: Probe) {
   )
   // A change of posture alone must not generate a push. In particular,
   // don't snap to a wide sweep radius when starting at close quarters.
-  const envelope = sweep ? 19 : drive ? bodyGap + lean(a, axis, 1) + lean(b, axis, -1) : bodyGap
+  // 556 drives the victim in front through the paired stabs, then
+  // passes the target as the launch begins in the second POS window.
+  const rush = a.id === 556 || b.id === 556
+  const shadow = a.id === 355 || a.id === 356 || b.id === 355 || b.id === 356
+  const pressing = shadow || rush || swordDrive(a.id) || swordDrive(b.id)
+  // 271 closes to about 16 units. During the alternating cuts of 276
+  // the sideways recoil crosses the attack axis. Resolve pressure along
+  // the attacker's heading so a lateral stagger cannot turn into a shove.
+  const lead = a.id === 276 ? a : b.id === 276 ? b : null
+  if (lead?.locked) {
+    const forward = direction(lead.face).multiplyScalar(lead === a ? 1 : -1)
+    const projection = axis.dot(forward)
+    if (projection > Math.SQRT1_2) {
+      d *= projection
+      axis.copy(forward)
+    }
+  }
+  const envelope = shadow
+    ? 14
+    : rush
+      ? 12
+      : pressing
+        ? 16
+        : sweep
+          ? 19
+          : drive
+            ? bodyGap + lean(a, axis, 1) + lean(b, axis, -1)
+            : bodyGap
   const gap = clamp(previousGap, bodyGap, envelope)
   if (d >= gap) return
   // A pole vault and a travelling spin can cross the target. Keep the
@@ -1583,6 +1782,7 @@ export function separate(a: Fighter, b: Fighter, probe?: Probe) {
   if (
     [a, b].some(
       (f) =>
+        crossesTarget(f) ||
         (f.id === 292 && f.clip.start + f.f <= f.clip.hits[0][1]) ||
         (f.bladeSpin &&
           f.f + f.clip.start >= f.clip.hits[0][0] &&
@@ -1599,9 +1799,9 @@ export function separate(a: Fighter, b: Fighter, probe?: Probe) {
   let shareB = depth / 2
   // Once the weapon has connected, the receiver's own reaction track
   // supplies the push. Do not apply the same drive a second time.
-  if (!sweep && driveA > driveB + 1e-6)
+  if (!sweep && !pressing && driveA > driveB + 1e-6)
     shareB = normalCut(a.id) && a.hits.size ? 0 : Math.min(shareB, pushSpeed * dt)
-  if (!sweep && driveB > driveA + 1e-6)
+  if (!sweep && !pressing && driveB > driveA + 1e-6)
     shareB = depth - (normalCut(b.id) && b.hits.size ? 0 : Math.min(shareB, pushSpeed * dt))
   if (fixed) shareB = 0
   const correct = (f: Fighter, amount: number) => {
@@ -1620,7 +1820,14 @@ export function endingDuration(player: Fighter, rival: Fighter) {
   for (const f of [player, rival]) {
     if (f.hp && f.castingUltimate && (!player.hp || !rival.hp)) {
       let remaining = f.span - f.time
-      for (let next = follow[f.id]; next; next = follow[next]) remaining += attackDuration(next)
+      // Include the same transition time and step rounding used in tick().
+      // Otherwise a lethal early strike truncates the longer Tai Chi chain.
+      for (let id = f.id; follow[id]; id = follow[id]) {
+        const next = follow[id]
+        const blend = autoBlendSeconds(id)
+        const span = attackDuration(next) + (blend ? blend - data.moves[next].intro : 0)
+        remaining += Math.ceil(span / dt - 1e-8) * dt
+      }
       duration = Math.max(duration, remaining + 0.08)
     }
   }

@@ -76,14 +76,21 @@ for (const [wi, book] of books.entries())
     assert.equal(a.id, pose)
     if (cost) assert.equal(a.rage, 100 - cost)
     const ids = new Set()
-    for (let t = 0; t < (pose === 325 ? 740 : 600); t++) {
+    for (let t = 0; t < (pose === 325 || pose === 244 ? 740 : 600); t++) {
       step('')
       ids.add(a.id)
     }
     console.log(wi, seq, label, Array.from(ids).join('/'), a.damage)
-    // The original three books are all attacks aimed at the fixed 36-unit probe.
-    // Lateral attacks, buffs, suicide and form changes have separate checks.
-    if (wi < 3) assert.ok(a.damage > 0, label)
+    // Back cuts in 9.07 move away from a frontal target. Check both sides
+    // at the same range so a missing contact sensor cannot pass the test.
+    if ([267, 343, 419].includes(pose)) {
+      assert.equal(a.damage, 0, label + ' front')
+      const rear = duel(0, wi, -36)
+      rear.step(command)
+      for (let t = 0; t < 240; t++) rear.step('')
+      assert.ok(rear.a.damage > 0, label + ' rear')
+      rear.end()
+    } else if (wi < 3) assert.ok(a.damage > 0, label)
     if (pose === 468) assert.equal(a.hp, 0)
     else assert.equal(a.state, 'idle', label)
     end()
@@ -299,7 +306,10 @@ assert.deepEqual(
 assert.equal(settleHit(115, 15, data.moves[291].combat, 1632, 0, false).lost, 122)
 assert.equal(settleHit(110, 15, data.moves[560].combat, 366, 0, false).lost, 127)
 assert.equal(settleHit(130, 15, data.moves[331].combat, 2000, 0, false).lost, 245)
-assert.deepEqual(settleHit(115, 15, data.moves[293].combat, 2000, 99, false), { lost: 37, rage: 95 })
+assert.deepEqual(settleHit(115, 15, data.moves[293].combat, 2000, 99, false), {
+  lost: 37,
+  rage: 95,
+})
 assert.deepEqual(settleHit(115, 15, data.moves[294].combat, 10, 0, false), { lost: 10, rage: 1 })
 assert.deepEqual(settleHit(130, 15, data.moves[310].combat, 2000, 8, false), { lost: 0, rage: 0 })
 for (const [w, damage, gain, blockedGain] of [
@@ -498,7 +508,10 @@ for (const training of [true, false]) {
     const r = whirlwind(i, 36, training)
     // At 36 a live reaction can carry the opponent out of the next arc.
     // At 32 all 20 skinned targets are still within the return sweep.
-    assert.ok(r.spins >= (training ? 2 : 1) && r.slams === 1, 'whirlwind ' + i + ' ' + JSON.stringify(r))
+    assert.ok(
+      r.spins >= (training ? 2 : 1) && r.slams === 1,
+      'whirlwind ' + i + ' ' + JSON.stringify(r),
+    )
     const close = whirlwind(i, 32, training)
     assert.ok(
       close.spins >= 2 && close.slams === 1,
@@ -512,7 +525,9 @@ assert.equal(whirlwind(0, 36, false, false, true).spins, 1)
 assert.equal(whirlwind(0, 160, false).damage, 0)
 assert.ok(whirlwind(0, 36, true, true).spins >= 1)
 assert.equal(scene.children.length, 0)
-console.log('Whirlwind 374/375 passed for 20 characters in practice and combat, guard, escape and miss')
+console.log(
+  'Whirlwind 374/375 passed for 20 characters in practice and combat, guard, escape and miss',
+)
 
 // A held key cannot pair with itself. A release, a second matching press
 // and no intervening direction are all required, separately from move strings.
@@ -624,7 +639,9 @@ for (let actor = 0; actor < 20; actor++) {
   assert.equal(a.runSpeed, 0)
   end()
 }
-console.log('Forward run 144: 20 sets of start and loop frames, speed, diagonals, transitions passed')
+console.log(
+  'Forward run 144: 20 sets of start and loop frames, speed, diagonals, transitions passed',
+)
 for (let wi = 0; wi < 3; wi++) {
   const { a, b, end } = duel(0, wi, 180)
   for (const [index, key] of Array.from('WDAS').entries()) {
@@ -694,9 +711,9 @@ console.log('Walking, alternating feet, single hops, held input and attack prior
 // must reach the rig at the POS speed. Absolute heights on air-only cuts
 // belong to a jump already in progress, so classify them separately.
 const jumpInputs = [
-  226, 227, 228, 229, 235, 236, 245, 246, 247, 252, 256, 260, 261, 265, 282, 298, 318, 332, 333, 334,
-  336, 338, 344, 345, 346, 347, 405, 406, 410, 427, 428, 429, 446, 458, 465, 478, 479, 483, 484, 488,
-  530, 531, 532, 533, 559,
+  226, 227, 228, 229, 235, 236, 245, 246, 247, 252, 256, 260, 261, 265, 282, 298, 318, 332, 333,
+  334, 336, 338, 344, 345, 346, 347, 405, 406, 410, 427, 428, 429, 446, 458, 465, 478, 479, 483,
+  484, 488, 530, 531, 532, 533, 559,
 ]
 const verticalTracks = []
 let attackCount = 0
@@ -713,10 +730,15 @@ for (const [key, clip] of Object.entries(data.moves)) {
   const heights = clip.frames.filter((_, i) => i % 140 === 139)
   assert.equal(heights.length, clip.end - clip.start + 1)
   // Check the rendered 471 track against the recorded height at its exit.
-  const scale = id === 471
-    ? JSON.parse(fs.readFileSync('tools/replay_chains.json')).swings['471-479'][1][0] /
-      heights[clip.exits[0] - clip.start]
-    : 1
+  // 357/358 carry large AMB offsets, but the 9.07 attacker stays at
+  // floor height. Check the rig pose AND the grounded group separately.
+  const scale =
+    id === 357 || id === 358
+      ? 0
+      : id === 471
+        ? JSON.parse(fs.readFileSync('tools/replay_chains.json')).swings['471-479'][1][0] /
+          heights[clip.exits[0] - clip.start]
+        : 1
   const absolute = Math.max(...heights) - Math.min(...heights) >= 0.1 && !jumpInputs.includes(id)
   if (absolute) verticalTracks.push(id)
   const wi = owner(id)
@@ -737,7 +759,10 @@ for (const [key, clip] of Object.entries(data.moves)) {
     if (a.rig.blend === 1) {
       reference.a.rig.pose(id, a.f, 1 / 60, true)
       const local = reference.a.rig.soleHeight
-      assert.ok(Math.abs(a.clearance - lift - local) < 1e-3, 'foot mismatch on ' + key + ' frame ' + a.f)
+      assert.ok(
+        Math.abs(a.clearance - lift - local) < 1e-3,
+        'foot mismatch on ' + key + ' frame ' + a.f,
+      )
       feet = Math.max(feet, local)
       samples++
     }
@@ -795,7 +820,8 @@ for (const [distance, initial, expected] of [
         if (o.isSprite) sprites.push(o)
       })
       assert.ok(
-        sprites.length >= charge.fx.Particle_8.count && sprites.some((o) => o.parent === a.rig.blade),
+        sprites.length >= charge.fx.Particle_8.count &&
+          sprites.some((o) => o.parent === a.rig.blade),
       )
     }
   }

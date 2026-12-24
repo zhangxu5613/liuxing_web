@@ -42,7 +42,14 @@ function route(from, to, d, phase = 0, actor = 0, defense = 'idle', prefix = nul
   a.rage = 100
   a.emit = (kind, e) => {
     if (kind !== 'hit') return
-    hit.push({ id: a.id, damage: e.amount, pose: e.previousPose, react: b.id, tick: n, frame: e.frame })
+    hit.push({
+      id: a.id,
+      damage: e.amount,
+      pose: e.previousPose,
+      react: b.id,
+      tick: n,
+      frame: e.frame,
+    })
     if (a.id === from && !hitAt) hitAt = b.p.clone()
   }
   let lying = 0
@@ -61,7 +68,9 @@ function route(from, to, d, phase = 0, actor = 0, defense = 'idle', prefix = nul
     if (
       linked &&
       followIds.has(a.id) &&
-      a.clip.hits.some(([l, h]) => a.clip.start + a.f + 1e-6 >= l && a.clip.start + a.f < h + 1 - 1e-6)
+      a.clip.hits.some(
+        ([l, h]) => a.clip.start + a.f + 1e-6 >= l && a.clip.start + a.f < h + 1 - 1e-6,
+      )
     ) {
       minGap = Math.min(minGap, range(a.p, b.p))
       if (follow) forward = Math.max(forward, range(a.p, follow))
@@ -153,13 +162,24 @@ for (let actor = 0; actor < 20; actor++)
     const r = route(299, 309, 36, phase, actor)
     assert.ok(r.both && r.second[0].pose === 112, 'ground ' + actor + ' ' + JSON.stringify(show(r)))
   }
-assert.deepEqual([proof.first[0].react, proof.second[0].pose, proof.second[0].react], [103, 112, 95])
+assert.deepEqual(
+  [proof.first[0].react, proof.second[0].pose, proof.second[0].react],
+  [103, 112, 95],
+)
 assert.ok(Math.abs(proof.seconds - replay.pairs['299-309'].duration) < 1 / 60)
 assert.ok(Math.abs(proof.push - 102.71) < 0.1)
 assert.ok(spear.both && spear.second[0].pose === 112)
 const recovering = route(299, 309, 36, 0, 0, 'recover')
 assert.ok(recovering.both && recovering.second[0].pose === 119)
-const escape = route(299, 309, 36, 0, 0, 'roll')
+// The native 299-309-0 trial entered 178 at 1566 ms, then took 76 units
+// at 1709 ms. Test the early contact and the late escape separately.
+const rolling = route(299, 309, 36, 0, 0, 'roll')
+assert.ok(rolling.both)
+assert.deepEqual(
+  rolling.second.map((h) => [h.pose, h.damage]),
+  [[178, 7.6]],
+)
+const escape = route(299, 309, 36, 0.5, 0, 'roll')
 assert.ok(!escape.second.length && escape.states.includes(178))
 assert.equal(route(299, 309, 240).hit.length, 0)
 assert.equal(old.length, 53)
@@ -264,7 +284,7 @@ const report = [
     sum(proof.second) +
     '，结束剩余 ' +
     round(200 - sum(proof.first) - sum(proof.second)) +
-    '。20 个角色轮换攻守，三个输入时机共 60 组，全部在 112 上命中。另测倒地约半秒后输入起身，命中时对手处于 119。横滚以及间距 240，后招均未命中。',
+    '。20 个角色轮换攻守，三个输入时机共 60 组，全部在 112 上命中。另测倒地约半秒后输入起身，命中时对手处于 119。横滚时，最早衔接仍能命中 178，在窗口中点才衔接则落空。间距 240 时两刀均未命中。',
   '',
   '雷斩接殒星斩曾在只计算一次雷斩时命中。第 8 集和 9.07 回放均有连续四击的记录。按四击重测，起距 36 时击退 ' +
     round(lightning.push) +

@@ -117,11 +117,22 @@ const fmtSeq = (s) =>
   s.auto ? '自动' : (s.air ? '空中' : '') + (s.seq || '') + (s.seq ? '+' : '') + '攻'
 const resolveLabel = (caseRow) => [caseRow.w, caseRow.f, caseRow.id, caseRow.next?.id].join('/')
 const failed = []
-function run(row, d, phase, defend, delay = 27, approach = false, trace = false) {
+function run(row, d, phase, defend, delay = 27, approach = false, trace = false, take = null) {
   const { w, id, next, limited } = row
   const { a, b, step, end } = duel(0, w, d)
   const description = resolveLabel(row) + ' d=' + d + ' phase=' + phase
-  const block = { ...idle, guard: true, aim: Math.PI }
+  const defenderAim = take ? (take.spawn[4] * Math.PI) / 180 : Math.PI
+  if (take) {
+    const [ax, ay, bx, by] = take.spawn
+    a.reset(ax, ay, Math.atan2(bx - ax, by - ay))
+    b.reset(bx, by, defenderAim)
+    a.sync(true)
+    b.sync(true)
+  }
+  const block = { ...idle, guard: true, aim: defenderAim }
+  let started,
+    recovery = 0
+  const prefixTicks = []
   const runIn = { move: new V(0, -1, 0), aim: Math.PI, moveYaw: Math.PI }
   let frame = 0,
     stage = -1,
@@ -141,6 +152,9 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false)
   const initial = b.p.clone()
   // Record live positions only. No change to either fighter or the input.
   const samples = []
+  // VM comparisons also need the trajectory between contacts, including
+  // failed attacks and recovery on a frame where neither fighter hits.
+  const timeline = trace === 'vm' ? [] : undefined
   const position = () =>
     [a.p.x, a.p.y, b.p.x, b.p.y, a.jump, b.jump].map((n) => Math.round(n * 100) / 100)
   let atChange, atInput, atActive
@@ -197,7 +211,7 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false)
   const tick = (cmd = '') => {
     frame++
     const before = a.id
-    const response =
+    let response =
       approach && !active && b.p.y - a.p.y > 7
         ? runIn
         : defend === 'rise'
@@ -207,7 +221,37 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false)
           : defend && active
             ? block
             : idle
-    step(cmd, response, false, Math.atan2(b.p.x - a.p.x, b.p.y - a.p.y))
+    // Reproduce an observed roll / rise with ordinary inputs. Do not move
+    // the receiver or force the simulated state if the timing differs.
+    if (take && started != null) {
+      if (take.observeGuard && response === block && frame - sourceFrame < take.guardTick) {
+        response = idle
+      }
+      const entry = take.recovery[recovery]
+      // A supplementary control can reproduce the recorded wake-up
+      // choice: holding guard on the floor would automatically stand up.
+      // Keep the ordinary guard input everywhere else.
+      if (entry && take.waitForRise === recovery && b.prone && response === block) response = idle
+      if (entry && frame - started >= Math.round(entry[0] * 0.06)) {
+        if (b.prone) {
+          const [, pose, yaw] = entry
+          const aim = (yaw * Math.PI) / 180
+          const bearing = aim + [0, 0.5, -0.5, 1][pose - 176] * Math.PI
+          response =
+            pose < 176
+              ? { ...idle, command: 'light' }
+              : { move: new V(Math.sin(bearing), Math.cos(bearing), 0), aim }
+        }
+        if (!b.prone || frame - started > Math.round(entry[0] * 0.06) + 6) recovery++
+      }
+    }
+    // A negative initial distance denotes a rear target. Start unlocked,
+    // then lock on for the follow-up. Only the ordinary aim input changes.
+    const openRear = d < 0 && started == null
+    if (d < 0) a.locked = !openRear
+    step(cmd, response, false, openRear ? 0 : Math.atan2(b.p.x - a.p.x, b.p.y - a.p.y))
+    if (timeline)
+      timeline.push([frame, a.id, b.id, ...position(), b.hpUnits, b.rage, a.rage, a.face, b.face])
     if (before !== a.id || (a.time === 0 && a.state === 'attack')) log.push(a.id)
     if (
       (stage === 1 || (stage === 0 && a.id === next?.id && a.time === 0)) &&
@@ -246,12 +290,17 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false)
         a.state === 'attack' &&
         (a.enteringAction ||
           a.clip.start + a.f + 1e-6 < threshold ||
-          (fraction.tick != null && frame - sourceFrame < fraction.tick))
+          (fraction.tick != null && frame - sourceFrame < fraction.tick) ||
+          (fraction.prefix != null &&
+            frame - sourceFrame < fraction.prefix &&
+            a.clip.start + a.f < hi - 1 &&
+            a.time + 1 / 30 < a.span))
       )
         tick()
       check(a.id === from && a.linkWindow, 'missed window ' + threshold)
       const jump = a.jump
       if (trace && key === next) atInput = frame - sourceFrame
+      else if (take) prefixTicks.push(frame - sourceFrame)
       send(key)
       if (denied) {
         check(
@@ -294,10 +343,17 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false)
     }
     if (route.length === 1) stage = 0
     send(opener)
+    started = frame
     check(a.id === opener.id && a.rage === 100 - opener.cost, 'opener ' + opener.id)
-    for (const key of route.slice(1)) {
+    for (const [i, key] of route.slice(1).entries()) {
       launching = key === route.at(-1) ? 0 : -1
-      advance(key, 0)
+      sourceFrame = frame
+      // Time each prefix click from the actual start of its preceding pose.
+      // POS controls transition and auto-follow as in the interactive game.
+      const prior = take?.commands[i]
+      const click = take?.commands[i + 1]?.[1]
+      const prefix = prior && click != null ? Math.round((click - prior[2]) * 0.06) : null
+      advance(key, prefix == null ? 0 : { prefix })
       if (key === route.at(-1)) stage = 0
       launching = -1
     }
@@ -375,6 +431,7 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false)
       responses,
       rage,
       ...(trace ? { samples, atInput, atChange, atActive } : {}),
+      ...(timeline ? { timeline, prefixTicks } : {}),
       travel: Math.round(10 * b.p.clone().sub(initial).setZ(0).length()) / 10,
     }
   } finally {

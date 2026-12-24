@@ -13,8 +13,8 @@ export const books: Technique[][] = [
     ['WS', 274, '燕双飞'],
     ['WW', 275, '忌夏日'],
     ['SWW', 277, '忌冬雨'],
-    ['AD', 561, '凤凰雏', specialCost],
-    ['DA', 560, '血残气丧', specialCost],
+    ['DA', 561, '凤凰雏', specialCost],
+    ['AD', 560, '血残气丧', specialCost],
     ['ADW', 368, '凤凰羽', ultimateCost],
   ],
   [
@@ -73,8 +73,8 @@ export const books: Technique[][] = [
     ['SW', 319, '下山虎'],
     ['WW', 320, '墨云鹤游空'],
     ['SS', 321, '奔雷炎华光'],
-    ['AD', 323, '双连金钟破'],
-    ['DA', 322, '三击铜鼓冲'],
+    ['DA', 323, '双连金钟破'],
+    ['AD', 322, '三击铜鼓冲'],
     ['ADS', 372, '伏虎腾翔跌'],
     ['ADW', 566, '焚雷震八方', 60],
     ['SWW', 567, '金钟罩', 100],
@@ -180,7 +180,8 @@ export const skies: Technique[][] = [
     ['SS', 533, '忍空移·后'],
   ],
 ]
-export const airPose = (id: number) => skies.some((rows) => rows.some((row) => row[1] === entry(id)))
+export const airPose = (id: number) =>
+  skies.some((rows) => rows.some((row) => row[1] === entry(id)))
 export const formLight = [432, 442, 520]
 export const listFor = (wi: number, form = 0) => (wi === 6 ? forms[form] : books[wi])
 export const names: Record<number, string> = {

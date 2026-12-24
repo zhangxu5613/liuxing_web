@@ -58,7 +58,8 @@ class Layer {
       this.mesh = new T.Sprite(new T.SpriteMaterial({ ...light, map }))
     } else {
       const g = geometry(track)
-      if (g) this.mesh = new T.Mesh(g, new T.MeshBasicMaterial({ ...light, map, side: T.DoubleSide }))
+      if (g)
+        this.mesh = new T.Mesh(g, new T.MeshBasicMaterial({ ...light, map, side: T.DoubleSide }))
     }
     if (this.mesh) this.anchor.add(this.mesh)
   }
@@ -88,7 +89,9 @@ class Layer {
     const count = this.particles.length
     const inv = this.anchor.matrixWorld.clone().invert()
     const from = new V().setFromMatrixPosition(this.start.matrixWorld).applyMatrix4(inv)
-    const to = this.end ? new V().setFromMatrixPosition(this.end.matrixWorld).applyMatrix4(inv) : null
+    const to = this.end
+      ? new V().setFromMatrixPosition(this.end.matrixWorld).applyMatrix4(inv)
+      : null
     for (let i = 0; i < count; i++) {
       const sprite = this.particles[i]
       const birth = rate ? (Math.floor((elapsed * rate - i) / count) * count + i) / rate : 0
@@ -210,7 +213,16 @@ export class PoseFx {
       if (!layer.active || layer.track.kind !== 'BOX') continue
       const extent = new V().fromArray(layer.track.dims).multiply(layer.scale).multiplyScalar(0.5)
       extent.set(Math.abs(extent.x), Math.abs(extent.y), Math.abs(extent.z))
-      const point = sensor.effectBox(victim, layer.anchor.matrixWorld, extent)
+      // The sword's horizontal shockwave catches downed targets in
+      // the 9.07 trials. Extend only its lower face to the arena floor.
+      let matrix = layer.anchor.matrixWorld
+      if (layer.track.name === 'AttackWaveBox') {
+        const depth = Math.max(0, matrix.elements[14] - extent.z - this.rig.group.position.z)
+        matrix = matrix.clone()
+        matrix.elements[14] -= depth / 2
+        extent.z += depth / 2
+      }
+      const point = sensor.effectBox(victim, matrix, extent)
       if (point) return point
     }
     return null

@@ -24,7 +24,9 @@ const cases = [
   ['02:12.4', 304, 36, 8514, 100, [304], '前翻下砸，目标近处翻倒'],
   ['02:18.3', 305, 36, 8431, 51, [305], '向后翻倒并滑远，出刀者同时后撤'],
   ['02:21.8', 306, 36, 8335, 64, [306], '弯腰硬直，随后站稳'],
-  ['02:26.1', 306, 36, 8124, 93, [306, 307], '先弯腰，再被追击打倒'],
+  // The video shows the front fall. At 36 the 9.07 VM crosses and
+  // lands 99 from behind. The 54-unit trial reproduces the front 95.
+  ['02:26.1', 306, 54, 8124, 93, [306, 307], '先弯腰，再被追击打倒'],
   ['02:30.3', 307, 36, 8009, 100, [307], '仅追击命中，倒地'],
   ['02:43.7', 374, 36, 7811, 100, [374, 374, 374, 374, 375], '旋转四击带动目标，再下砍击飞'],
   ['02:48.1', 309, 36, 7735, 100, [309], '前冲击倒，滑移后躺地'],
@@ -197,7 +199,8 @@ for (const [time, id, d, after, meter, expected, note] of cases) {
   if (id === 301) assert.ok(hits[0].reaction === 104 && travel.x > 165 && Math.abs(travel.y) < 2)
   if (id === 302)
     assert.ok(
-      hits[0].reaction === 97 && (d === 24 ? travel.x < -90 && hits[1].reaction === 105 : travel.x > 25),
+      hits[0].reaction === 97 &&
+        (d === 24 ? travel.x < -90 && hits[1].reaction === 105 : travel.x > 25),
     )
   if (id === 305) assert.ok(a.p.y - startA.y < -18 && b.p.distanceTo(a.p) > 126)
   if (id === 374) assert.ok(hits.at(-1).reaction === 105 && travel.x < -150)
@@ -272,7 +275,8 @@ for (const [seq, expected] of [
   }
   const sent = new Set()
   for (let n = 0; n < 420; n++) {
-    const chain = a.linkWindow && !sent.has(a.id) && expected.includes(a.id) && a.id !== expected.at(-1)
+    const chain =
+      a.linkWindow && !sent.has(a.id) && expected.includes(a.id) && a.id !== expected.at(-1)
     const cmd = !n ? press(2, seq) : chain ? press(2, seq, a.id) : ''
     if (chain) sent.add(a.id)
     step(cmd, b.ai(a, 0), false, Math.atan2(b.p.x - a.p.x, b.p.y - a.p.y))
