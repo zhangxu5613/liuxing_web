@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,31 +122,90 @@ func room(w http.ResponseWriter, req *http.Request) {
 	}
 	ws.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var start struct {
-		Room *string `json:"room"`
+		Room   *string `json:"room"`
+		Action string  `json:"action"`
+		listing
 	}
-	if ws.ReadJSON(&start) != nil || start.Room == nil {
+	if ws.ReadJSON(&start) != nil {
 		return
 	}
-	ws.SetReadDeadline(time.Time{})
-	if *site != "" {
-		// Bound idle or abandoned browser sessions even if a client ignores
-		// the lobby timeout. The longest match lasts five minutes.
-		ws.SetReadDeadline(time.Now().Add(20 * time.Minute))
+	// Keep the private invitation flow separate from public listings.
+	var id string
+	var l lease
+	release := func() {
+		if l.release != nil {
+			l.release()
+			l = lease{}
+		}
 	}
-	id := strings.TrimSpace(*start.Room)
+	defer release()
+	switch start.Action {
+	case "":
+		if start.Room == nil {
+			return
+		}
+		id = strings.TrimSpace(*start.Room)
+	case "create":
+		if !validName(strings.TrimSpace(start.Name)) {
+			inform("error", "请输入 1 至 24 个字符的房间名。")
+			return
+		}
+	case "join":
+		var reply directoryResponse
+		reply, l, err = exchange(req.Context(), directoryRequest{Action: "join", listing: start.listing})
+		if err != nil {
+			inform("error", err.Error())
+			return
+		}
+		id = reply.credentials.invite()
+		if id == "" {
+			inform("error", errGone.Error())
+			return
+		}
+	default:
+		inform("error", "请刷新游戏后重试。")
+		return
+	}
 	p, err := newPeer(id, *loopback)
 	if err != nil {
-		inform("error", err.Error())
+		if start.Action == "join" {
+			inform("error", "房间连接无效，请刷新列表。")
+		} else {
+			inform("error", err.Error())
+		}
 		return
 	}
 	defer p.close()
-	if id == "" {
+	if start.Action == "create" {
+		_, l, err = exchange(req.Context(), directoryRequest{Action: "create", listing: start.listing, credentials: splitInvite(p.code)})
+		if err != nil {
+			inform("error", err.Error())
+			return
+		}
+		if !inform("listed", "") {
+			return
+		}
+	} else if id == "" {
 		if !inform("room", p.code) {
 			return
 		}
 	} else if !inform("joining", "") {
 		return
 	}
+
+	// A tab that disappears without a TCP close must not leave a public
+	// room for the entire waiting period. Browsers reply to WS ping frames.
+	end := time.Now().Add(20 * time.Minute)
+	resetDeadline := func(string) error {
+		limit := time.Now().Add(50 * time.Second)
+		if end.Before(limit) {
+			limit = end
+		}
+		return ws.SetReadDeadline(limit)
+	}
+	resetDeadline("")
+	ws.SetPongHandler(resetDeadline)
+	nextPing := time.Now().Add(15 * time.Second)
 	once.Do(func() { go prepare() })
 	incoming := make(chan []byte, 128)
 	done := make(chan struct{})
@@ -172,6 +232,12 @@ func room(w http.ResponseWriter, req *http.Request) {
 	opened := time.Now()
 	for {
 		select {
+		case <-l.lost:
+			if id == "" && !p.claimed() {
+				inform("error", "房间登记连接已断开，请重新创建。")
+				return
+			}
+			release()
 		case body, ok := <-incoming:
 			if !ok {
 				if connected {
@@ -188,7 +254,13 @@ func room(w http.ResponseWriter, req *http.Request) {
 				return
 			}
 		case now := <-ticker.C:
-			if *site != "" && !connected && (now.Sub(opened) > 10*time.Minute || (id != "" && now.Sub(opened) > 95*time.Second)) {
+			if now.After(nextPing) {
+				if ws.WriteControl(websocket.PingMessage, nil, now.Add(2*time.Second)) != nil {
+					return
+				}
+				nextPing = now.Add(15 * time.Second)
+			}
+			if !connected && (now.Sub(opened) > waitLimit || (id != "" && now.Sub(opened) > joinLimit)) {
 				inform("error", "房间等待超时，请重新创建或加入")
 				return
 			}
@@ -203,6 +275,9 @@ func room(w http.ResponseWriter, req *http.Request) {
 				}
 			}
 			state, packets := p.poll()
+			if state > 0 || (id == "" && p.claimed()) {
+				release()
+			}
 			if state < 0 {
 				inform("error", "对方发送数据过快")
 				return
@@ -262,6 +337,20 @@ func main() {
 		}
 		*loopback = true
 		slots = make(chan struct{}, 32)
+		if *directoryURL != "" {
+			log.Fatal("hosted rooms use the site directory")
+		}
+	} else if *directoryURL == "" && !*loopback {
+		*directoryURL = "wss://sbtool.cn/liuxing/directory"
+	}
+	if *directoryURL != "" {
+		u, err := url.Parse(*directoryURL)
+		if err != nil || u.Host == "" || u.User != nil || !(u.Scheme == "wss" || (u.Scheme == "ws" && net.ParseIP(u.Hostname()).IsLoopback())) {
+			log.Fatal("use wss:// for the room directory")
+		}
+	}
+	if *site == "" && *directoryURL == "" {
+		hostedRooms = newDirectory(cap(slots) / 2)
 	}
 	if *game == "" {
 		exe, err := os.Executable()
@@ -293,6 +382,14 @@ func main() {
 			page = bytes.Replace(page, []byte("<head>"), []byte(`<head><meta name="meteor-tox" content="1">`), 1)
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Write(page)
+		case "/rooms":
+			listRooms(w, r)
+		case "/directory":
+			if *site == "" && !*loopback {
+				http.NotFound(w, r)
+				return
+			}
+			nativeDirectory(w, r)
 		case "/bridge":
 			room(w, r)
 		case "/ready":

@@ -13,16 +13,41 @@ const hosted = process.argv.includes('--hosted')
 const host = hosted ? 'sbtool.cn' : '127.0.0.1:' + port
 const origin = (hosted ? 'https://' : 'http://') + host
 const binary = process.platform === 'win32' ? 'meteor-tox.exe' : 'meteor-tox'
+const manual = process.argv.includes('--private')
+const extra = process.argv.includes('--directory')
+const directory = extra
+  ? spawn(resolve(binary), ['-local', '-port', '15298'], { stdio: 'inherit' })
+  : null
 const server =
   hosted || process.env.TEST_TOX_PORT
     ? null
-    : spawn(resolve(binary), ['-local', '-port', port], { stdio: 'inherit' })
+    : spawn(
+        resolve(binary),
+        [
+          '-local',
+          '-port',
+          port,
+          ...(extra ? ['-directory', 'ws://127.0.0.1:15298/directory'] : []),
+        ],
+        { stdio: 'inherit' },
+      )
 const wait = async (fn, ms = 5000) => {
   const until = Date.now() + ms
   while (!(await fn())) {
     if (Date.now() > until) throw Error('timeout: ' + String(fn))
     await sleep(25)
   }
+}
+const roomsURL = origin + (hosted ? '/liuxing/rooms' : '/rooms')
+const list = async () => {
+  const res = await fetch(roomsURL)
+  assert.equal(res.status, 200)
+  assert.ok(res.headers.get('cache-control').includes('no-store'))
+  const data = await res.json()
+  assert.ok(Array.isArray(data.rooms))
+  for (const r of data.rooms)
+    assert.deepEqual(Object.keys(r).sort(), ['id', 'name', 'seconds', 'version'])
+  return data.rooms
 }
 let a, b
 try {
@@ -47,17 +72,63 @@ try {
   b.canvas.requestPointerLock = () => Promise.reject(new Error('no user activation'))
   a.el('online').onclick()
   b.el('online').onclick()
-  b.el('roomInput').value = 'bad'
-  b.el('btn1').onclick()
-  assert.ok(!b.g.net && b.el('roomHint').textContent.includes('MJ1-'))
-  a.el('seconds').oninput({ target: { value: 60 } })
-  a.el('btn0').onclick()
-  await wait(() => a.el('roomCode')?.value)
-  const code = a.el('roomCode').value
-  assert.match(code, /^MJ1-[a-zA-Z0-9_-]{67}$/)
-  b.el('roomInput').value = code
-  b.el('btn1').onclick()
-  await wait(() => a.g.net?.playing && b.g.net?.playing, 75000)
+  const name = hosted ? '四方阵测试 ' + Date.now().toString().slice(-6) : '竹影 <img src=x> ' + port
+  let publicId
+  if (manual) {
+    a.el('privateRoom').onclick()
+    b.el('privateRoom').onclick()
+    b.el('roomInput').value = 'bad'
+    b.el('btn1').onclick()
+    assert.ok(!b.g.net && b.el('roomHint').textContent.includes('MJ1-'))
+    a.el('seconds').oninput({ target: { value: 60 } })
+    a.el('btn0').onclick()
+    await wait(() => a.el('roomCode')?.value)
+    const code = a.el('roomCode').value
+    assert.match(code, /^MJ1-[a-zA-Z0-9_-]{67}$/)
+    if (!hosted) assert.equal((await list()).length, 0)
+    b.el('roomInput').value = code
+    b.el('btn1').onclick()
+  } else {
+    if (!hosted) {
+      b.el('btn1').onclick()
+      await wait(() => b.el('roomHint')?.textContent.includes('暂无'))
+      b.press('Escape')
+      a.el('btn0').onclick()
+      a.el('roomName').value = '  '
+      a.el('btn0').onclick()
+      assert.ok(!a.g.net && a.el('roomHint').textContent.includes('24'))
+      a.el('roomName').value = '解散测试'
+      a.el('btn0').onclick()
+      await wait(async () => (await list()).length === 1)
+      a.el('btn0').onclick()
+      await wait(async () => (await list()).length === 0)
+    }
+    a.el('btn0').onclick()
+    a.el('roomName').value = name
+    a.el('seconds').oninput({ target: { value: 60 } })
+    a.el('btn0').onclick()
+    assert.ok(!a.el('roomCode'))
+    assert.equal(a.el('currentRoom').textContent, name)
+    await wait(async () => (await list()).some((r) => r.name === name), 15000)
+    const entry = (await list()).find((r) => r.name === name)
+    assert.equal(entry.seconds, 60)
+    assert.match(entry.version, /^907-duel-/)
+    publicId = entry.id
+    b.el('btn1').onclick()
+    const row = () =>
+      Array.from(b.document.querySelectorAll('.room-entry')).find(
+        (el) => el.querySelector('strong').textContent === name,
+      )
+    await wait(() => row(), 10000)
+    assert.ok(!row().disabled && !row().querySelector('img'))
+    assert.ok(!b.el('roomList').textContent.includes('MJ1-'))
+    row().onclick()
+  }
+  await wait(() => {
+    for (const c of [a, b]) if (c.el('reason')) throw Error(c.el('reason').textContent)
+    return a.g.net?.playing && b.g.net?.playing
+  }, 75000)
+  if (publicId) assert.ok(!(await list()).some((r) => r.id === publicId))
   if (added) assert.equal(a.g.b.wi, 8)
   console.log('Both clients joined', a.g.net.link, b.g.net.link)
   assert.ok(a.document.pointerLockElement === a.canvas)
@@ -172,4 +243,5 @@ try {
   a?.g.leaveRoom()
   b?.g.leaveRoom()
   server?.kill()
+  directory?.kill()
 }

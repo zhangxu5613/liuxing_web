@@ -46,6 +46,8 @@ export async function createClient(actor, wi, host = 'localhost', hosted = false
     console,
     Math,
     performance,
+    AbortController,
+    fetch: (path, options) => fetch(new URL(path, origin), options),
     window,
     document,
     atob,

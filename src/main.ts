@@ -1,6 +1,17 @@
 import { canTarget, releaseRange, rimPitch, sideAngle } from './target'
 import { skies, forms, listFor, formLight } from './commands'
-import { Match, type Loadout, decodeInput, encodeInput, hosted, invitation } from './online'
+import {
+  Match,
+  type Loadout,
+  decodeInput,
+  encodeInput,
+  hosted,
+  invitation,
+  version,
+  versionLabel,
+  type RoomRequest,
+} from './online'
+import { watchRooms } from './rooms'
 import { books, Directions, names, entry, costs } from './commands'
 import { data, V, ready, weapons, page, loadTextures } from './assets'
 import { initWorld, floor, render, resize, camera, scene, renderer } from './world'
@@ -277,21 +288,32 @@ function bind(ids) {
 let match: Match | undefined
 let countdown = 0
 let confirmLeave = 0
+let roomName = ''
+let stopRooms: (() => void) | undefined
 function leaveRoom() {
+  stopRooms?.()
+  stopRooms = undefined
   const current = match
   match = undefined
   current?.close()
   countdown = confirmLeave = 0
 }
+const roomSubtitle = () =>
+  '<p class="room-sub">' +
+  (hosted ? '网站房间' : '本机直连') +
+  '　/　' +
+  versionLabel(version) +
+  '</p>'
 function lobby() {
   leaveRoom()
   if (!document.querySelector('meta[name="meteor-tox"]')) {
     modal(
       'network',
       '联机对战',
-      '<p>双方分别打开项目目录里的「联机对战.command」，在启动器打开的页面建房或加入。</p><p>本机服务已启动时，可以直接进入联机版。</p>',
+      '<p>打开网站大厅即可选择房间对战。使用本机直连时，请双方先启动「联机对战.command」。</p>',
       [
-        ['进入联机版', () => location.assign('http://127.0.0.1:5197/?online=1')],
+        ['网站大厅', () => location.assign('https://sbtool.cn/liuxing?online=1')],
+        ['本机直连', () => location.assign('http://127.0.0.1:5197/?online=1')],
         ['返回', hide],
       ],
     )
@@ -300,9 +322,7 @@ function lobby() {
   modal(
     'network',
     '联机对战',
-    (hosted
-      ? '<p>四方阵　·　双人对战　·　网站房间</p>'
-      : '<p>四方阵　·　双人对战　·　Tox 加密连接</p>') +
+    roomSubtitle() +
       select('id', '侠客', data.names) +
       select(
         'weapon',
@@ -311,82 +331,150 @@ function lobby() {
         undefined,
         'roomWeapon',
       ) +
-      select('seconds', '建房时限', ['一分钟', '两分钟', '五分钟'], [60, 120, 300]) +
-      '<p>房主创建后复制房间 ID 发给好友。加入后自动开战，时限由房主决定。</p>' +
-      '<input id="roomInput" class="room-code" aria-label="房间 ID" autocomplete="off" autocapitalize="off" maxlength="90" spellcheck="false" placeholder="加入好友时粘贴房间 ID">' +
-      '<p id="roomHint" role="status">' +
-      (hosted
-        ? '双方在本站联机，输入通过服务器转发。房间 ID 仅限本站使用。'
-        : '直连会向对手显示 IP 地址，请只邀请信任的人。') +
-      '</p>',
+      '<p>公开房间可在大厅直接加入，双方就绪后自动开战。</p>' +
+      (hosted ? '' : '<p>直连时对手可以看到你的 IP 地址。仅与好友对战可使用私人邀请。</p>') +
+      '<button id="privateRoom" class="room-link">私人邀请</button>',
     [
-      ['创建房间', () => connectRoom('')],
-      ['加入房间', joinRoom],
+      ['创建房间', createRoom],
+      ['加入房间', browseRooms],
       ['返回', hide],
     ],
   )
-  bind(['seconds'])
+  $('privateRoom').onclick = privateRoom
   for (const id of ['id', 'weapon'])
     $(id === 'weapon' ? 'roomWeapon' : id).oninput = (e) => {
       opt[id] = Number((e.target as HTMLSelectElement).value)
       preview()
     }
-  $('roomInput').onkeydown = (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      joinRoom()
+}
+const roomDuration = () =>
+  select('seconds', '对战时限', ['一分钟', '两分钟', '五分钟'], [60, 120, 300])
+function createRoom() {
+  leaveRoom()
+  const publish = () => {
+    const input = $('roomName') as HTMLInputElement
+    const name = input.value.trim()
+    if (!name || Array.from(name).length > 24 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) {
+      $('roomHint').textContent = '请输入 1 至 24 个字符的房间名。'
+      input.focus()
+      return
+    }
+    roomName = name
+    connectRoom({ action: 'create', name })
+  }
+  modal(
+    'network',
+    '创建房间',
+    roomSubtitle() +
+      '<label class="room-field">房间名<input id="roomName" autocomplete="off" maxlength="48" placeholder="输入房间名，最多 24 个字符"></label>' +
+      roomDuration() +
+      '<p id="roomHint" role="status">房间将公开显示，第一位加入的玩家与你对战。</p>',
+    [
+      ['确认创建', publish],
+      ['返回', lobby],
+    ],
+  )
+  bind(['seconds'])
+  const input = $('roomName') as HTMLInputElement
+  input.value = roomName || data.names[opt.id] + '的擂台'
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault()
+      publish()
     }
   }
+  input.focus()
+  input.select?.()
 }
-function joinRoom() {
-  const code = ($('roomInput') as HTMLInputElement).value.trim()
-  if (!invitation.test(code)) {
-    $('roomHint').textContent = '请粘贴以 MJ1- 开头的完整房间 ID。'
-    $('roomInput').focus()
-    return
+function browseRooms() {
+  leaveRoom()
+  modal(
+    'network',
+    '加入房间',
+    roomSubtitle() +
+      '<div class="room-bar"><span id="roomHint" role="status">正在获取房间…</span><button id="refreshRooms">刷新</button></div>' +
+      '<div id="roomList" aria-label="公开房间"></div><p class="room-sub">列表每 5 秒更新，点击房间即可加入。</p>',
+    [
+      ['创建房间', createRoom],
+      ['返回', lobby],
+    ],
+  )
+  stopRooms = watchRooms(
+    $('roomList'),
+    $('roomHint'),
+    $('refreshRooms') as HTMLButtonElement,
+    ({ id, name }) => connectRoom({ action: 'join', id, name }),
+  )
+}
+function privateRoom() {
+  leaveRoom()
+  const invite = () => {
+    const code = ($('roomInput') as HTMLInputElement).value.trim()
+    if (!invitation.test(code)) {
+      $('roomHint').textContent = '请粘贴以 MJ1- 开头的完整邀请码。'
+      $('roomInput').focus()
+      return
+    }
+    connectRoom({ action: 'private', room: code })
   }
-  connectRoom(code)
+  modal(
+    'network',
+    '私人邀请',
+    roomSubtitle() +
+      roomDuration() +
+      '<p id="roomHint" role="status">私人房间不出现在公开列表中。创建后把邀请码发给好友。</p>' +
+      '<input id="roomInput" class="room-code" aria-label="邀请码" autocomplete="off" autocapitalize="off" maxlength="90" spellcheck="false" placeholder="加入好友时粘贴邀请码">',
+    [
+      ['创建私人房', () => connectRoom({ action: 'private', room: '' })],
+      ['受邀加入', invite],
+      ['返回', lobby],
+    ],
+  )
+  bind(['seconds'])
+  $('roomInput').onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.isComposing) invite()
+  }
 }
-function connectRoom(id: string) {
-  if (page?.wait(() => connectRoom(id))) return
-  const host = !id
+function connectRoom(request: RoomRequest) {
+  if (page?.wait(() => connectRoom(request))) return
+  leaveRoom()
+  const host = request.action === 'create' || (request.action === 'private' && !request.room)
+  const manual = request.action === 'private'
   const me = { actor: opt.id, weapon: opt.weapon, seconds: opt.seconds }
-  const cancel = () => {
-    leaveRoom()
-    lobby()
-  }
+  const cancel = manual ? privateRoom : host ? lobby : browseRooms
   const copy = async () => {
     const field = $('roomCode') as HTMLTextAreaElement
     if (!field?.value) return
     field.select()
     try {
       await navigator.clipboard.writeText(field.value)
-      tip('房间 ID 已复制')
+      tip('邀请码已复制')
     } catch {
-      tip('已选中房间 ID，请使用复制快捷键')
+      tip('已选中邀请码，请使用复制快捷键')
     }
   }
   modal(
     'waiting',
     host ? '等待对手' : '加入房间',
-    row('出战', data.names[me.actor] + '　·　' + weapons[me.weapon].name) +
-      (host
-        ? '<p>将下方完整 ID 发给对手，第一位加入的玩家将与你对战。</p><textarea class="room-code" rows="3" id="roomCode" aria-label="房间 ID" readonly spellcheck="false"></textarea>'
+    (manual ? '' : '<div id="currentRoom" dir="auto"></div>') +
+      row('出战', data.names[me.actor] + '　·　' + weapons[me.weapon].name) +
+      (host ? row('时限', me.seconds / 60 + ' 分钟') : '') +
+      (manual && host
+        ? '<p>把邀请码发给好友</p><textarea class="room-code" rows="3" id="roomCode" aria-label="邀请码" readonly spellcheck="false"></textarea>'
         : '') +
-      '<p id="roomStatus" role="status">正在启动 Tox…</p><p>建立连接可能需要几十秒，请保持游戏窗口打开。</p>',
+      '<p id="roomStatus" role="status">正在连接…</p><p>建立连接可能需要几十秒，请保持游戏窗口打开。</p>',
     host
-      ? [
-          ['复制 ID', copy],
-          ['解散房间', cancel],
-        ]
+      ? [...(manual ? [['复制邀请码', copy]] : []), ['解散房间', cancel]]
       : [['取消加入', cancel]],
   )
-  if (host) ($('btn0') as HTMLButtonElement).disabled = true
-  match = new Match(host, me, id, {
+  if (request.action !== 'private') $('currentRoom').textContent = request.name
+  if (manual && host) ($('btn0') as HTMLButtonElement).disabled = true
+  match = new Match(host, me, request, {
     room(code) {
+      if (!manual) return
       ;($('roomCode') as HTMLTextAreaElement).value = code
       ;($('btn0') as HTMLButtonElement).disabled = false
-      $('roomStatus').textContent = '房间已创建，正在接入 Tox 网络…'
+      $('roomStatus').textContent = '私人房间已创建，等待好友加入…'
     },
     status(message) {
       if ($('roomStatus')) $('roomStatus').textContent = message
@@ -396,9 +484,16 @@ function connectRoom(id: string) {
     },
     stop(message) {
       if (death || mode === 'end') return
+      const playing = !!match?.playing
       home()
       modal('network', '联机结束', '<p id="reason"></p>', [
-        ['返回联机大厅', lobby],
+        playing
+          ? ['返回联机大厅', lobby]
+          : manual
+            ? ['返回私人邀请', privateRoom]
+            : host
+              ? ['重新创建', createRoom]
+              : ['返回房间列表', browseRooms],
         ['主菜单', hide],
       ])
       $('reason').textContent = message
@@ -412,6 +507,7 @@ function networkBack() {
     return
   }
   if (panel === 'network') {
+    if ($('roomList') || $('roomName') || $('roomInput')) return lobby()
     hide()
     return
   }

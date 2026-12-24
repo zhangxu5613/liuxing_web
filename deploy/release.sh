@@ -28,6 +28,10 @@ check_site() {
   curl -fsS --max-time 15 --resolve sbtool.cn:443:127.0.0.1 \
     -H 'Accept-Encoding: gzip' "$site" -o response.gz || return 1
   cmp -s response.gz "$release/index.html.gz" || return 1
+  if grep -Fq 'location = /liuxing/rooms {' "$release/liuxing-locations.conf"; then
+    curl -fsS --max-time 8 --resolve sbtool.cn:443:127.0.0.1 "$site/rooms" -o rooms.json || return 1
+    node -e 'const {rooms}=require("./rooms.json"); if(!Array.isArray(rooms)||rooms.some(r=>r.toxId||r.ticket))process.exit(1)' || return 1
+  fi
   if [[ -e "$release/FILES" ]]; then
     # Test the actual HTTPS route, not just the local index or manifest.
     local script

@@ -14,7 +14,36 @@ export const hosted =
   typeof document !== 'undefined' &&
   document.querySelector('meta[name="meteor-tox"]')?.getAttribute('content') === 'hosted'
 // The animated pose also supplies body contact points on both peers.
-const version = '907-duel-8'
+export const version = '907-duel-9'
+export type RoomRequest =
+  | { action: 'create'; name: string }
+  | { action: 'join'; id: string; name: string }
+  | { action: 'private'; room: string }
+export type OpenRoom = { id: string; name: string; version: string; seconds: number }
+export function versionLabel(v: string) {
+  const parts = /^(\d+)(\d{2})-duel-(\d+)$/.exec(v)
+  return parts ? parts[1] + '.' + parts[2] + ' · 联机 v' + parts[3] : v
+}
+
+export async function openRooms(signal: AbortSignal): Promise<OpenRoom[]> {
+  const url = hosted ? '/liuxing/rooms' : '/rooms'
+  const response = await fetch(url, { cache: 'no-store', signal })
+  if (!response.ok) throw Error()
+  const { rooms } = await response.json()
+  if (!Array.isArray(rooms)) throw Error()
+  return rooms.filter(
+    (r) =>
+      r &&
+      typeof r.id === 'string' &&
+      /^[a-f0-9]{32}$/.test(r.id) &&
+      typeof r.name === 'string' &&
+      Array.from(r.name).length <= 24 &&
+      typeof r.version === 'string' &&
+      /^[a-zA-Z0-9._-]{1,32}$/.test(r.version) &&
+      [60, 120, 300].includes(r.seconds),
+  )
+}
+
 const maxLead = 12
 const enc = new TextEncoder()
 const dec = new TextDecoder('utf-8', { fatal: true })
@@ -98,14 +127,23 @@ export class Match {
   constructor(
     readonly host: boolean,
     private me: Loadout,
-    room: string,
+    request: RoomRequest,
     private events: Events,
   ) {
     const protocol = location.protocol === 'https:' ? 'wss://' : 'ws://'
     const path = hosted ? '/liuxing/bridge' : '/bridge'
     const ws = (this.socket = new WebSocket(protocol + location.host + path))
     ws.binaryType = 'arraybuffer'
-    ws.onopen = () => ws.send(JSON.stringify({ room }))
+    ws.onopen = () => {
+      if (this.finished) return
+      const start =
+        request.action === 'private'
+          ? { room: request.room }
+          : request.action === 'create'
+            ? { action: 'create', name: request.name, version, seconds: me.seconds }
+            : { action: 'join', id: request.id, version }
+      ws.send(JSON.stringify(start))
+    }
     ws.onmessage = ({ data }) => {
       if (this.finished) return
       try {
@@ -117,7 +155,9 @@ export class Match {
     }
     ws.onerror = ws.onclose = () =>
       this.fail(
-        hosted ? '网站联机连接已断开，请重新进入联机大厅。' : '本机联机服务已断开，请重新启动联机版。',
+        hosted
+          ? '网站联机连接已断开，请重新进入联机大厅。'
+          : '本机联机服务已断开，请重新启动联机版。',
       )
     this.timer = window.setInterval(() => {
       const now = performance.now()
@@ -127,17 +167,14 @@ export class Match {
       )
         this.fail('对方长时间未响应，对战已结束。')
       else if (!this.linked && !host && now - this.opened > 95000)
-        this.fail(
-          hosted
-            ? '未能加入。请确认房间仍在等待，并使用本站生成的房间 ID。'
-            : '未能加入。请检查房间 ID、房间是否已满，以及双方的 Tox 网络连接。',
-        )
+        this.fail('加入超时，请刷新房间列表并检查双方的网络连接。')
       else if (!this.linked && now - this.opened > 600000) this.fail('房间等待已超时，请重新创建。')
     }, 1000)
   }
   private control({ event, value }: { event: string; value: string }) {
     if (event === 'error') return this.fail(value)
     if (event === 'room' && this.host && invitation.test(value)) this.events.room(value)
+    if (event === 'listed') this.events.status('房间已发布，等待对手加入…')
     if (event === 'joining') this.events.status('正在接入 Tox 网络…')
     if (event === 'network')
       this.events.status(
