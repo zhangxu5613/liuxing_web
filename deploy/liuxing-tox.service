@@ -1,5 +1,5 @@
 [Unit]
-Description=Liuxing hosted Tox rooms
+Description=Liuxing browser matchmaking and relay
 After=network.target
 
 [Service]

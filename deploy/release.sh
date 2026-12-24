@@ -102,18 +102,19 @@ else
   node deploy/resource.mjs
   npm ci --include=dev --prefer-offline --ignore-scripts --no-audit --no-fund
   npm run check
+  npm run test:route
   if [[ ${FULL_TEST:-0} == 1 ]]; then npm test; else npm run test:weapons; fi
   npm run test:hosted
   stage=$PWD/dist/liuxing
   gzip -dc "$stage/index.html.gz" | cmp - "$stage/index.html"
   grep -Fq '<meta name="meteor-tox" content="hosted">' "$stage/index.html"
-  # A change under net/ includes dependencies, embedded nodes and the native build recipe.
+  # A change under net/ includes dependencies, room handlers and the website build recipe.
   (cd net && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) | sha256sum | cut -d' ' -f1 > "$stage/BRIDGE_SOURCE"
   if [[ $action != rebuild ]] && cmp -s "$old/BRIDGE_SOURCE" "$stage/BRIDGE_SOURCE"; then
     verify_files "$old"
     cp "$old/liuxing-tox" "$stage/"
   else
-    echo '构建并测试 Linux Tox 服务'
+    echo '构建并测试网站配对及中转服务'
     bash net/build-linux.sh "$stage/liuxing-tox"
   fi
   echo "$commit" > "$stage/REVISION"

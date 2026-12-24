@@ -1,3 +1,5 @@
+import { DuelRoute } from './route'
+import type { Message } from './peer'
 import { Timeline, maxPrediction, type Buttons, type Driver } from './timeline'
 import { validPlayerName } from './bindings'
 import { Directions } from './commands'
@@ -20,12 +22,12 @@ type Events = Pick<Driver<FrameResult>, 'save' | 'simulate'> & {
   ready: (opponent: Loadout) => void
   stop: (message: string) => void
 }
-export const invitation = /^MJ1-[a-zA-Z0-9_-]{67}$/
 export const hosted =
   typeof document !== 'undefined' &&
   document.querySelector('meta[name="meteor-tox"]')?.getAttribute('content') === 'hosted'
+export const invitation = hosted ? /^MW1-[a-f0-9]{32}$/ : /^MJ1-[a-zA-Z0-9_-]{67}$/
 // The animated pose also supplies body contact points on both peers.
-export const version = '907-duel-11'
+export const version = '907-duel-12'
 export type RoomRequest =
   | { action: 'create'; name: string }
   | { action: 'join'; id: string; name: string }
@@ -131,9 +133,8 @@ export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input
   }
 }
 
-// Send every change immediately. On a reliable ordered channel, unchanged
-// held controls can be repeated explicitly in the next packet instead of
-// sending sixty small messages per second per player.
+// The website sends one input per frame to keep confirmations timely.
+// The native Tox client only batches unchanged held controls.
 const maxRun = 3
 class SyncError extends Error {}
 export class Match {
@@ -145,7 +146,27 @@ export class Match {
   private sent = 0
   private lastSent?: Buttons
   private receivedKeys?: Buttons
-  rtt = 0
+  private route?: DuelRoute
+  private via = ''
+  private canUpgrade = false
+  inputRtt = 0
+  get rtt() {
+    return this.route?.rtt
+  }
+  get relayRtt() {
+    return this.route?.relayRtt
+  }
+  get direct() {
+    return this.route?.direct ?? false
+  }
+  get routeStatus() {
+    if (!hosted) return ''
+    if (!this.canUpgrade) return this.me.browserDirect ? '浏览器不支持直连' : '仅使用中转'
+    return this.route?.status || '对方未启用直连'
+  }
+  get link() {
+    return this.direct ? '浏览器直连' : this.via
+  }
   get frame() {
     return this.timeline.frame
   }
@@ -166,16 +187,16 @@ export class Match {
   private finished = false
   private linked = false
   playing = false
-  link = ''
   get waiting() {
     return performance.now() - this.lastProgress > 400
   }
   constructor(
     readonly host: boolean,
-    private me: Loadout & { relayOnly: boolean },
+    private me: Loadout & { relayOnly: boolean; browserDirect: boolean },
     request: RoomRequest,
     private events: Events,
   ) {
+    this.canUpgrade = hosted && me.browserDirect && typeof RTCPeerConnection === 'function'
     this.driver = {
       save: events.save,
       simulate: events.simulate,
@@ -189,7 +210,9 @@ export class Match {
       if (this.finished) return
       const start =
         request.action === 'private'
-          ? { room: request.room }
+          ? hosted
+            ? { action: 'private', room: request.room, version }
+            : { room: request.room }
           : request.action === 'create'
             ? {
                 action: 'create',
@@ -199,13 +222,22 @@ export class Match {
                 player: me.player,
               }
             : { action: 'join', id: request.id, version }
-      ws.send(JSON.stringify(me.relayOnly ? { ...start, relayOnly: true } : start))
+      ws.send(
+        JSON.stringify(
+          hosted ? { ...start, protocol: 1 } : me.relayOnly ? { ...start, relayOnly: true } : start,
+        ),
+      )
     }
     ws.onmessage = ({ data }) => {
       if (this.finished) return
       try {
         if (typeof data === 'string') this.control(JSON.parse(data))
-        else this.receive(JSON.parse(dec.decode(data)))
+        else {
+          const packet = JSON.parse(dec.decode(data))
+          if (!Array.isArray(packet)) throw Error()
+          if (!this.route || packet[0] === 'bye') this.receive(packet)
+          else this.route.receive(packet)
+        }
       } catch (error) {
         this.fail(
           error instanceof SyncError
@@ -222,6 +254,7 @@ export class Match {
       )
     this.timer = window.setInterval(() => {
       const now = performance.now()
+      this.route?.pulse(now)
       if (
         this.linked &&
         (now - this.lastPacket > 12000 || (this.playing && now - this.lastProgress > 15000))
@@ -235,7 +268,7 @@ export class Match {
         )
       else if (!this.linked && now - this.opened > 3600000)
         this.fail('房间等待已超时，请重新创建。')
-    }, 1000)
+    }, 250)
   }
   private control({ event, value }: { event: string; value: string }) {
     if (event === 'error') return this.fail(value)
@@ -253,7 +286,7 @@ export class Match {
     if (event === 'pairing') this.events.status('对手已加入，正在建立加密连接…')
     if (event === 'connected' && !this.linked) {
       this.linked = true
-      this.link = hosted ? '网站房间' : value
+      this.via = hosted ? '服务器中转' : value === 'UDP' ? 'Tox UDP' : 'Tox TCP'
       this.lastPacket = performance.now()
       this.events.status('连接成功，正在同步对战…')
       this.send([
@@ -264,6 +297,7 @@ export class Match {
         this.me.weapon,
         this.me.seconds,
         this.me.player,
+        this.canUpgrade,
       ])
     }
   }
@@ -272,7 +306,7 @@ export class Match {
     this.lastPacket = performance.now()
     if (body[0] === 'bye') return this.fail('对方已离开房间。')
     if (!this.playing) {
-      const [tag, v, side, actor, weapon, seconds, player] = body
+      const [tag, v, side, actor, weapon, seconds, player, willing] = body
       if (
         tag !== 'hello' ||
         v !== version ||
@@ -287,9 +321,16 @@ export class Match {
         !validPlayerName(player)
       )
         throw Error()
+      this.route = new DuelRoute(
+        this.canUpgrade && willing === true,
+        (msg) => this.sendBridge(msg),
+        (msg) => this.receive(msg),
+        () => this.fail('联机传输异常，请重新加入房间。'),
+      )
       this.playing = true
       this.lastProgress = performance.now()
       this.events.ready({ actor, weapon, seconds, player })
+      this.route.start(this.host)
       return
     }
     const [tag, n, value, ack] = body
@@ -326,11 +367,16 @@ export class Match {
     if (ack > this.acknowledged) {
       this.acknowledged = ack
       const sample = this.lastPacket - this.sentAt[(ack - 1) % this.sentAt.length]
-      this.rtt = this.rtt ? this.rtt * 0.875 + sample * 0.125 : sample
+      this.inputRtt = this.inputRtt ? this.inputRtt * 0.875 + sample * 0.125 : sample
     }
     if (document.hidden) this.events.background()
   }
-  private send(msg: unknown) {
+  private send(msg: Message) {
+    if (this.route) {
+      if (!this.route.send(msg)) throw new SyncError('网络积压过多，请重新加入房间。')
+    } else this.sendBridge(msg)
+  }
+  private sendBridge(msg: Message) {
     if (this.finished) return
     try {
       if (this.socket.readyState !== 1 || this.socket.bufferedAmount > 65536) throw Error()
@@ -353,6 +399,7 @@ export class Match {
         const same =
           this.lastSent && !keys[5] && !keys[6] && keys.every((v, i) => v === this.lastSent[i])
         if (
+          hosted ||
           !same ||
           index - this.sent >= maxRun - 1 ||
           index - this.confirmed >= maxPrediction - 1
@@ -413,6 +460,7 @@ export class Match {
     if (this.finished) return
     this.finished = true
     window.clearInterval(this.timer)
+    this.route?.close()
     this.socket.close()
   }
 }

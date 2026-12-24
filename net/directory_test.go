@@ -145,7 +145,7 @@ func TestNativeDirectory(t *testing.T) {
 	if len(rooms) != 1 {
 		t.Fatal(rooms)
 	}
-	if l, _, _ := hostedRooms.apply(directoryRequest{Action: "list"}); len(l.Rooms) != 0 {
+	if l, _, _ := localRooms.apply(directoryRequest{Action: "list"}); len(l.Rooms) != 0 {
 		t.Fatal("shared isolated DHT")
 	}
 	res, g, err := exchange(ctx, directoryRequest{Action: "join", listing: rooms[0]})

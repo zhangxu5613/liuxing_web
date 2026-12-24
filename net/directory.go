@@ -20,10 +20,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// Hosted peers share an isolated DHT. Native launchers use a separate
+// Local tests use an isolated DHT. Native launchers use a separate
 // directory over WSS and exchange gameplay exclusively through Tox.
 var directoryURL = flag.String("directory", "", "native room directory WSS URL")
-var hostedRooms = newDirectory(16)
+var localRooms = newDirectory(16)
 var nativeRooms = newDirectory(128)
 var versionPattern = regexp.MustCompile("^[A-Za-z0-9._-]{1,32}$")
 var errGone = errors.New("房间已满或已解散，请刷新列表。")
@@ -106,6 +106,18 @@ func validName(name string) bool {
 	}) && strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsSpace(r) && !unicode.Is(unicode.Cf, r) })
 }
 
+func normalizeListing(r *listing) error {
+	r.Name = strings.TrimSpace(r.Name)
+	if !validName(r.Name) || !validDuration(r.Seconds) {
+		return errors.New("请使用 1 至 24 个字符的房间名和有效的对战时限。")
+	}
+	r.Player = strings.TrimSpace(r.Player)
+	if r.Player != "" && (!validName(r.Player) || utf8.RuneCountInString(r.Player) > 16) {
+		return errors.New("请检查玩家名字。")
+	}
+	return nil
+}
+
 // A connection owns one listing or one reservation. Releasing an abandoned
 // join makes the same host selectable again unless it has already left.
 type lease struct {
@@ -140,13 +152,11 @@ func (d *directory) apply(req directoryRequest) (directoryResponse, lease, error
 	}
 	switch req.Action {
 	case "create":
-		req.Name = strings.TrimSpace(req.Name)
-		if !validName(req.Name) || req.credentials.invite() == "" || !validDuration(req.Seconds) {
-			return reply, l, errors.New("请使用 1 至 24 个字符的房间名和有效的对战时限。")
+		if err := normalizeListing(&req.listing); err != nil {
+			return reply, l, err
 		}
-		req.Player = strings.TrimSpace(req.Player)
-		if req.Player != "" && (!validName(req.Player) || utf8.RuneCountInString(req.Player) > 16) {
-			return reply, l, errors.New("请检查玩家名字。")
+		if req.credentials.invite() == "" {
+			return reply, l, errors.New("无效的联机凭据。")
 		}
 		if len(d.rooms) >= d.limit {
 			return reply, l, errors.New("大厅房间已满，请稍后再试。")
@@ -260,7 +270,7 @@ func nativeDirectory(w http.ResponseWriter, r *http.Request) {
 // directory at process start. Tests can point to an isolated loopback WSS/WS.
 func exchange(ctx context.Context, req directoryRequest) (directoryResponse, lease, error) {
 	if *directoryURL == "" {
-		return hostedRooms.apply(req)
+		return localRooms.apply(req)
 	}
 	var reply directoryResponse
 	fail := func() (directoryResponse, lease, error) { return directoryResponse{}, lease{}, errOffline }
@@ -306,11 +316,15 @@ func listRooms(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "directory unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if reply.Rooms == nil {
-		reply.Rooms = []listing{}
+	writeRooms(w, reply.Rooms)
+}
+
+func writeRooms(w http.ResponseWriter, rooms []listing) {
+	if rooms == nil {
+		rooms = []listing{}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(struct {
 		Rooms []listing `json:"rooms"`
-	}{reply.Rooms})
+	}{rooms})
 }

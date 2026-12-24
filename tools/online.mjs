@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createClient } from './game-client.mjs'
 
-// Two DOM clients communicate through the native Tox DHT.
+// Two DOM clients communicate through the specified match service.
 const spear = process.argv.includes('--spear')
 const added = process.argv.includes('--added')
 const frameCount = spear ? 525 : 430
@@ -114,14 +114,14 @@ try {
     b.el('privateRoom').onclick()
     b.el('roomInput').value = 'bad'
     b.el('btn1').onclick()
-    assert.ok(!b.g.net && b.el('roomHint').textContent.includes('MJ1-'))
+    assert.ok(!b.g.net && b.el('roomHint').textContent.includes(hosted ? 'MW1-' : 'MJ1-'))
     a.el('seconds').oninput({ target: { value: seconds } })
     a.el('btn0').onclick()
     await practice()
     a.press('Escape')
     assert.ok(a.el('roomCode')?.value)
     const code = a.el('roomCode').value
-    assert.match(code, /^MJ1-[a-zA-Z0-9_-]{67}$/)
+    assert.match(code, hosted ? /^MW1-[a-f0-9]{32}$/ : /^MJ1-[a-zA-Z0-9_-]{67}$/)
     if (!hosted) assert.equal((await list()).length, 0)
     b.el('roomInput').value = code
     b.el('btn1').onclick()
@@ -162,7 +162,7 @@ try {
       )
     await wait(() => row(), 10000)
     assert.ok(!row().disabled && !row().querySelector('img'))
-    assert.ok(!b.el('roomList').textContent.includes('MJ1-'))
+    assert.ok(!b.el('roomList').textContent.includes(hosted ? 'MW1-' : 'MJ1-'))
     row().onclick()
   }
   await wait(() => {
@@ -196,7 +196,7 @@ try {
   assert.equal(a.g.b.actor, b.g.a.actor)
   assert.ok(b.g.a.p.y > a.g.a.p.y)
   // The spear fixture starts with a full host meter on both clients.
-  // All subsequent inputs go through the two actual Tox peers.
+  // All subsequent inputs go through the actual network transport.
   if (spear) a.g.a.rage = b.g.b.rage = 100
   const phases = new Set()
   const kickPath = []

@@ -1,3 +1,5 @@
+//go:build !website
+
 package main
 
 import (
@@ -26,7 +28,6 @@ import (
 //go:embed nodes.json
 var catalogue []byte
 var loopback = flag.Bool("local", false, "isolate Tox bootstrap on this computer")
-var site = flag.String("site", "", "exact HTTPS origin for an isolated, reverse-proxied bridge")
 var port = flag.Int("port", 5197, "loopback HTTP port")
 var game = flag.String("game", "", "path to the standalone HTML")
 var slots = make(chan struct{}, 8)
@@ -36,7 +37,7 @@ var seeds []node
 
 func prepare() {
 	if *loopback {
-		// A small isolated DHT for hosted rooms or tests, no external bootstrap.
+		// A small isolated DHT for local tests, no external bootstrap.
 		var peers []*peer
 		for i := 0; i < 4; i++ {
 			p, err := newPeer("", true, false)
@@ -94,9 +95,6 @@ func prepare() {
 
 func room(w http.ResponseWriter, req *http.Request) {
 	upgrade := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool {
-		if *site != "" {
-			return r.Header.Get("Origin") == *site
-		}
 		return r.Header.Get("Origin") == "http://"+r.Host
 	}}
 	ws, err := upgrade.Upgrade(w, req, nil)
@@ -333,16 +331,7 @@ func room(w http.ResponseWriter, req *http.Request) {
 
 func main() {
 	flag.Parse()
-	if *site != "" {
-		if !strings.HasPrefix(*site, "https://") || strings.ContainsAny(strings.TrimPrefix(*site, "https://"), "/?#") {
-			log.Fatal("-site requires an HTTPS origin without a path")
-		}
-		*loopback = true
-		slots = make(chan struct{}, 32)
-		if *directoryURL != "" {
-			log.Fatal("hosted rooms use the site directory")
-		}
-	} else if *directoryURL == "" && !*loopback {
+	if *directoryURL == "" && !*loopback {
 		*directoryURL = "wss://sbtool.cn/liuxing/directory"
 	}
 	if *directoryURL != "" {
@@ -351,8 +340,8 @@ func main() {
 			log.Fatal("use wss:// for the room directory")
 		}
 	}
-	if *site == "" && *directoryURL == "" {
-		hostedRooms = newDirectory(cap(slots) / 2)
+	if *directoryURL == "" {
+		localRooms = newDirectory(cap(slots) / 2)
 	}
 	if *game == "" {
 		exe, err := os.Executable()
@@ -387,7 +376,7 @@ func main() {
 		case "/rooms":
 			listRooms(w, r)
 		case "/directory":
-			if *site == "" && !*loopback {
+			if !*loopback {
 				http.NotFound(w, r)
 				return
 			}

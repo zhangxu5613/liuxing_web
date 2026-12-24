@@ -46,6 +46,7 @@ const defaults = {
   level: 2,
   ...preferences,
   relayOnly: 0,
+  browserDirect: 1,
   seconds: 120,
 }
 let opt = { ...defaults }
@@ -372,9 +373,13 @@ function lobby() {
         undefined,
         'roomWeapon',
       ) +
-      (hosted ? '' : select('relayOnly', 'Tox 连接', ['自动', '仅 TCP 中继'])) +
+      (hosted
+        ? select('browserDirect', '对战连接', ['仅服务器中转', '优先浏览器直连'])
+        : select('relayOnly', 'Tox 连接', ['自动', '仅 TCP 中继'])) +
       '<p>公开房间可在大厅直接加入，双方就绪后自动开战。</p>' +
-      (hosted ? '' : '<p>直连时对手可以看到你的 IP 地址。仅与好友对战可使用私人邀请。</p>') +
+      (hosted
+        ? '<p id="directInfo"></p>'
+        : '<p>直连时对手可以看到你的 IP 地址。仅与好友对战可使用私人邀请。</p>') +
       '<button id="privateRoom" class="room-link">私人邀请</button>',
     [
       ['创建房间', createRoom],
@@ -383,6 +388,26 @@ function lobby() {
     ],
   )
   if (!hosted) bind(['relayOnly'])
+  else {
+    const choice = $('browserDirect') as HTMLSelectElement
+    const update = () => {
+      $('directInfo').textContent = choice.disabled
+        ? '浏览器不支持直连，将使用服务器中转。'
+        : opt.browserDirect === 1
+          ? '直连将使用 Cloudflare 和 Google 的 STUN 服务，对手可能获知你的 IP。直连失败时自动中转。'
+          : '本局只经服务器中转，不与对手交换直连地址。'
+    }
+    if (typeof RTCPeerConnection !== 'function') {
+      choice.disabled = true
+      choice.selectedIndex = 0
+    }
+    choice.oninput = () => {
+      opt.browserDirect = Number(choice.value)
+      save()
+      update()
+    }
+    update()
+  }
   const playerLabel = () => ($('editPlayer').textContent = myName() + '　·　设置')
   playerLabel()
   $('editPlayer').onclick = () => openSettings(lobby)
@@ -457,7 +482,9 @@ function privateRoom() {
   const invite = () => {
     const code = ($('roomInput') as HTMLInputElement).value.trim()
     if (!invitation.test(code)) {
-      $('roomHint').textContent = '请粘贴以 MJ1- 开头的完整邀请码。'
+      $('roomHint').textContent = hosted
+        ? '请粘贴以 MW1- 开头的网站邀请码。'
+        : '请粘贴以 MJ1- 开头的完整邀请码。'
       $('roomInput').focus()
       return
     }
@@ -492,6 +519,7 @@ function connectRoom(request: RoomRequest) {
     seconds: opt.seconds,
     player: myName(),
     relayOnly: !hosted && opt.relayOnly === 1,
+    browserDirect: hosted && opt.browserDirect === 1,
   }
   const cancel = manual ? privateRoom : host ? lobby : browseRooms
   modal(
@@ -500,7 +528,8 @@ function connectRoom(request: RoomRequest) {
     (manual ? '' : '<div id="currentRoom" dir="auto"></div>') +
       row('出战', data.names[me.actor] + '　·　' + weapons[me.weapon].name) +
       (host ? row('时限', durationLabel(me.seconds)) : '') +
-      '<p id="roomStatus" role="status">正在连接…</p><p>建立连接可能需要几十秒，请保持游戏窗口打开。</p>',
+      '<p id="roomStatus" role="status">正在连接…</p>' +
+      (hosted ? '' : '<p>建立连接可能需要几十秒，请保持游戏窗口打开。</p>'),
     [[host ? '取消创建' : '取消加入', cancel]],
   )
   activeRoom = request.action === 'private' ? '私人邀请' : request.name
@@ -1306,7 +1335,7 @@ function hud() {
         ? Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0')
         : remaining) +
     '<small>' +
-    (training ? '修炼' : match ? 'Tox · ' + match.link : '四方阵') +
+    (training ? '修炼' : match ? match.link : '四方阵') +
     '</small>'
   if ($('clock').innerHTML !== text) $('clock').innerHTML = text
   rival.marker.visible = locked && rival.hp > 0
@@ -1379,7 +1408,15 @@ function hud() {
       ' FPS' +
       (match?.playing
         ? '\n往返 ' +
-          Math.round(match.rtt) +
+          (match.rtt === undefined
+            ? '测量中'
+            : (match.rtt < 10 ? match.rtt.toFixed(1) : Math.round(match.rtt)) + ' ms') +
+          (match.direct && match.relayRtt !== undefined
+            ? '　中转 ' + Math.round(match.relayRtt) + ' ms'
+            : '') +
+          (match.routeStatus ? '　' + match.routeStatus : '') +
+          '\n输入确认 ' +
+          Math.round(match.inputRtt) +
           ' ms　待确认 ' +
           (match.frame - match.confirmed) +
           ' 帧　回算 ' +

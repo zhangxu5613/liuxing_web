@@ -49,7 +49,7 @@ export class Timeline<Result> {
     const result = driver.simulate(this.confirmed + 1, local, this.previous, replay)
     driver.commit(++this.confirmed, result)
   }
-  // WebSockets and Tox deliver in order. Correct an entire burst in one
+  // The transport delivers inputs in order. Correct an entire burst in one
   // replay from the first mismatch. Never sample keys a second time.
   advance(driver: Driver<Result>, sample: (index: number) => Buttons) {
     while (this.pending.length && this.incoming.length) {
