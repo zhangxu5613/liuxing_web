@@ -117,7 +117,7 @@ const fmtSeq = (s) =>
   s.auto ? '自动' : (s.air ? '空中' : '') + (s.seq || '') + (s.seq ? '+' : '') + '攻'
 const resolveLabel = (caseRow) => [caseRow.w, caseRow.f, caseRow.id, caseRow.next?.id].join('/')
 const failed = []
-function run(row, d, phase, defend, delay = 27, approach = false) {
+function run(row, d, phase, defend, delay = 27, approach = false, trace = false) {
   const { w, id, next, limited } = row
   const { a, b, step, end } = duel(0, w, d)
   const description = resolveLabel(row) + ' d=' + d + ' phase=' + phase
@@ -139,6 +139,12 @@ function run(row, d, phase, defend, delay = 27, approach = false) {
     hits = [],
     responses = []
   const initial = b.p.clone()
+  // Record live positions only. No change to either fighter or the input.
+  const samples = []
+  const position = () =>
+    [a.p.x, a.p.y, b.p.x, b.p.y, a.jump, b.jump].map((n) => Math.round(n * 100) / 100)
+  let atChange, atInput, atActive
+  let launching = -1
   a.rage = 100
   a.guardVariant = 0
   function check(ok, why) {
@@ -168,9 +174,13 @@ function run(row, d, phase, defend, delay = 27, approach = false) {
     )
     if (!e.blocked && hp) rage = Math.max(0, Math.min(100, rage + attack.combat.rageDelta))
     check(hp === b.hpUnits && rage === b.rage && amount === e.amount * 10, 'damage/rage')
-    if (stage < 0) return
+    // A new pose can already be live in the same step that releases
+    // the old pose. Classify by the actual pose change, including self-links.
+    const part = launching >= 0 && a.time === 0 ? launching : stage
+    if (part < 0) return
+    if (trace) samples.push([part, frame, ...position()])
     hits.push([frame, e.attackPose, b.id, amount, e.blocked])
-    if (stage === 0) first += amount
+    if (part === 0) first += amount
     else {
       second += amount
       if (interval === null && lastHit !== null) {
@@ -178,7 +188,7 @@ function run(row, d, phase, defend, delay = 27, approach = false) {
         hitGuard = e.blocked
       }
     }
-    if (!e.blocked && stage === 0) {
+    if (!e.blocked && part === 0) {
       active = true
       lastHit = frame
       guardAt = null
@@ -206,8 +216,10 @@ function run(row, d, phase, defend, delay = 27, approach = false) {
       a.clip.hits.some(
         ([lo, hi]) => a.f + a.clip.start >= lo - 1e-6 && a.f + a.clip.start < hi + 1 - 1e-6,
       )
-    )
+    ) {
       firstActive = frame
+      if (trace) atActive = position()
+    }
     if (active && guardAt === null && ['guard', 'block'].includes(b.state))
       guardAt = frame - lastHit
     if (stage >= 0 && responses.at(-1) !== b.id) responses.push(b.id)
@@ -239,6 +251,7 @@ function run(row, d, phase, defend, delay = 27, approach = false) {
         tick()
       check(a.id === from && a.linkWindow, 'missed window ' + threshold)
       const jump = a.jump
+      if (trace && key === next) atInput = frame - sourceFrame
       send(key)
       if (denied) {
         check(
@@ -283,8 +296,10 @@ function run(row, d, phase, defend, delay = 27, approach = false) {
     send(opener)
     check(a.id === opener.id && a.rage === 100 - opener.cost, 'opener ' + opener.id)
     for (const key of route.slice(1)) {
+      launching = key === route.at(-1) ? 0 : -1
       advance(key, 0)
       if (key === route.at(-1)) stage = 0
+      launching = -1
     }
     check(a.id === id, 'source')
     sourceFrame = frame
@@ -298,7 +313,10 @@ function run(row, d, phase, defend, delay = 27, approach = false) {
       while (a.state === 'attack' && a.id === id) {
         const f = Math.floor(a.clip.start + a.f + 1e-6)
         const valid =
-          f >= lo && f <= hi && a.time < a.span && (a.clip.intro || a.time + 1e-8 >= sourceBlend)
+          f >= lo &&
+          f <= hi &&
+          a.time + 1e-8 < a.span &&
+          (a.clip.intro || a.time + 1e-8 >= sourceBlend)
         check(Boolean(a.linkWindow) === Boolean(valid), 'input window')
         if (valid) {
           window.first ??= frame - sourceFrame
@@ -320,7 +338,10 @@ function run(row, d, phase, defend, delay = 27, approach = false) {
       return window
     }
     if (next) {
+      launching = limited ? -1 : 1
       advance(next, phase, limited)
+      launching = -1
+      if (trace) atChange = position()
       changeFrame = frame
       nextBlend = a.blendSeconds
       if (!limited) stage = 1
@@ -353,6 +374,7 @@ function run(row, d, phase, defend, delay = 27, approach = false) {
       hits,
       responses,
       rage,
+      ...(trace ? { samples, atInput, atChange, atActive } : {}),
       travel: Math.round(10 * b.p.clone().sub(initial).setZ(0).length()) / 10,
     }
   } finally {

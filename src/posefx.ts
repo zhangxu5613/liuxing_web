@@ -129,13 +129,14 @@ class Layer {
       y = Math.abs(this.scale.y),
       z = Math.abs(this.scale.z)
     if (kind === 'DONUT') {
-      // An EF donut expands on the local XY plane. The Z scale is its
-      // half-depth. A horizontal ring must not be treated as an XZ card.
+      // 473 AttackDonut is a blast. P12 shows three contacts 200 ms
+      // apart while the target stays inside the expanding visual ring.
+      // Keep testing the EF's current height and outer radius each tick.
       const radial = Math.hypot(p.x, p.y)
       return (
         Math.abs(p.z) <= z + r &&
         radial <= Math.max(a, b) * Math.max(x, y) + r &&
-        radial + r >= Math.min(a, b) * Math.min(x, y)
+        (this.track.name === 'AttackDonut' || radial + r >= Math.min(a, b) * Math.min(x, y))
       )
     }
     if (kind === 'SPHERE')

@@ -7,6 +7,27 @@ const ms = (n) => Math.round((n * 1000) / 60)
 const blocked = new Set(
   JSON.parse(readFileSync(new URL('blocked301.json', import.meta.url))).map((p) => p.join('-')),
 )
+// Invert the native POS intervals independently of Fighter.f and linkWindow.
+// Sum through End, then exclude its upper time boundary. An exact multiple
+// of the fixed step must never admit the first tick of the following action.
+function checkWindow(id, entry, win) {
+  const m = data.moves[id]
+  assert.equal(m.chain.length, 1)
+  const [[lo, hi]] = m.chain
+  const tick = (frame) => {
+    const sec = m.rates.reduce(
+      (t, [l, r, speed]) => t + Math.max(0, Math.min(frame, r + 1) - l) / (30 * speed),
+      0,
+    )
+    const local = !entry ? sec : sec < m.intro ? (sec * entry) / m.intro : sec - m.intro + entry
+    return Math.max(0, Math.ceil(local * 60 - 1e-7))
+  }
+  assert.deepEqual(
+    [win.first, win.last],
+    [tick(Math.max(lo, m.start)), tick(Math.min(hi, m.end) + 1) - 1],
+    'raw window ' + id + ' ' + entry,
+  )
+}
 const rows = [],
   extra = [],
   unavailable = []
@@ -16,6 +37,7 @@ for (const row of records.filter((r) => !r.limited)) {
   try {
     const win = run(row, 24, 'scan', false)
     const early = run(row, 24, 0, false)
+    checkWindow(row.id, early.sourceBlend, win)
     const late = run(row, 24, { tick: win.last }, false)
     const lag = (r) => ms(r.changeFrame - r.sourceFrame)
     const min = lag(early),
@@ -53,6 +75,7 @@ for (const row of records.filter((r) => !r.limited)) {
       const route = [...prior.route, prior.next]
       const test = { ...row, route }
       const limits = run(test, 24, 'scan', false)
+      checkWindow(row.id, entry / 1000, limits)
       const tick = Math.min(limits.last, Math.max(limits.first, Math.round(recorded * 0.06) - 1))
       const result = run(test, 24, { tick }, false)
       assert.equal(Math.round(result.sourceBlend * 1000), entry)
@@ -133,6 +156,8 @@ console.log(all, old, {
 if (process.argv.includes('--report')) {
   const lines = [
     '# 九武器连招输入窗口与实战转招时间',
+    '',
+    '原始窗口取自 P0.POS 的 NextPose.Start 和 End，包含末帧。独立按 Action、Blend 的 Speed 分段积分，并按前置过渡替换起手 Blend 时长，检查首末模拟帧。NextPose.Time 是转入下一招的过渡时间。',
     '',
     '每组从完整起手路径连续出招。先在输入窗口以外的每个模拟帧尝试后招，检查不会出招或排队。独立对局分别只在首帧、末帧输入，验证两端均可衔接。',
     '',

@@ -650,7 +650,9 @@ export class Fighter {
     return (
       this.state === 'attack' &&
       !this.enteringAction &&
-      this.time < this.span &&
+      // NextPose.End is inclusive, but the instant after the final
+      // authored key is outside the pose, even if dt has rounded down.
+      this.time + 1e-8 < this.span &&
       this.clip.chain.find(([a, b]) => frame >= a && frame <= b)
     )
   }
@@ -810,7 +812,7 @@ export class Fighter {
             !target
               ? '当前招式不可接'
               : !window
-                ? this.clip.start + this.f < this.clip.chain[0][0]
+                ? this.enteringAction || this.clip.start + this.f < this.clip.chain[0][0]
                   ? '输入过早'
                   : '已过衔接窗口'
                 : '需要 ' + cost + ' 怒气',
@@ -950,7 +952,8 @@ export class Fighter {
         relative.z = 0
         // Normal cuts and the final spear rush can close to body contact.
         // The spinning shaft needs room before that rush.
-        if (movement.dot(relative) > 0 && Math.abs(this.jump - other.jump) < 28) {
+        const chasing = followsLaunch(this, other)
+        if (!chasing && movement.dot(relative) > 0 && Math.abs(this.jump - other.jump) < 28) {
           const stop = normalCut(this.id)
             ? bodyGap - 2 * pushSpeed * dt
             : this.id === 294
@@ -1045,7 +1048,7 @@ export class Fighter {
     if (
       !this.free &&
       ((this.recoveryTrack ? this.time > this.span + 1e-8 : this.time >= this.span) ||
-        ((!!this.bladeFinish || this.state === 'hop') && this.span - this.time < 1e-8))
+        ((this.state === 'attack' || this.state === 'hop') && this.span - this.time < 1e-8))
     ) {
       if (this.state === 'attack') {
         const buff = this.clip.combat?.status
@@ -1550,11 +1553,17 @@ function lean(f: Fighter, axis: T.Vector3, sign: number) {
   }
   return extent
 }
+// In 9.07 a successful 299/470 continues through the launch lead-in.
+// Both foot origins can cross (cup-001 at 111.8 s). The launch track
+// already moves the victim, so pushing either body here changes its range.
+function followsLaunch(a: Fighter, b: Fighter) {
+  return (a.id === 299 || a.id === 470) && a.hits.size > 0 && b.state === 'launch'
+}
 export function separate(a: Fighter, b: Fighter, probe?: Probe) {
   const fixed = probe === 'stationary-test-target'
   const axis = b.p.clone().sub(a.p).setZ(0)
   const d = axis.length()
-  if (Math.abs(a.jump - b.jump) >= 28) return
+  if (Math.abs(a.jump - b.jump) >= 28 || followsLaunch(a, b) || followsLaunch(b, a)) return
   if (!d) axis.subVectors(b.previousPosition, a.previousPosition).setZ(0)
   if (!axis.lengthSq()) axis.set(1, 0, 0)
   axis.normalize()

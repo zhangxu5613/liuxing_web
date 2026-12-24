@@ -487,7 +487,9 @@ function linksFor(wi: number, id: number) {
   const clip = data.moves[id]
   if (!clip?.links?.length || player.link) return ''
   if (!player.linkWindow)
-    return player.f + clip.start < clip.chain[0][0] ? '等待衔接窗口' : '衔接窗口已关闭'
+    return player.enteringAction || player.f + clip.start < clip.chain[0][0]
+      ? '等待衔接窗口'
+      : '衔接窗口已关闭'
   const primary = wi === 6 ? formLight[player.rig.form] : weapons[wi].light[0]
   const seen = new Set<number>()
   const commands = []

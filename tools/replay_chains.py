@@ -90,8 +90,9 @@ def launch(tracks):
                 heights[options.pop()].append(run)
 
 
-def collect(key, tracks, commands, damage, hp):
-    launch(tracks)
+def collect(key, tracks, commands, damage, hp, observe=None):
+    if not observe:
+        launch(tracks)
     for w, actions in commands.items():
         for (s, a, seq, intro, _), (t, b, serial, blend, tag) in zip(actions, actions[1:]):
             if (tag != 51 or a not in moves or b not in moves[a]['links']
@@ -153,6 +154,9 @@ def collect(key, tracks, commands, damage, hp):
                     ):
                         confirmed[a,b].append([x[1],x[4],y[4],key,round(s,3),intro*10,lag,
                                                x[2],x[3],y[2],y[3]])
+                        if observe and actor:
+                            observe(a,b,s,t,intro,actor,None,s+x[2]/1000,s+y[2]/1000,
+                                    x[3],y[3],None,(x[1],x[4],y[4]))
                         break
             if not actor:
                 continue
@@ -194,9 +198,13 @@ def collect(key, tracks, commands, damage, hp):
                 if (u < t+next_hits[0][0]-.085 or u > end or att[1:3] != (b,serial)):
                     continue
                 if pose in blocks and guard is not None:
+                    if observe:
+                        observe(a,b,s,t,intro,actor,rows,last,u,hits[-1][1],pose,guard,None)
                     rec['block'].append((round((guard-last)*1000),round((u-last)*1000)))
                     break
                 if any(pose in h[6:10] and l-.085 <= u-t <= z+.15 for l,z,h in next_hits):
+                    if observe:
+                        observe(a,b,s,t,intro,actor,rows,last,u,hits[-1][1],pose,guard,None)
                     rec['hurt'].append(round((u-last)*1000))
                     break
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { weapons, scene } from './harness.mjs'
 import {
   records,
@@ -75,6 +75,28 @@ if (!selected) {
   assert.equal(starters.length, 146)
 }
 if (process.argv.includes('--report') && !failed.length && !quick && !selected) {
+  const previous = new Map(
+    JSON.parse(readFileSync(new URL('pending907.json', import.meta.url))).map(([a, b, mask]) => [
+      a + '-' + b,
+      mask,
+    ]),
+  )
+  const gained = [],
+    lost = [],
+    newBlocks = [],
+    cleared = []
+  for (const { edge, normal, guards } of cases) {
+    if (edge.limited) continue
+    const key = edge.id + '-' + edge.next.id
+    const old = previous.get(key) ?? 0
+    const dual = normal.some((r) => r.first > 0 && r.second > 0)
+    if (dual && old & 1) gained.push(key)
+    if (!dual && !(old & 1)) lost.push(key)
+    if (guards[0].hitGuard && !(old & 2)) newBlocks.push(key)
+    if (!guards[0].hitGuard && old & 2) cleared.push(key)
+  }
+  const describe = (rows) =>
+    rows.length + ' 组' + (rows.length ? '（' + rows.join('、') + '）' : '')
   const lines = [
     '# 9.07 九武器连招与防御测试',
     '',
@@ -97,6 +119,18 @@ if (process.argv.includes('--report') && !failed.length && !quick && !selected) 
       ' |',
     '',
     '后招无伤害包括位移、变式、增益和未碰到目标等情况。被挡列只计前招已命中、后招第一次接触被正常格挡的案例。破防招可在对方已防御时继续扣血。测试结果描述网页在这些条件下的行为，不能据此认定原版每个组合都能或都不能防御。',
+    '',
+    '与 1372a5b 相比，双中新增 ' +
+      describe(gained) +
+      '，减少 ' +
+      describe(lost) +
+      '。24 单位最早接招时，首触被挡新增 ' +
+      describe(newBlocks) +
+      '，减少 ' +
+      describe(cleared) +
+      '。',
+    '',
+    '522-456 和 522-523 原先将切招当帧的伤害算进了上一招，这两项修正了统计。299 和 470 击飞对手后不再额外推挤，473 按连续三次范围命中核对。更多起距和原版采样见[连招位移复测](连招位移复测.md)。',
     '',
     '## 空中 A',
     '',
