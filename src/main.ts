@@ -11,12 +11,14 @@ import {
   diff,
   clamp,
   Fighter,
+  PracticeGuard,
   separate,
   effects,
   endingDuration,
   tickEnding,
 } from './combat'
 const $ = (s: string) => document.getElementById(s)!
+const practiceGuard = new PracticeGuard()
 const defaults = {
   id: 0,
   weapon: 2,
@@ -49,6 +51,7 @@ let mode = 'home',
   player: Fighter,
   rival: Fighter,
   dummyGuard = false,
+  reactOnHit = false,
   training = false
 let yaw = 0,
   followYaw = 0,
@@ -175,6 +178,7 @@ function emit(type, x) {
   }
   if (type === 'hit') {
     if (x.other === rival) {
+      if (training && reactOnHit && !x.blocked && x.amount > 0) practiceGuard.hit(rival.id)
       if (!locked && rival.hp > 0 && targetVector().length() <= releaseRange) setTarget(true)
       if (lastContact && player.chain > 1 && !x.blocked) {
         priorDistances.push(impactDistance)
@@ -735,7 +739,7 @@ function home() {
   rival?.dispose()
   rival = null
   mode = 'home'
-  dummyGuard = false
+  dummyGuard = reactOnHit = false
   death = 0
   $('hud').hidden = true
   $('home').hidden = false
@@ -754,7 +758,8 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   lastContact = lastCast = lastInput = ''
   trackingReaction = false
   castTime = 0
-  if (!training || !practice) dummyGuard = false
+  if (!training || !practice) dummyGuard = reactOnHit = false
+  practiceGuard.reset()
   training = practice
   mode = 'play'
   elapsed = dummyWait = death = shake = freeze = 0
@@ -900,8 +905,8 @@ function tick() {
     second.guardVariant = (net.frame + 2) % 4
   }
   if (training) {
-    ai.guard = dummyGuard
-    if (rival.prone && player.state !== 'attack') ai.command = 'light'
+    ai.guard = reactOnHit ? practiceGuard.tick() : dummyGuard
+    if (!reactOnHit && rival.prone && player.state !== 'attack') ai.command = 'light'
   }
   const before = player.wi
   if (!net) player.locked = locked
@@ -936,6 +941,7 @@ function tick() {
   if (training && rival.hp === 0 && (dummyWait += dt) >= 1.5) {
     rival.reset(rival.p.x, rival.p.y, rival.face)
     rival.rage = 0
+    practiceGuard.reset()
     dummyWait = 0
   }
   if (!training && (player.hp === 0 || rival.hp === 0 || clock <= 0)) {
@@ -1040,7 +1046,11 @@ function hud() {
     $('skill'),
     (player.rage >= data.rules.ultimateCost ? '满怒 · R ' + player.weapon.names[2] + '　' : '') +
       (training
-        ? '累计伤害 ' + player.damage + '　T 复位满怒　G ' + (dummyGuard ? '解除格挡' : '陪练格挡')
+        ? '累计伤害 ' +
+          player.damage +
+          '　T 复位满怒　G ' +
+          (dummyGuard ? '解除格挡' : '陪练格挡') +
+          (reactOnHit ? '　B 取消受击转防' : '　B 受击转防')
         : ''),
   )
   const seq = directions.active(performance.now())
@@ -1222,7 +1232,16 @@ function events() {
       lastInput = c.replace('Key', '')
       directions.clear()
     }
+    if (c === 'KeyB' && training) {
+      dummyGuard = false
+      reactOnHit = !reactOnHit
+      practiceGuard.reset()
+      tip(reactOnHit ? '陪练受击后尝试格挡' : '已关闭受击转防')
+      return
+    }
     if (c === 'KeyG' && training) {
+      reactOnHit = false
+      practiceGuard.reset()
       dummyGuard = !dummyGuard
       tip(dummyGuard ? '陪练开始格挡' : '陪练解除格挡')
       return

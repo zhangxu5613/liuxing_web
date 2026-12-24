@@ -38,6 +38,7 @@ export const {
   Directions,
   data,
   Fighter,
+  PracticeGuard,
   effects,
   endingDuration,
   tickEnding,

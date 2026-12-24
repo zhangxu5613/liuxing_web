@@ -18,7 +18,7 @@
     "build:tox": "cd net && go build -trimpath -o ../meteor-tox .",
     "test:weapons": "node tools/stun.mjs && node tools/weapons907.mjs",
     "report:models": "node tools/model-page.mjs",
-    "test:vm907": "node tools/vm907/regression.mjs",
+    "test:vm907": "node tools/vm907/regression.mjs && node tools/vm907/practice.mjs",
     "compare:vm907": "node tools/vm907/compare.mjs",
     "report:vm907": "node tools/vm907/report.mjs"
   },

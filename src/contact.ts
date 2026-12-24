@@ -15,6 +15,12 @@ const solidBounds = parts.map(({ v }) => new T.Box3().setFromPoints(v.map((p) =>
 // The oversized hbat box extends beyond the end of the grip. Keep the
 // original edge reach, but the empty space past the pommel cannot strike.
 boxes[2].max.y = solidBounds[2].max.y
+// Only used to decide whether a grazing cut has cleared the body.
+// A hit still requires the original, unexpanded box to intersect the skin.
+const exitBounds = boxes.map((box) => {
+  const size = box.getSize(new V())
+  return box.clone().expandByScalar(Math.max(size.x, size.z))
+})
 const tri = new T.Triangle()
 const at = new V(),
   q = new T.Quaternion(),
@@ -109,6 +115,7 @@ export class WeaponSensor {
     old: T.Quaternion,
     rotation: T.Quaternion,
     active = true,
+    grazingCut = false,
   ) {
     if (this.target !== rig) {
       this.target = rig
@@ -145,6 +152,11 @@ export class WeaponSensor {
       }
       // Keep a single sweep through a torso and its limbs latched while
       // there is no separating plane, even on substeps between triangles.
+      if (!p && inside && active && grazingCut && this.current.separated) {
+        // On a shallow pass the tip can lose the surface for a substep.
+        // Require clearance by one blade width before rearming the sweep.
+        this.current.test(exitBounds[weapon], continuous ? this.previous : undefined, t)
+      }
       inside = !!p || (weapon >= 2 && active && inside && !this.current.separated)
     }
     this.touching = inside

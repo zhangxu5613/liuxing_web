@@ -63,9 +63,14 @@ for (const row of subset(openers).filter((r) => r.w === 6 && r.air && !r.seq && 
 const starters = subset(openers).map((row) => {
   const results = [attempt(row, 24, 0, false), attempt(row, 24, 0, true)]
   if (row.air && !row.seq) {
-    for (const delay of [6, 20, 31]) results.push(attempt(row, 24, 0, false, delay))
-    assert.ok(results[0].first > 0, 'air A did not hit on descent ' + resolveLabel(row))
-    console.log('air A', row.w, row.f, row.id, results[0].first / 10, 'HP')
+    for (const delay of [6, 20, 31, 35]) results.push(attempt(row, 24, 0, false, delay))
+    // The two suspended cuts pass overhead at frame 27. Check the
+    // miss as well as the late hit, keeping the standard run unchanged.
+    if (row.id === 245 || row.id === 478) {
+      assert.equal(results[0].first, 0, 'early air A ' + resolveLabel(row))
+      assert.equal(results[5].first, row.id === 245 ? 30 : 40, resolveLabel(row))
+    } else assert.ok(results[0].first > 0, 'air A did not hit on descent ' + resolveLabel(row))
+    console.log('air A', row.w, row.f, row.id, 'frames 27 / 35', results[0].first / 10, results[5].first / 10)
   }
   return { row, results }
 })
@@ -136,8 +141,8 @@ if (process.argv.includes('--report') && !failed.length && !quick && !selected) 
     '',
     '单招测试从对应形态、距离 24 开始，每列按跳起后不同模拟帧数点击攻击。另测了乾坤刀从持刀切至持枪再跳起，切换动作会将目标推远，该次空踢落空。格内为该招连同自动段的总伤害。另以鼠标和 J 测试所有兵器的短跳、高跳、二段跳及空中多段平攻，共 108 条输入路径。',
     '',
-    '| 武器 | 空中平攻 | 6 帧 | 20 帧 | 27 帧 | 31 帧 |',
-    '|---|---|---:|---:|---:|---:|',
+    '| 武器 | 空中平攻 | 6 帧 | 20 帧 | 27 帧 | 31 帧 | 35 帧 |',
+    '|---|---|---:|---:|---:|---:|---:|',
     ...starters
       .filter((x) => x.row.air && !x.row.seq)
       .map(
@@ -146,7 +151,7 @@ if (process.argv.includes('--report') && !failed.length && !quick && !selected) 
           [
             weapons[r.w].name + style(r.w, r.f),
             label(r.id),
-            ...[2, 3, 0, 4].map((j) => v[j].first / 10),
+            ...[2, 3, 0, 4, 5].map((j) => v[j].first / 10),
           ].join(' | ') +
           ' |',
       ),

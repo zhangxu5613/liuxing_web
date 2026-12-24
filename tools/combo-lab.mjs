@@ -7,6 +7,7 @@ import {
   listFor,
   skies,
   Directions,
+  PracticeGuard,
   duel,
   idle,
   V,
@@ -121,6 +122,7 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false,
   const { w, id, next, limited } = row
   const { a, b, step, end } = duel(0, w, d)
   const description = resolveLabel(row) + ' d=' + d + ' phase=' + phase
+  const npc = take?.practiceGuard && defend ? new PracticeGuard() : null
   const defenderAim = take ? (take.spawn[4] * Math.PI) / 180 : Math.PI
   if (take) {
     const [ax, ay, bx, by] = take.spawn
@@ -203,6 +205,7 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false,
       }
     }
     if (!e.blocked && part === 0) {
+      npc?.hit(b.id)
       active = true
       lastHit = frame
       guardAt = null
@@ -221,6 +224,7 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false,
           : defend && active
             ? block
             : idle
+    if (npc && !npc.tick() && response === block) response = idle
     // Reproduce an observed roll / rise with ordinary inputs. Do not move
     // the receiver or force the simulated state if the timing differs.
     if (take && started != null) {
@@ -249,7 +253,14 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false,
     // then lock on for the follow-up. Only the ordinary aim input changes.
     const openRear = d < 0 && started == null
     if (d < 0) a.locked = !openRear
-    step(cmd, response, false, openRear ? 0 : Math.atan2(b.p.x - a.p.x, b.p.y - a.p.y))
+    // The native yaw uses -Y as zero. A direct rush can start just
+    // off-axis. Supply its recorded aim only on the opener and let the
+    // engine resolve all subsequent heading changes and collisions.
+    const heading =
+      take?.facing && !started && row.id === 556 && row.route?.length === 1
+        ? Math.PI - (take.facing[0] * Math.PI) / 180
+        : Math.atan2(b.p.x - a.p.x, b.p.y - a.p.y)
+    step(cmd, response, false, openRear ? 0 : heading)
     if (timeline)
       timeline.push([frame, a.id, b.id, ...position(), b.hpUnits, b.rage, a.rage, a.face, b.face])
     if (before !== a.id || (a.time === 0 && a.state === 'attack')) log.push(a.id)

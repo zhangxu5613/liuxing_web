@@ -13,6 +13,23 @@ export const diff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
 export const direction = (a) => new V(Math.sin(a), Math.cos(a), 0)
 export const angle = (p) => Math.atan2(p.x, p.y)
 export const dt = 1 / 60
+
+// Training NPC only. In 230 guarded 9.07 runs with reactions 90–94
+// the median time from HP loss to pose 17 was 675 ms. A held guard
+// can start earlier. Only delay this input, never the fighter's recovery.
+export class PracticeGuard {
+  private remaining = -1
+  reset() {
+    this.remaining = -1
+  }
+  hit(pose: number) {
+    this.remaining = pose >= 90 && pose <= 94 ? Math.round(0.675 / dt) : 0
+  }
+  tick() {
+    if (this.remaining > 0) this.remaining--
+    return this.remaining === 0
+  }
+}
 const { rules } = data
 // Approximate transition overhead in 9.07 MRC snapshots, after counting
 // both POS endpoints. E.g. 103 -> 112 takes about 0.65 s for 16 samples.
@@ -264,6 +281,9 @@ export type Input = {
 export class Fighter {
   locked = true
   private lateralStep = false
+  private verticalJumpAttack = false
+  private closePlant = false
+  chaseLift = false
   closePass = false
   driving = false
   rig: Rig
@@ -542,7 +562,9 @@ export class Fighter {
     this.state = state
     if (!this.free) this.hold = 0
     this.id = id
-    this.closePass = this.driving = this.lateralStep = false
+    this.verticalJumpAttack = state === 'attack' && this.jumps > 0 && this.drift.lengthSq() < 1
+    this.closePlant = false
+    this.chaseLift = this.closePass = this.driving = this.lateralStep = false
     this.secondHeading = this.face
     this.speed = speed
     this.f = this.time = 0
@@ -737,15 +759,20 @@ export class Fighter {
     if (cost === rules.ultimateCost) this.rage = 0
     else this.rage -= cost
     const delta = other.p.clone().sub(this.p)
+    // A direct 556 holds the input heading. Snapping to the centre line
+    // eliminates the side pass even for an off-axis approach.
     this.face =
-      this.locked && delta.length() < w.range + 40 && Math.abs(diff(angle(delta), aim)) < 1.3
+      this.locked &&
+      (id !== 556 || linked) &&
+      delta.length() < w.range + 40 &&
+      Math.abs(diff(angle(delta), aim)) < 1.3
         ? angle(delta)
         : aim
     this.origin = entry(id)
     if (this.bonus(10) && id !== 535) this.buffs.delete(10)
-    // The spear's turning strike aligns its striking side. Sword 267,
-    // dagger 343 and knuckles 419 keep their facing and cut behind them.
-    if (this.locked && id === 287) this.face += Math.PI
+    // P07 shows a turning opener. On linked 279/280/285 → 287 the
+    // native heading stays forward while the rig draws the spear back.
+    if (this.locked && id === 287 && !linked) this.face += Math.PI
     if (cost) {
       this.emit('note', this.name + ' · ' + names[id])
     }
@@ -758,9 +785,14 @@ export class Fighter {
     // Crossover distances between the near and far samples are estimates.
     // At frontal contact (16) retain the close sweep. Above the roughly
     // 22-unit standing separation, the opening step keeps its initial axis.
+    // The kick can vault a standing opponent. Against a target still
+    // rising or falling from an uppercut, keep pushing on the near side.
+    this.chaseLift = id === 292 && (other.id === 100 || other.id === 118)
     this.lateralStep = !linked && (id === 237 || id === 238) && distance >= 22
+    this.closePlant = id === 282 && !linked && this.verticalJumpAttack && distance < 31
     this.closePass = !linked && id === 309 && distance < 28
-    this.driving = (!linked && id === 300 && distance < 31) || id === 466
+    this.driving =
+      (!linked && id === 300 && distance < 31) || id === 466 || (id === 285 && distance < 25)
     if (transition) {
       this.blendSeconds = transition
       this.span += transition - this.clip.intro
@@ -901,13 +933,18 @@ export class Fighter {
         this.jump += baseAt(this.clip, next).z - baseAt(this.clip, this.f).z
       }
       const air = rules.jump
-      // Gravity acts during the entry blend. The swing itself follows
-      // relative AMB height until recovery.
+      // Vertical-jump traces keep the captured arc during these swings.
+      // A running jump retains its own momentum. Launch chains suspend
+      // gravity only after their transition.
       // Never hold a dive (252/256/559) or extend a finished contact window.
       const suspended =
-        this.liftChain &&
-        [245, 246, 247, 465, 479].includes(this.id) &&
-        this.time + 1e-8 >= this.blendSeconds &&
+        ((this.liftChain &&
+          [245, 246, 247, 465, 479].includes(this.id) &&
+          this.time + 1e-8 >= this.blendSeconds) ||
+          (aerial &&
+            !this.liftChain &&
+            this.verticalJumpAttack &&
+            [226, 228, 245, 246, 282, 318, 465, 478].includes(this.id))) &&
         this.time + 1e-8 < this.span
       if (suspended) this.vz = 0
       else this.vz -= dt * air.gravity
@@ -1062,6 +1099,22 @@ export class Fighter {
       // travel 44–46 units from idle. 255 travels 62, linked 249 only 3.
       if (this.locked) {
         if (this.lateralStep) movement.multiplyScalar(1.12)
+        if (this.id === 240 && !this.linkedEntry) movement.multiplyScalar(1.18)
+        if (this.id === 275) movement.multiplyScalar(0.53)
+        // The extra stride on 306 occurs after its first active key.
+        if (this.id === 306 && !this.linkedEntry && this.f >= 31) movement.multiplyScalar(1.22)
+        if (this.id === 431 && !this.linkedEntry) movement.multiplyScalar(0.57)
+        if (this.id === 269 && !this.linkedEntry) movement.multiplyScalar(1.7)
+        if (this.id === 465 && !this.linkedEntry) movement.multiplyScalar(0.62)
+        // On a vertical pole plant the spear settles 2–3 units back before
+        // frame 7. In close quarters the linked exit retains about 20
+        // units of retreat. Keep the authored motion on a running dive.
+        if (this.closePlant) {
+          const progress = (key: number) => clamp(key / 7, 0, 1)
+          movement.y += 2.5 * (progress(this.f) - progress(previous))
+          if (this.f >= 12) movement.multiplyScalar(2.6)
+        }
+        if (this.id === 285 && this.driving) movement.multiplyScalar(1.2)
         if (this.id === 464) movement.multiplyScalar(0.55)
         if (this.id === 255) movement.multiplyScalar(1.56)
         if (this.id === 467) movement.multiplyScalar(1.55)
@@ -1083,7 +1136,7 @@ export class Fighter {
           this.id !== 355 &&
           this.id !== 556 &&
           !crossesTarget(this) &&
-          ![374, 375, 270, 273, 292].includes(this.id))
+          (![374, 375, 270, 273, 292].includes(this.id) || this.chaseLift))
       ) {
         const relative = other.p.clone().sub(this.p)
         relative.z = 0
@@ -1092,19 +1145,21 @@ export class Fighter {
         const chasing = followsLaunch(this, other)
         if (!chasing && movement.dot(relative) > 0 && Math.abs(this.jump - other.jump) < 28) {
           const stop =
-            this.id === 359
-              ? 27
-              : this.id >= 352 && this.id <= 354
-                ? 18
-                : normalCut(this.id)
-                  ? bodyGap - 2 * pushSpeed * dt
-                  : this.id === 294
-                    ? bodyGap
-                    : spear
-                      ? 21
-                      : (this.wi >= 3 && this.id !== 253) || thrustStep
-                        ? bodyGap
-                        : 19
+            this.id === 252 && !this.linkedEntry
+              ? 21
+              : this.id === 359
+                ? 27
+                : this.id >= 352 && this.id <= 354
+                  ? 18
+                  : normalCut(this.id)
+                    ? bodyGap - 2 * pushSpeed * dt
+                    : this.id === 294
+                      ? bodyGap
+                      : spear
+                        ? 21
+                        : (this.wi >= 3 && this.id !== 253) || thrustStep
+                          ? bodyGap
+                          : 19
           movement.clampLength(0, Math.max(0, relative.length() - stop))
         }
       }
@@ -1390,6 +1445,12 @@ export class Fighter {
     const sweep = (activeStrike = true) => {
       const pairedOverlap =
         !!this.rig.model.left && (this.sensor.touching || this.leftSensor.touching)
+      // The passing cut of 299 and off-hand sweep of 523 graze a moving
+      // target. The recorded contacts are single impacts on these paths.
+      const grazingCut = this.id === 299 || this.id === 523
+      // Use the visible shaft for a plant and the linked backstroke.
+      // The second 287 interval is the forward thrust (reaction 98).
+      const shaftOnly = this.id === 282 || (this.id === 287 && this.linkedEntry && active === 0)
       const right = this.sensor.sweep(
         partIndex(this.rig.model),
         other.rig,
@@ -1397,7 +1458,8 @@ export class Fighter {
         this.hilt,
         this.oldRotation,
         this.bladeRotation,
-        activeStrike,
+        activeStrike && !shaftOnly,
+        grazingCut,
       )
       if (!this.rig.model.left) return right
       const left = this.leftSensor.sweep(
@@ -1408,6 +1470,7 @@ export class Fighter {
         this.oldLeftRotation,
         this.leftRotation,
         activeStrike,
+        grazingCut,
       )
       return {
         point: right.point ?? left.point,
@@ -1482,7 +1545,9 @@ export class Fighter {
             const bone = this.rig.bones[zone]
             const joint = new V().setFromMatrixPosition(bone.matrixWorld)
             const parent = new V().setFromMatrixPosition(bone.parent.matrixWorld)
-            if (segmentDistance(joint, parent, p) <= radius + 5) {
+            // Use the narrower limb envelope during a fall. Weapon
+            // sweeps and effect boxes still test the moving skin.
+            if (segmentDistance(joint, parent, p) <= radius + (other.state === 'down' ? 2 : 5)) {
               hit = p
               break
             }
@@ -1678,7 +1743,8 @@ export class Fighter {
           if (this.id === 407 || this.id === 408) other.reactionLead = 0.15
         }
       }
-      other.reactionScale = dummy ? 0 : push
+      // The stance change displaces the receiver by ~36, not 30.
+      other.reactionScale = dummy ? 0 : this.id === 431 ? push * 1.2 : push
     }
     // POS090 etc. describe the victim's flash and particles. W07BL
     // chooses a different impact sound for staggers, falls and launches.
@@ -1838,7 +1904,7 @@ export function separate(a: Fighter, b: Fighter, probe?: Probe) {
     [a, b].some(
       (f) =>
         crossesTarget(f) ||
-        (f.id === 292 && f.clip.start + f.f <= f.clip.hits[0][1]) ||
+        (f.id === 292 && !f.chaseLift && f.clip.start + f.f <= f.clip.hits[0][1]) ||
         (f.bladeSpin &&
           f.f + f.clip.start >= f.clip.hits[0][0] &&
           f.f + f.clip.start <= f.clip.hits[0][1]),
