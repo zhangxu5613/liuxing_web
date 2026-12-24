@@ -201,14 +201,33 @@ try {
   const phases = new Set()
   const kickPath = []
   const snapshots = [new Map(), new Map()]
-  // Sample keys against the input number. Simulation ticks may stall while
-  // waiting for the peer, but the local input queue continues to fill.
+  // Sample exactly once per new frame, compare only confirmed results.
+  let checks = 0,
+    didHit = false
   for (const [i, c] of [a, b].entries()) {
     const net = c.g.net
+    const commit = net.commit.bind(net)
+    net.commit = (n, result) => {
+      const state = Array.from(result.state, (row) => Array.from(row))
+      const [first, second] = state
+      if (!i && first[0] === 338 && first[6] > 0) kickPath.push(first.slice(4, 7))
+      if (spear && [293, 294].includes(first[0])) {
+        phases.add(first[0])
+        assert.equal(first[3], 0)
+      }
+      if (first[0] === 305 && second[2] < 2000) didHit = true
+      const other = snapshots[1 - i].get(n)
+      if (other) {
+        assert.deepEqual(state, other, 'confirmed frame ' + n)
+        checks++
+      }
+      snapshots[i].set(n, state)
+      commit(n, result)
+    }
     const next = net.next.bind(net)
     net.next = (sample) =>
       next(() => {
-        const n = net.frame + net.local.length
+        const n = net.frame
         if (!i && n === 136) c.key('KeyX')
         if (!i && n === 163) c.key('KeyX', false)
         if (!i && n === 167) c.press('KeyS')
@@ -231,35 +250,16 @@ try {
         return sample()
       })
   }
-  let checks = 0,
-    didHit = false
   const started = Date.now()
   const until = started + (hosted ? 65000 : 31000)
-  while (Math.min(a.g.net?.frame || 0, b.g.net?.frame || 0) < frameCount) {
+  while (Math.min(a.g.net?.confirmed || 0, b.g.net?.confirmed || 0) < frameCount) {
     if (!a.g.net || !b.g.net || Date.now() > until)
       throw Error(
         'match interrupted ' +
           [a, b].map(({ g, el }) => [g.net?.frame, g.panel, el('reason')?.textContent]),
       )
-    for (const [i, c] of [a, b].entries()) {
-      const n = c.g.net.frame
-      c.turn()
-      if (!c.g.net || c.g.net.frame === n) continue
-      const list = i ? [c.g.b, c.g.a] : [c.g.a, c.g.b]
-      if (!i && list[0].id === 338 && list[0].jump > 0) kickPath.push(list[0].p.clone())
-      if (spear && list[0].castingSpear) {
-        phases.add(list[0].id)
-        assert.equal(list[0].rage, 0)
-      }
-      if (list[0].id === 305 && list[1].hp < 200) didHit = true
-      const state = list.map((f) => [f.id, f.wi, f.hpUnits, f.rage, f.p.x, f.p.y, f.jump, f.face])
-      snapshots[i].set(n, state)
-      const other = snapshots[1 - i].get(n)
-      if (other) {
-        assert.deepEqual(state, other)
-        checks++
-      }
-    }
+    a.turn()
+    b.turn()
     await sleep(16)
   }
   if (hosted) console.log('Simulation time (ms)', Date.now() - started)
@@ -271,8 +271,19 @@ try {
     assert.ok(didHit, 'guest must take damage from SW')
     assert.ok(b.g.a.rage > 0)
     assert.equal(b.g.a.wi, added ? 0 : 2)
-    assert.ok(kickPath.length > 10 && kickPath[0].distanceTo(kickPath[10]) > 5, 'moving air kick')
+    assert.ok(
+      kickPath.length > 10 && Math.hypot(...kickPath[0].map((v, i) => v - kickPath[10][i])) > 5,
+      'moving air kick',
+    )
   }
+  console.log(
+    [a, b].map((c) => [
+      c.g.net.frame,
+      c.g.net.confirmed,
+      c.g.net.corrections,
+      c.g.net.timeline.replayed,
+    ]),
+  )
   console.log(checks, 'matched frames, guest HP', b.g.a.hp, 'rage', b.g.a.rage)
   for (const client of [a, b]) assert.ok(client.document.pointerLockElement === client.canvas)
   if (spear) a.press('Escape')

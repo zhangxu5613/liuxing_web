@@ -11,7 +11,9 @@ const boxes = parts.map(
 )
 // Outside an Attack interval only the visible weapon can keep contact
 // alive. The extra padding of *at would otherwise join successive thrusts.
-const solidBounds = parts.map(({ v }) => new T.Box3().setFromPoints(v.map((p) => new V().fromArray(p))))
+const solidBounds = parts.map(({ v }) =>
+  new T.Box3().setFromPoints(v.map((p) => new V().fromArray(p))),
+)
 // The oversized hbat box extends beyond the end of the grip. Keep the
 // original edge reach, but the empty space past the pommel cannot strike.
 boxes[2].max.y = solidBounds[2].max.y
@@ -94,6 +96,19 @@ export class WeaponSensor {
   reset() {
     this.revision = -1
     this.touching = false
+  }
+  // The next sweep uses only the current surface as its predecessor.
+  // Store coordinates only during a continuous contact interval.
+  checkpoint() {
+    const { revision, touching } = this
+    const pts = revision >= 0 ? this.current?.points : undefined
+    const xyz = pts ? new Float64Array(pts.length * 3) : undefined
+    if (xyz) pts.forEach((p, i) => p.toArray(xyz, 3 * i))
+    return () => {
+      this.revision = revision
+      this.touching = touching
+      if (xyz) this.current.points.forEach((p, i) => p.fromArray(xyz, 3 * i))
+    }
   }
   // Reuse the current skinned vertices when both the weapon and an
   // authored Attack_Box are active. An effect never latches a blade hit.

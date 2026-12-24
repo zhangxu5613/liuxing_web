@@ -452,6 +452,71 @@ export class Fighter {
       m.material.dispose()
     }
   }
+  // One-shot restore for speculative online frames. Pose blending and
+  // swept contacts depend on the previous skeleton, not just the pose ID.
+  // Keep GPU resources out of the snapshot. Effects sample their tracks
+  // again in sync() when the corrected frame is executed.
+  checkpoint() {
+    const r = this.rig
+    const { form, last, blend, revision } = r
+    const restorePose = r.capturePose()
+    const groupPosition = r.group.position.clone()
+    const rotation = r.group.rotation.z
+    const restoreRight = this.sensor.checkpoint(),
+      restoreLeft = this.leftSensor.checkpoint()
+    const { wi, id } = this
+    const state: object = {
+      ...this,
+      p: this.p.clone(),
+      previousPosition: this.previousPosition.clone(),
+      drift: this.drift.clone(),
+      roll: this.roll.clone(),
+      bladeRotation: this.bladeRotation.clone(),
+      oldRotation: this.oldRotation.clone(),
+      leftRotation: this.leftRotation.clone(),
+      oldLeftRotation: this.oldLeftRotation.clone(),
+      hilt: this.hilt.clone(),
+      oldHilt: this.oldHilt.clone(),
+      tip: this.tip.clone(),
+      oldTip: this.oldTip.clone(),
+      edge: this.edge.clone(),
+      oldEdge: this.oldEdge.clone(),
+      leftHilt: this.leftHilt.clone(),
+      oldLeftHilt: this.oldLeftHilt.clone(),
+      hits: new Set(this.hits),
+      buffs: new Map(Array.from(this.buffs, ([k, v]) => [k, { ...v }] as const)),
+    }
+    const current = this.poseFx?.clip,
+      tail = this.lingering?.clip,
+      blade = !!this.bladeFinish
+    return () => {
+      const sameWeapon = r.weapon === wi && r.form === form
+      const pose = (old: PoseFx | undefined, clip: any) => {
+        if (sameWeapon && old?.clip === clip) return old
+        old?.dispose()
+        return clip ? new PoseFx(r, clip) : undefined
+      }
+      if (!sameWeapon) r.equip(wi, form)
+      const poseFx = pose(this.poseFx, current),
+        lingering = pose(this.lingering, tail)
+      let bladeFinish = this.bladeFinish
+      if (bladeFinish && (!blade || !sameWeapon || this.id !== id)) {
+        bladeFinish.dispose()
+        bladeFinish = undefined
+      }
+      if (blade && !bladeFinish) bladeFinish = new BladeFinisher(r)
+      const spear = this.spear
+      Object.assign(this, state, { poseFx, lingering, bladeFinish, spear })
+      if (spear) spear.root.visible = this.castingSpear
+      Object.assign(r, { last, blend, revision })
+      r.group.position.copy(groupPosition)
+      r.group.rotation.z = rotation
+      restorePose()
+      r.group.updateMatrixWorld(true)
+      restoreRight()
+      restoreLeft()
+    }
+  }
   reset(x, y, face) {
     this.p.set(x, y, floor(x, y))
     this.previousPosition.copy(this.p)
@@ -1419,7 +1484,7 @@ export class Fighter {
         move.clone().multiplyScalar(dt * rules.walkSpeed[walk] * ((this.bonus(5) || 100) / 100)),
       )
   }
-  check(other: Fighter, probe?: Probe) {
+  check(other: Fighter, probe?: Probe, replay = false, afterConfirm?: (() => void)[]) {
     const dummy = probe === 'stationary-test-target'
     if (this.state !== 'attack' || this.enteringAction || other.hp <= 0) return
     const frame = this.clip.start + this.f
@@ -1431,14 +1496,29 @@ export class Fighter {
     }
     const spin = this.id === 293,
       thrust = this.id === 294
-    for (const [from, to, duration, r, g, b] of this.clip.drags) {
-      if (this.f > 0 && frame >= from && frame < to + 1) {
-        if (spin || thrust)
-          streak(this.oldEdge, this.oldTip, this.edge, this.tip, (r << 16) | (g << 8) | b, duration)
-        else
-          streak(this.oldHilt, this.oldTip, this.hilt, this.tip, (r << 16) | (g << 8) | b, duration)
+    if (!replay)
+      for (const [from, to, duration, r, g, b] of this.clip.drags) {
+        if (this.f > 0 && frame >= from && frame < to + 1) {
+          if (spin || thrust)
+            streak(
+              this.oldEdge,
+              this.oldTip,
+              this.edge,
+              this.tip,
+              (r << 16) | (g << 8) | b,
+              duration,
+            )
+          else
+            streak(
+              this.oldHilt,
+              this.oldTip,
+              this.hilt,
+              this.tip,
+              (r << 16) | (g << 8) | b,
+              duration,
+            )
+        }
       }
-    }
     // A change of POS interval is not an exit. Keep observing an
     // existing overlap until the weapon actually clears the target.
     const touching = () => this.sensor.touching || this.leftSensor.touching
@@ -1675,7 +1755,9 @@ export class Fighter {
       const edge = other.tip.clone().sub(other.hilt)
       const u = clamp(hit.clone().sub(other.hilt).dot(edge) / (edge.lengthSq() || 1), 0, 1)
       hit = other.hilt.clone().addScaledVector(edge, u)
-      guardFlash(hit, other.clip.flash)
+      const flash = other.clip.flash
+      if (afterConfirm) afterConfirm.push(() => guardFlash(hit, flash))
+      else guardFlash(hit, flash)
     } else if ((!other.castingUltimate || !other.hp) && pose >= 103 && pose <= 106) {
       // A horizontal launch can interrupt a vertical one. Keep the victim
       // at the contact height so the impact cannot teleport them to the floor.
@@ -1752,7 +1834,8 @@ export class Fighter {
     if (impact && other.id === pose && !other.castingUltimate) {
       other.poseFx = new PoseFx(other.rig, impact)
       other.poseFx.update(0)
-    } else spark(hit, blocked)
+    } else if (afterConfirm) afterConfirm.push(() => spark(hit, blocked))
+    else spark(hit, blocked)
     this.emit(
       'sound',
       impact?.sound ??

@@ -1,7 +1,10 @@
+import type { Buttons } from './timeline'
 import { canTarget, releaseRange, rimPitch, sideAngle } from './target'
 import { skies, forms, listFor, formLight } from './commands'
 import {
   Match,
+  combatState,
+  type FrameResult,
   durationLabel,
   durations,
   type Loadout,
@@ -191,7 +194,18 @@ function place(el, point) {
   el.style.top = (1 - p.y) * 50 + '%'
   el.hidden = p.z > 1 || p.z < 0
 }
+// Do not play a hit, spend a hit-stop twice or announce a win based on
+// a prediction that the next packet could invalidate.
+let pendingEvents: FrameResult['effects'] | undefined
+let resimulating = false
 function emit(type, x) {
+  if (!pendingEvents) return present(type, x)
+  if (type === 'hit') freeze = x.blocked ? 3 * dt : 0
+  if (type === 'tech') {
+    if (!resimulating) present(type, x)
+  } else pendingEvents.push(() => present(type, x))
+}
+function present(type, x) {
   if (type === 'sound') return sound(x)
   if (type === 'tech') {
     lastCast = x
@@ -222,7 +236,7 @@ function emit(type, x) {
         (x.blocked ? '格挡' : x.amount ? '扣血 ' + x.amount : '扣怒 ' + x.rageLost)
     }
     shake = x.spin ? 0.28 : x.blocked ? 1.55 : 1.25
-    freeze = x.blocked ? 3 * dt : 0
+    if (!match?.playing) freeze = x.blocked ? 3 * dt : 0
     if (!x.spin && !x.blocked && x.other === player)
       $('flash').animate([{ opacity: 0.8 }, { opacity: 0 }], 260)
     const el = document.createElement('span')
@@ -498,6 +512,9 @@ function connectRoom(request: RoomRequest) {
     begin(true, me.weapon)
   }
   match = new Match(host, me, request, {
+    save: saveFrame,
+    simulate: onlineFrame,
+    background: backgroundTick,
     room(code) {
       if (manual) practice(code)
     },
@@ -927,6 +944,7 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   training = practice
   mode = 'play'
   elapsed = dummyWait = death = shake = freeze = 0
+  heldDuringStop = undefined
   locked = !solo() && (opt.lock === 2 ? !practice : !!opt.lock)
   const guest = opponent && !match.host
   countdown = opponent ? 120 : 0
@@ -1048,31 +1066,84 @@ function tick() {
     if (death <= 0) finish()
     return
   }
+  if (match?.playing) {
+    match.next(() => encodeInput(control(), locked))
+    return
+  }
   if (freeze > 0) {
     freeze -= dt
     return
   }
-  const net = match?.playing ? match : undefined
-  const pair = net?.next(() => encodeInput(control(), locked))
-  if (net && !pair) return
+  step()
+}
+type Pair = [Buttons, Buttons]
+let heldDuringStop: Pair | undefined
+function saveFrame() {
+  const restoreA = player.checkpoint(),
+    restoreB = rival.checkpoint()
+  const at = elapsed,
+    left = clock,
+    start = countdown,
+    stop = freeze,
+    held = heldDuringStop
+  return () => {
+    restoreA()
+    restoreB()
+    elapsed = at
+    clock = left
+    countdown = start
+    freeze = stop
+    heldDuringStop = held
+  }
+}
+function carry(from: Buttons, to: Buttons): Buttons {
+  return [to[0], to[1], to[2], to[3], to[4], from[5] || to[5], from[6] || to[6]]
+}
+function onlineFrame(frame: number, local: Buttons, remote: Buttons, replay: boolean): FrameResult {
+  const effects: FrameResult['effects'] = []
+  const net = match!
+  resimulating = replay
+  pendingEvents = effects
+  try {
+    if (player.hp > 0 && rival.hp > 0 && clock > 0) {
+      const pair: Pair = heldDuringStop
+        ? [carry(heldDuringStop[0], local), carry(heldDuringStop[1], remote)]
+        : [local, remote]
+      if (freeze > 0) {
+        freeze -= dt
+        heldDuringStop = pair
+      } else {
+        heldDuringStop = undefined
+        step(pair, frame)
+      }
+    }
+  } finally {
+    pendingEvents = undefined
+    resimulating = false
+  }
+  const order = net.host ? [player, rival] : [rival, player]
+  return { state: order.map(combatState), effects, ended: !player.hp || !rival.hp || clock <= 0 }
+}
+function step(pair?: Pair, frame = 0) {
+  const net = pair ? match : undefined
   if (countdown > 0) {
     countdown--
-    if (!countdown) {
+    if (!countdown && !resimulating) {
       clearInput()
-      emit('note', '出阵')
+      present('note', '出阵')
     }
     return
   }
   elapsed += dt
-  notes -= dt
+  if (!resimulating) notes -= dt
   if (!training) clock -= dt
   const human = pair ? decodeInput(pair[0], player, rival) : control()
   const ai = pair ? decodeInput(pair[1], rival, player) : rival.ai(player, training ? 0 : opt.level)
   const [first, second] = net && !net.host ? [rival, player] : [player, rival]
   if (net) {
     // Both peers advance and resolve simultaneous contacts in host order.
-    first.guardVariant = net.frame % 4
-    second.guardVariant = (net.frame + 2) % 4
+    first.guardVariant = frame % 4
+    second.guardVariant = (frame + 2) % 4
   }
   if (training) {
     ai.guard = reactOnHit ? practiceGuard.tick() : dummyGuard
@@ -1086,10 +1157,15 @@ function tick() {
   // Acquire after the opening move has taken its heading. This also
   // covers a frontal attack that misses. A hit from the side is handled
   // separately in emit(). Invalid inputs do not change the camera.
-  if (!locked && player.state === 'attack' && player.time === 0 && human.command) acquire()
-  if (previousPose !== player.id && (player.state === 'attack' || data.moves[previousPose]?.combat))
+  if (!resimulating && !locked && player.state === 'attack' && player.time === 0 && human.command)
+    acquire()
+  if (
+    !resimulating &&
+    previousPose !== player.id &&
+    (player.state === 'attack' || data.moves[previousPose]?.combat)
+  )
     directions.clear()
-  if (before !== player.wi) {
+  if (!resimulating && before !== player.wi) {
     lastCast = ''
     castTime = 0
     directions.clear()
@@ -1102,16 +1178,14 @@ function tick() {
   separate(first, second)
   if (training && (rival.state === 'guard' || rival.state === 'idle'))
     bodyPush += Math.hypot(rival.p.x - x, rival.p.y - y)
-  if (trackingReaction) {
+  if (trackingReaction && !resimulating) {
     impactDistance = Math.hypot(rival.p.x - impactOrigin.x, rival.p.y - impactOrigin.y)
     if (rival.free || rival.prone || rival.state === 'dead') trackingReaction = false
   }
   player.sync()
   rival.sync()
-  first.check(second)
-  second.check(first)
-  net?.verify(first, second)
-  if (net && net !== match) return
+  first.check(second, undefined, resimulating, pendingEvents)
+  second.check(first, undefined, resimulating, pendingEvents)
   if (training && rival.hp === 0 && (dummyWait += dt) >= 1.5) {
     rival.reset(rival.p.x, rival.p.y, rival.face)
     rival.rage = 0
@@ -1119,8 +1193,12 @@ function tick() {
     dummyWait = 0
   }
   if (!training && (player.hp === 0 || rival.hp === 0 || clock <= 0)) {
-    death = endingDuration(player, rival)
-    win = player.hp === rival.hp ? '平' : player.hp > rival.hp ? '胜' : '负'
+    const end = () => {
+      death = endingDuration(player, rival)
+      win = player.hp === rival.hp ? '平' : player.hp > rival.hp ? '胜' : '负'
+    }
+    if (pendingEvents) pendingEvents.push(end)
+    else end()
   }
 }
 function view(t, instant = false) {
@@ -1298,7 +1376,17 @@ function hud() {
   if (debug)
     $('stats').textContent =
       Math.round(fps) +
-      ' FPS\nPose ' +
+      ' FPS' +
+      (match?.playing
+        ? '\n往返 ' +
+          Math.round(match.rtt) +
+          ' ms　待确认 ' +
+          (match.frame - match.confirmed) +
+          ' 帧　回算 ' +
+          match.corrections +
+          ' 次'
+        : '') +
+      '\nPose ' +
       player.id +
       '  /  ' +
       player.state +
@@ -1422,6 +1510,11 @@ function events() {
       return
     }
     if (match?.playing && (c === 'Escape' || c === 'KeyP')) return networkBack()
+    if (c === 'F3' && mode === 'play' && !panel) {
+      e.preventDefault()
+      debug = !debug
+      return
+    }
     if (match?.playing && countdown > 0) return
     if (c === 'Escape' || c === 'KeyP') {
       if (panel === 'end') return
@@ -1454,8 +1547,8 @@ function events() {
       return
     }
     if (mode !== 'play' || death) return
-    if (code || c === 'F3') e.preventDefault()
-    gameDown(c === 'F3' ? c : code)
+    if (code) e.preventDefault()
+    gameDown(code)
   })
   function gameDown(c: string) {
     if (!c || countdown) return
@@ -1493,7 +1586,6 @@ function events() {
       return
     }
     if (c === 'KeyT' && training) return begin(true, player.wi)
-    if (c === 'F3') debug = !debug
     if (c === 'KeyQ') {
       if (locked) {
         setTarget(false)
@@ -1558,15 +1650,39 @@ function events() {
     else if (!panel) pause()
   })
   window.addEventListener('pagehide', leaveRoom)
-  document.addEventListener('visibilitychange', audio)
+  document.addEventListener('visibilitychange', () => {
+    audio()
+    if (document.hidden && match?.playing) release()
+    backgroundTime = performance.now()
+  })
 }
 let last = 0,
   accum = 0,
   time = 0
+// Browsers may stop requesting animation frames in a background tab.
+// Drive only elapsed, peer-supplied ticks from the socket in that case.
+// No synthetic attacks or rendered frames, and no unbounded catch-up loop.
+let backgroundTime = performance.now()
+function backgroundTick() {
+  const now = performance.now()
+  backgroundTime = Math.max(backgroundTime, now - 1000)
+  for (
+    let i = 0;
+    i < 6 && match?.playing && !death && match.behind > 0 && now - backgroundTime >= 1000 * dt;
+    i++
+  ) {
+    backgroundTime += 1000 * dt
+    tick()
+  }
+}
 function loop(ms) {
   const t = Math.min(0.1, (ms - last) / 1000)
   last = ms
   fps += (1 / Math.max(t, 0.001) - fps) * 0.06
+  if (document.hidden && match?.playing && !death) {
+    requestAnimationFrame(loop)
+    return
+  }
   if (!panel || mode === 'home') {
     time += t
     if (mode === 'home') {
@@ -1578,6 +1694,9 @@ function loop(ms) {
         tick()
         accum -= dt
       }
+      // A short render stall must not put this browser permanently behind.
+      // Only catch up to input frames the peer has actually sent.
+      for (let i = 0; i < 3 && match?.playing && !death && match.behind > 2; i++) tick()
       if (rival) {
         effects(t)
         view(t)

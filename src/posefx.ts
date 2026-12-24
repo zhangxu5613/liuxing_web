@@ -167,7 +167,7 @@ export class PoseFx {
   volumes: Layer[]
   constructor(
     public rig: Rig,
-    clip,
+    readonly clip,
   ) {
     const sockets = new Map<string, T.Object3D>(rig.bones.map((b) => [b.name.toLowerCase(), b]))
     sockets.set('d_wpnrs', rig.blade)

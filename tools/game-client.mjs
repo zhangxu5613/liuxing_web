@@ -11,6 +11,7 @@ export async function createClient(
   host = 'localhost',
   hosted = false,
   storage = new Map(),
+  socket,
 ) {
   const protocol = hosted ? 'https:' : 'http:'
   const origin = protocol + '//' + host
@@ -72,11 +73,13 @@ export async function createClient(
       }
       pause() {}
     },
-    WebSocket: class extends WebSocket {
-      constructor(url) {
-        super(url, { origin })
-      }
-    },
+    WebSocket:
+      socket ??
+      class extends WebSocket {
+        constructor(url) {
+          super(url, { origin })
+        }
+      },
     setTimeout: () => 0,
     clearTimeout: () => {},
     testAssets: JSON.parse(file('assets/data.json')),

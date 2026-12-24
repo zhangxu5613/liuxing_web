@@ -1,3 +1,4 @@
+import { Timeline, maxPrediction, type Buttons, type Driver } from './timeline'
 import { validPlayerName } from './bindings'
 import { Directions } from './commands'
 import { type Fighter, type Input, angle } from './combat'
@@ -7,9 +8,14 @@ export const durations = [60, 120, 300, 600, 900, 1800, 3600]
 export const durationLabel = (seconds: number) =>
   seconds === 3600 ? '1 小时' : seconds / 60 + ' 分钟'
 export type Loadout = { actor: number; weapon: number; seconds: number; player: string }
-type Events = {
+export type FrameResult = { state: number[][]; effects: (() => void)[]; ended: boolean }
+export function combatState(f: Fighter) {
+  return [f.id, f.wi, f.hpUnits, f.rage, f.p.x, f.p.y, f.jump, f.face, f.strikes]
+}
+type Events = Pick<Driver<FrameResult>, 'save' | 'simulate'> & {
   room: (id: string) => void
   listed: () => void
+  background: () => void
   status: (message: string) => void
   ready: (opponent: Loadout) => void
   stop: (message: string) => void
@@ -19,7 +25,7 @@ export const hosted =
   typeof document !== 'undefined' &&
   document.querySelector('meta[name="meteor-tox"]')?.getAttribute('content') === 'hosted'
 // The animated pose also supplies body contact points on both peers.
-export const version = '907-duel-10'
+export const version = '907-duel-11'
 export type RoomRequest =
   | { action: 'create'; name: string }
   | { action: 'join'; id: string; name: string }
@@ -56,21 +62,24 @@ export async function openRooms(signal: AbortSignal): Promise<OpenRoom[]> {
   )
 }
 
-const maxLead = 12
+const up = new V(0, 0, 1)
 const enc = new TextEncoder()
 const dec = new TextDecoder('utf-8', { fatal: true })
 
 // Both machines decode the very same integers, including their own input.
 // Only buttons and camera directions cross the network, never pose IDs,
 // position updates, damage, or arbitrary changes to another fighter.
-type Buttons = [number, number, number, number, number, string, string]
+
 const rotation = (value: number) => Math.round(10000 * Math.atan2(Math.sin(value), Math.cos(value)))
 export function encodeInput(input: Input, locked: boolean): Buttons {
+  // With a lock, send directions relative to the opponent. This keeps
+  // held inputs constant even as the two fighters circle one another.
+  const move = locked ? input.move.clone().applyAxisAngle(up, input.moveYaw ?? 0) : input.move
   return [
-    Math.round(input.move.x * 10000),
-    Math.round(input.move.y * 10000),
-    rotation(input.moveYaw ?? 0),
-    rotation(input.aim ?? 0),
+    Math.round(move.x * 10000),
+    Math.round(move.y * 10000),
+    locked ? 0 : rotation(input.moveYaw ?? 0),
+    locked ? 0 : rotation(input.aim ?? 0),
     +locked | (Number(!!input.guard) << 1) | (Number(!!input.jumpHeld) << 2),
     input.hop || '',
     input.command || '',
@@ -108,10 +117,13 @@ export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input
       self.rig.form,
     ).command
   }
+  const heading = self.locked ? angle(other.p.clone().sub(self.p)) : aim / 10000
+  const move = new V(x, y, 0).normalize()
+  if (self.locked) move.applyAxisAngle(up, -heading)
   return {
-    move: new V(x, y, 0).normalize(),
-    moveYaw: yaw / 10000,
-    aim: self.locked ? angle(other.p.clone().sub(self.p)) : aim / 10000,
+    move,
+    moveYaw: self.locked ? heading : yaw / 10000,
+    aim: heading,
     guard: !!(flags & 2),
     jumpHeld: !!(flags & 4),
     hop,
@@ -119,11 +131,34 @@ export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input
   }
 }
 
+// Send every change immediately. On a reliable ordered channel, unchanged
+// held controls can be repeated explicitly in the next packet instead of
+// sending sixty small messages per second per player.
+const maxRun = 3
+class SyncError extends Error {}
 export class Match {
   private socket: WebSocket
   private timer: number
-  private local: Buttons[] = []
-  private remote: Buttons[] = []
+  private timeline = new Timeline<FrameResult>()
+  private sentAt = new Float64Array(4 * maxPrediction)
+  private acknowledged = 0
+  private sent = 0
+  private lastSent?: Buttons
+  private receivedKeys?: Buttons
+  rtt = 0
+  get frame() {
+    return this.timeline.frame
+  }
+  get confirmed() {
+    return this.timeline.confirmed
+  }
+  get behind() {
+    return this.timeline.received - this.frame
+  }
+  get corrections() {
+    return this.timeline.rollbacks
+  }
+  private driver: Driver<FrameResult>
   private checks = new Map<number, string>()
   private opened = performance.now()
   private lastPacket = this.opened
@@ -131,7 +166,6 @@ export class Match {
   private finished = false
   private linked = false
   playing = false
-  frame = 0
   link = ''
   get waiting() {
     return performance.now() - this.lastProgress > 400
@@ -142,6 +176,11 @@ export class Match {
     request: RoomRequest,
     private events: Events,
   ) {
+    this.driver = {
+      save: events.save,
+      simulate: events.simulate,
+      commit: (frame, result) => this.commit(frame, result),
+    }
     const protocol = location.protocol === 'https:' ? 'wss://' : 'ws://'
     const path = hosted ? '/liuxing/bridge' : '/bridge'
     const ws = (this.socket = new WebSocket(protocol + location.host + path))
@@ -167,8 +206,12 @@ export class Match {
       try {
         if (typeof data === 'string') this.control(JSON.parse(data))
         else this.receive(JSON.parse(dec.decode(data)))
-      } catch {
-        this.fail('联机数据异常，请确认双方使用相同的游戏版本。')
+      } catch (error) {
+        this.fail(
+          error instanceof SyncError
+            ? error.message
+            : '联机数据异常，请确认双方使用相同的游戏版本。',
+        )
       }
     }
     ws.onerror = ws.onclose = () =>
@@ -249,11 +292,12 @@ export class Match {
       this.events.ready({ actor, weapon, seconds, player })
       return
     }
-    const [tag, n, value] = body
+    const [tag, n, value, ack] = body
     if (
       tag === 'check' &&
       Number.isSafeInteger(n) &&
-      Math.abs(n - this.frame) <= 2 * maxLead &&
+      n > 0 &&
+      Math.abs(n - this.confirmed) <= 2 * maxPrediction &&
       n % 60 === 0 &&
       typeof value === 'string'
     ) {
@@ -262,35 +306,66 @@ export class Match {
     }
     if (
       tag !== 'input' ||
-      n !== this.frame + this.remote.length ||
-      this.remote.length >= 2 * maxLead ||
-      !valid(value)
+      !valid(value) ||
+      !Number.isSafeInteger(ack) ||
+      ack < this.acknowledged ||
+      ack > this.sent
     )
       throw Error()
-    this.remote.push(value)
+    const first = this.timeline.received
+    if (
+      !Number.isSafeInteger(n) ||
+      n < first ||
+      n - first >= maxRun ||
+      (n > first && (!this.receivedKeys || this.receivedKeys[5] || this.receivedKeys[6]))
+    )
+      throw Error()
+    for (let i = first; i < n; i++) this.timeline.receive(i, this.receivedKeys!)
+    this.timeline.receive(n, value)
+    this.receivedKeys = value
+    if (ack > this.acknowledged) {
+      this.acknowledged = ack
+      const sample = this.lastPacket - this.sentAt[(ack - 1) % this.sentAt.length]
+      this.rtt = this.rtt ? this.rtt * 0.875 + sample * 0.125 : sample
+    }
+    if (document.hidden) this.events.background()
   }
   private send(msg: unknown) {
-    if (this.socket.readyState !== 1 || this.socket.bufferedAmount > 65536) throw Error()
-    this.socket.send(enc.encode(JSON.stringify(msg)))
-  }
-  // No prediction of missing attacks. A stall stops the simulation and
-  // also bounds how much input can accumulate while a peer is behind.
-  next(sample: () => Buttons): [Buttons, Buttons] | undefined {
-    if (!this.playing || this.finished) return
-    if (this.local.length < maxLead && (this.local.length < 2 || this.remote.length < 2)) {
-      const b = sample()
-      try {
-        this.send(['input', this.frame + this.local.length, b])
-      } catch {
-        this.fail('输入未能发送，对战已中止。')
-        return
-      }
-      this.local.push(b)
+    if (this.finished) return
+    try {
+      if (this.socket.readyState !== 1 || this.socket.bufferedAmount > 65536) throw Error()
+      this.socket.send(enc.encode(JSON.stringify(msg)))
+    } catch {
+      throw new SyncError('联机数据未能发送，请检查网络连接。')
     }
-    if (!this.remote.length || !this.local.length) return
-    this.lastProgress = performance.now()
-    this.frame++
-    return [this.local.shift()!, this.remote.shift()!]
+  }
+  private transmit(index: number, keys: Buttons) {
+    this.sentAt[index % this.sentAt.length] = performance.now()
+    this.send(['input', index, keys, this.timeline.received])
+    this.sent = index + 1
+    this.lastSent = keys
+  }
+  next(sample: () => Buttons) {
+    if (!this.playing || this.finished) return
+    try {
+      const advanced = this.timeline.advance(this.driver, (index) => {
+        const keys = sample()
+        const same =
+          this.lastSent && !keys[5] && !keys[6] && keys.every((v, i) => v === this.lastSent[i])
+        if (
+          !same ||
+          index - this.sent >= maxRun - 1 ||
+          index - this.confirmed >= maxPrediction - 1
+        ) {
+          this.transmit(index, keys)
+        }
+        return keys
+      })
+      if (advanced) this.lastProgress = performance.now()
+    } catch (error) {
+      if (!(error instanceof SyncError)) throw error
+      this.fail(error.message)
+    }
   }
   private compare(frame: number, value: string) {
     const previous = this.checks.get(frame)
@@ -299,31 +374,35 @@ export class Match {
       return
     }
     this.checks.delete(frame)
-    if (previous !== value) this.fail('双方战斗状态不一致，已中止本局。请确认游戏版本一致。')
+    if (previous !== value)
+      throw new SyncError('双方战斗状态不一致，已中止本局。请确认游戏版本一致。')
   }
-  verify(a: Fighter, b: Fighter) {
-    if (this.frame % 60 || this.finished) return
-    const state = [a, b]
-      .map((f) =>
+  private commit(frame: number, result: FrameResult) {
+    if (this.finished) return
+    // A lethal frame can fall between two heartbeats. The winner must
+    // flush its last held input before it stops sampling new keys.
+    if (result.ended && frame > this.sent) this.transmit(frame - 1, this.lastSent!)
+    for (const effect of result.effects) effect()
+    // Check only frames for which both sides have supplied real inputs.
+    if (frame % 60 || frame <= 120) return
+    const state = result.state
+      .map(([id, wi, hp, rage, x, y, jump, face, strikes]) =>
         [
-          f.id,
-          f.wi,
-          f.hpUnits,
-          f.rage,
-          Math.round(f.p.x * 10),
-          Math.round(f.p.y * 10),
-          Math.round(f.jump * 10),
+          id,
+          wi,
+          hp,
+          rage,
+          Math.round(x * 10),
+          Math.round(y * 10),
+          Math.round(jump * 10),
+          Math.round(face * 1000),
+          strikes,
         ].join(','),
       )
       .join('/')
-    try {
-      this.send(['check', this.frame, state])
-    } catch {
-      this.fail('状态同步失败')
-      return
-    }
-    this.compare(this.frame, state)
-    if (this.checks.size > 2) this.fail('对方停止同步，对战已中止。')
+    this.send(['check', frame, state])
+    this.compare(frame, state)
+    if (this.checks.size > 3) throw new SyncError('对方停止同步，对战已中止。')
   }
   private fail(message: string) {
     if (this.finished) return
