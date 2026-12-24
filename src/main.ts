@@ -1414,7 +1414,7 @@ function hud() {
           (match.direct && match.relayRtt !== undefined
             ? '　中转 ' + Math.round(match.relayRtt) + ' ms'
             : '') +
-          (match.routeStatus ? '　' + match.routeStatus : '') +
+          (match.routeStatus ? (match.direct ? '　' : '\n') + match.routeStatus : '') +
           '\n输入确认 ' +
           Math.round(match.inputRtt) +
           ' ms　待确认 ' +
@@ -1549,7 +1549,10 @@ function events() {
     if (match?.playing && (c === 'Escape' || c === 'KeyP')) return networkBack()
     if (c === 'F3' && mode === 'play' && !panel) {
       e.preventDefault()
-      debug = !debug
+      if (e.shiftKey && hosted && match?.playing) {
+        match.retryDirect()
+        debug = true
+      } else debug = !debug
       return
     }
     if (match?.playing && countdown > 0) return

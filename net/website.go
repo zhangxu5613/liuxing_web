@@ -191,6 +191,22 @@ func (l *lobby) bridge(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
+	// When inputs are still arriving a bare TCP close can reset the socket
+	// before the browser receives the exit notice. Complete the WS close
+	// handshake, keeping the reader alive to drain in-flight frames.
+	finish := func(message string) {
+		if inform("error", message) != nil {
+			return
+		}
+		until := time.Now().Add(2 * time.Second)
+		if ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), until) != nil {
+			return
+		}
+		select {
+		case <-disconnected:
+		case <-time.After(time.Until(until)):
+		}
+	}
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
 	timeout := time.NewTimer(waitLimit)
@@ -214,10 +230,10 @@ func (l *lobby) bridge(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-left:
-			inform("error", "对方已离开房间。")
+			finish("对方已离开房间。")
 			return
 		case <-timeout.C:
-			inform("error", "房间已超时，请重新创建。")
+			finish("房间已超时，请重新创建。")
 			return
 		case <-ping.C:
 			if ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(3*time.Second)) != nil {

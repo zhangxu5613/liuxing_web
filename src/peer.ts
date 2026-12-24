@@ -15,15 +15,42 @@ export class BrowserPeer {
   private sdp = ''
   private candidates: string[] = []
   private receivedDescription = false
+  private local = 0
+  private remote = 0
+  private localMapped = 0
+  private remoteMapped = 0
+  get diagnosis() {
+    if (!this.receivedDescription) return '未完成连接协商'
+    if (!this.local) return '本机无 UDP 候选地址'
+    if (!this.remote) return '对方无可用 UDP 候选地址'
+    if (!this.localMapped && !this.remoteMapped) return '双方未发现公网映射'
+    if (!this.localMapped) return '本机未发现公网映射'
+    if (!this.remoteMapped) return '对方未发现公网映射'
+    return '已交换公网映射，UDP 未连通'
+  }
+  get progress() {
+    if (!this.receivedDescription) return '交换连接信息'
+    if (!this.local || !this.remote) return '收集 UDP 地址'
+    return this.localMapped && this.remoteMapped ? '验证公网 UDP' : '验证 UDP 地址'
+  }
   private signals = 0
   private closed = false
   private setup = Promise.resolve()
   constructor(
     private host: boolean,
     private events: Callbacks,
+    attempt: number,
   ) {
+    // Use independent DNS names on the next ICE gathering round. A
+    // network can allow Google's UDP/19302 while blocking UDP/3478.
+    const names = ['stun', 'stun1', 'stun2', 'stun3', 'stun4']
+    const google = (i: number) => 'stun:' + names[i % names.length] + '.l.google.com:19302'
     const pc = (this.pc = new RTCPeerConnection({
-      iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }],
+      iceServers: [
+        google(2 * attempt),
+        google(2 * attempt + 1),
+        'stun:stun.cloudflare.com:3478',
+      ].map((urls) => ({ urls })),
     }))
     const ch = (this.channel = pc.createDataChannel('duel', {
       ordered: true,
@@ -36,8 +63,11 @@ export class BrowserPeer {
         candidate?.candidate &&
         candidate.protocol !== 'tcp' &&
         candidate.candidate.length <= 800
-      )
+      ) {
+        this.local++
+        if (candidate.type === 'srflx') this.localMapped++
         events.signal(['ice', candidate.candidate])
+      }
     }
     pc.onconnectionstatechange = () => {
       if (!this.closed && ['closed', 'failed', 'disconnected'].includes(pc.connectionState))
@@ -99,8 +129,15 @@ export class BrowserPeer {
       })
       .catch(() => this.events.down())
   }
-  private add(candidate: string) {
-    return this.pc.addIceCandidate({ candidate, sdpMLineIndex: 0 })
+  private async add(candidate: string) {
+    // A bad interface or an unsupported mDNS candidate must not rule out
+    // other networks or a subsequent server-reflexive candidate.
+    if (!/^candidate:\S+ 1 udp /i.test(candidate)) return
+    try {
+      await this.pc.addIceCandidate({ candidate, sdpMLineIndex: 0 })
+      this.remote++
+      if (/ typ srflx( |$)/i.test(candidate)) this.remoteMapped++
+    } catch {}
   }
   send(packet: Message) {
     const ch = this.channel

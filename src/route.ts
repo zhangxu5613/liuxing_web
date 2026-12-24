@@ -35,6 +35,10 @@ export class DuelRoute {
   private primary = false
   private live = false
   private closed = false
+  private host = false
+  private round = 0
+  private retries = 0
+  private retryAt = Infinity
   private started = performance.now()
   private lastDirect = 0
   private slower = 0
@@ -48,8 +52,10 @@ export class DuelRoute {
   get status() {
     if (!this.upgrade) return ''
     if (this.primary) return 'UDP 直连'
-    if (this.peer) return '正在尝试直连'
-    return this.reason || '未能建立直连'
+    if (this.peer)
+      return (this.round > 0 ? '重试 · ' : '') + (this.live ? '验证双向数据' : this.peer.progress)
+    if (this.retryAt !== Infinity) return this.reason + '，将重试'
+    return (this.reason || '未能建立直连') + '\nShift + F3  重试直连'
   }
   get direct() {
     return this.primary
@@ -67,29 +73,59 @@ export class DuelRoute {
     private fail: () => void,
   ) {}
   start(host: boolean) {
-    if (this.upgrade) {
-      try {
-        this.peer = new BrowserPeer(host, {
-          signal: (msg) => this.safeRelay(msg),
+    this.host = host
+    if (this.upgrade) this.connect()
+    this.pulse(performance.now())
+  }
+  private connect() {
+    const round = this.round
+    this.started = performance.now()
+    this.slower = 0
+    this.retryAt = Infinity
+    this.directProbe = new Probe()
+    try {
+      this.peer = new BrowserPeer(
+        this.host,
+        {
+          signal: (msg) => {
+            if (round === this.round) this.safeRelay(['signal', round, msg])
+          },
           open: () => {
+            if (round !== this.round || this.closed) return
             this.live = true
             this.lastDirect = performance.now()
             this.pulse(this.lastDirect)
           },
           data: (msg) => {
+            if (round !== this.round) return
             try {
               this.receive(msg, true)
             } catch {
               this.fail()
             }
           },
-          down: () => this.fallback(),
-        })
-      } catch {
-        this.safeRelay(['relay'])
-      }
+          down: () => {
+            if (round === this.round) this.fallback()
+          },
+        },
+        round,
+      )
+    } catch {
+      this.reason = '无法打开直连通道'
+      this.safeRelay(['relay', round])
     }
-    this.pulse(performance.now())
+  }
+  // Only the host starts an attempt. WSS carries the round number, so
+  // delayed ICE candidates and close events cannot affect a new channel.
+  private retry() {
+    this.round++
+    this.safeRelay(['retry', this.round])
+    if (!this.closed) this.connect()
+  }
+  retryDirect() {
+    if (!this.upgrade || this.peer || this.closed || performance.now() - this.started < 3000) return
+    if (this.host) this.retry()
+    else this.safeRelay(['retryRequest', this.round])
   }
   private safeRelay(msg: Message) {
     if (this.closed) return
@@ -102,9 +138,12 @@ export class DuelRoute {
   pulse(now: number) {
     if (this.closed) return
     this.relayProbe.request(now, this.primary ? 3000 : 800, (msg) => this.safeRelay(msg))
-    if (!this.peer) return
+    if (!this.peer) {
+      if (this.host && now >= this.retryAt) this.retry()
+      return
+    }
     if (!this.live) {
-      if (now - this.started > 14000) this.fallback()
+      if (now - this.started > 10500) this.fallback()
       return
     }
     // Leave enough of the one-second prediction window to get a WSS
@@ -126,17 +165,21 @@ export class DuelRoute {
     }
     this.slower = 0
     if (this.primary) return
+    this.retries = 0
     this.primary = true
     for (const packet of this.unacked.values()) if (!this.peer?.send(packet)) return this.fallback()
   }
   private fallback(notify = true, reason = '') {
     if (!this.peer || this.closed) return
-    this.reason = reason || (this.primary ? '直连已断开' : '未能建立直连')
+    this.reason =
+      reason || (this.primary ? '直连已断开' : this.live ? '未收到双向回包' : this.peer.diagnosis)
+    const cooldown = [2500, 10000][this.retries++]
+    this.retryAt = !reason && cooldown !== undefined ? performance.now() + cooldown : Infinity
     this.peer.close()
     this.peer = undefined
     const wasDirect = this.primary
     this.primary = this.live = false
-    if (notify) this.safeRelay(['relay'])
+    if (notify) this.safeRelay(['relay', this.round, reason === '中转延迟更低'])
     if (wasDirect) for (const packet of this.unacked.values()) this.safeRelay(packet)
   }
   send(payload: Message) {
@@ -169,8 +212,26 @@ export class DuelRoute {
       return
     }
     if (!this.upgrade) return this.deliver(packet)
-    if (!direct && kind === 'relay') return this.fallback(false)
-    if (!direct && (kind === 'ice' || kind === 'sdp')) return this.peer?.signal(packet)
+    if (!direct && kind === 'retry') {
+      if (!this.host && id === this.round + 1 && !this.peer) {
+        this.round++
+        this.connect()
+      }
+      return
+    }
+    if (!direct && kind === 'retryRequest') {
+      if (this.host && id === this.round) this.retryDirect()
+      return
+    }
+    if (!direct && kind === 'relay') {
+      if (id === this.round) this.fallback(false, ack === true ? '中转延迟更低' : '')
+      return
+    }
+    if (!direct && kind === 'signal') {
+      if (id === this.round && Array.isArray(ack) && (ack[0] === 'ice' || ack[0] === 'sdp'))
+        this.peer?.signal(ack)
+      return
+    }
     if (
       kind !== 'game' ||
       typeof id !== 'number' ||

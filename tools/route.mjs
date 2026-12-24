@@ -10,9 +10,13 @@ const bundle = await build({
 const { DuelRoute } = await import(
   'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64')
 )
+// Advance the same clock for both probes and timeouts.
+let now = 0
+globalThis.performance = { now: () => now }
 const peers = []
 globalThis.RTCPeerConnection = class {
-  constructor() {
+  constructor(config) {
+    this.config = config
     peers.push(this)
   }
   createDataChannel(_, options) {
@@ -106,12 +110,12 @@ const warm = (peers) => {
 }
 for (const fault of ['timeout', 'silent', 'buffered']) {
   const [a, b] = pair(true)
-  if (fault === 'timeout') a.route.pulse(performance.now() + 16000)
+  if (fault === 'timeout') a.route.pulse((now += 16000))
   else {
     warm([a, b])
     if (fault === 'buffered') a.ch.bufferedAmount = 65536
     a.route.send(['input', 0])
-    if (fault === 'silent') a.route.pulse(performance.now() + 1600)
+    if (fault === 'silent') a.route.pulse((now += 1600))
   }
   a.flush(false)
   b.flush(false)
@@ -128,6 +132,32 @@ for (const fault of ['timeout', 'silent', 'buffered']) {
         ],
   )
 }
+{
+  const [a, b] = pair(true)
+  const previous = peers.length
+  a.route.send(['input', 0])
+  a.route.pulse((now += 15000))
+  a.flush(false)
+  b.flush(false)
+  assert.match(a.route.status, /将重试/)
+  a.route.pulse((now += 5000))
+  a.flush(false)
+  b.flush(false)
+  assert.equal(peers.length, previous + 2)
+  assert.notDeepEqual(peers[previous].config, peers[previous - 2].config)
+  a.ch = peers[previous].ch
+  b.ch = peers[previous + 1].ch
+  warm([a, b])
+  a.route.receive(['relay', 0])
+  b.route.receive(['signal', 0, ['sdp', 'outdated', true]])
+  assert.ok(a.route.direct && b.route.direct)
+  a.route.send(['input', 1])
+  a.flush(true)
+  assert.deepEqual(b.got, [
+    ['input', 0],
+    ['input', 1],
+  ])
+}
 globalThis.RTCPeerConnection = class {
   constructor() {
     throw Error('unavailable')
@@ -138,5 +168,5 @@ a.route.send(['input', 0])
 a.flush(false)
 assert.deepEqual(b.got, [['input', 0]])
 console.log(
-  'Route negotiation, out-of-order handover, resends, deduplication, timeouts and relay-only mode passed',
+  'Route negotiation, out-of-order handover, resends, deduplication, timeouts, ICE retries and relay-only mode passed',
 )

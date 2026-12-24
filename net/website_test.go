@@ -99,6 +99,9 @@ func TestBrowserMatch(t *testing.T) {
 	if !strings.Contains(event(host, "error"), "离开") {
 		t.Fatal("exit not propagated")
 	}
+	if _, _, err := host.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseNormalClosure) {
+		t.Fatal("unclean exit", err)
+	}
 	private := browserRequest{Protocol: 1, Action: "private", listing: listing{Version: create.Version}}
 	host = open(private)
 	private.Room = event(host, "room")

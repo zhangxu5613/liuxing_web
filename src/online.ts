@@ -27,7 +27,7 @@ export const hosted =
   document.querySelector('meta[name="meteor-tox"]')?.getAttribute('content') === 'hosted'
 export const invitation = hosted ? /^MW1-[a-f0-9]{32}$/ : /^MJ1-[a-zA-Z0-9_-]{67}$/
 // The animated pose also supplies body contact points on both peers.
-export const version = '907-duel-12'
+export const version = '907-duel-13'
 export type RoomRequest =
   | { action: 'create'; name: string }
   | { action: 'join'; id: string; name: string }
@@ -133,8 +133,8 @@ export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input
   }
 }
 
-// The website sends one input per frame to keep confirmations timely.
-// The native Tox client only batches unchanged held controls.
+// Keep UDP confirmations timely. On the WSS fallback and native Tox,
+// batch unchanged held controls only, never key changes or commands.
 const maxRun = 3
 class SyncError extends Error {}
 export class Match {
@@ -158,6 +158,9 @@ export class Match {
   }
   get direct() {
     return this.route?.direct ?? false
+  }
+  retryDirect() {
+    this.route?.retryDirect()
   }
   get routeStatus() {
     if (!hosted) return ''
@@ -399,7 +402,7 @@ export class Match {
         const same =
           this.lastSent && !keys[5] && !keys[6] && keys.every((v, i) => v === this.lastSent[i])
         if (
-          hosted ||
+          this.direct ||
           !same ||
           index - this.sent >= maxRun - 1 ||
           index - this.confirmed >= maxPrediction - 1
