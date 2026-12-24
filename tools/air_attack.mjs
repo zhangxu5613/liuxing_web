@@ -96,7 +96,8 @@ for (const hz of [30, 60, 120]) {
     [96, 20, 8, true, true],
   ]) {
     tap('KeyT')
-    if (free) tap('KeyQ')
+    if (!free) tap('KeyQ')
+    assert.equal(g.isLocked, !free)
     g.b.reset(g.a.p.x, g.a.p.y + range, Math.PI)
     g.view(0, true)
     let heading = g.camera[0],
@@ -141,7 +142,14 @@ for (const hz of [30, 60, 120]) {
     }
     assert.ok(struck && !g.a.jumps)
     if (high || delay < 10) assert.ok(recovery > 2)
-    assert.ok(angleStep(heading, free ? 0 : Math.PI) < 0.01)
+    // The lateral camera exchanges screen sides when the player vaults
+    // over a locked target. The movement and attack bearing still reverse.
+    const target = Math.atan2(g.b.p.x - g.a.p.x, g.b.p.y - g.a.p.y)
+    if (g.isLocked) {
+      assert.ok(angleStep(g.control().moveYaw, target) < 0.01)
+      const d = Math.hypot(g.b.p.x - g.a.p.x, g.b.p.y - g.a.p.y)
+      assert.ok(Math.abs(angleStep(heading, target) - Math.atan2(90, Math.max(28, d - 16))) < 0.02)
+    } else assert.ok(angleStep(heading, g.control().aim) < 0.01)
   }
 }
 assert.ok(peakBody < 0.37)

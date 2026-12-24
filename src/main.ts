@@ -1,3 +1,4 @@
+import { canTarget, releaseRange, rimPitch, sideAngle } from './target'
 import { skies, forms, listFor, formLight } from './commands'
 import { Match, type Loadout, decodeInput, encodeInput, hosted, invitation } from './online'
 import { books, Directions, names, entry, costs } from './commands'
@@ -28,7 +29,7 @@ const defaults = {
   mute: false,
   sens: 48,
   quality: 1.5,
-  lock: true,
+  lock: 2,
   seconds: 120,
 }
 let opt = { ...defaults }
@@ -52,9 +53,10 @@ let mode = 'home',
 let yaw = 0,
   followYaw = 0,
   followSpeed = 0,
-  orbit = 0,
+  viewSide = 1,
+  lastBearing = 0,
   pitch = 0.24,
-  sideView = 0,
+  lockBlend = 0,
   cameraYaw = 0,
   cameraPitch = 0,
   clock = 120,
@@ -173,6 +175,7 @@ function emit(type, x) {
   }
   if (type === 'hit') {
     if (x.other === rival) {
+      if (!locked && rival.hp > 0 && targetVector().length() <= releaseRange) setTarget(true)
       if (lastContact && player.chain > 1 && !x.blocked) {
         priorDistances.push(impactDistance)
         if (priorDistances.length > 2) priorDistances.shift()
@@ -448,7 +451,13 @@ function picker() {
       data.names
         .map(
           (n, i) =>
-            '<button id="c' + i + '" class="' + (opt.id === i ? 'active' : '') + '">' + n + '</button>',
+            '<button id="c' +
+            i +
+            '" class="' +
+            (opt.id === i ? 'active' : '') +
+            '">' +
+            n +
+            '</button>',
         )
         .join('') +
       '</div>' +
@@ -535,7 +544,8 @@ function book() {
     ...(i < 3
       ? []
       : skies[i].map(
-          ([seq, id, name, cost]) => [seq || 'J', id, '空 · ' + name, cost] as (typeof rows)[number],
+          ([seq, id, name, cost]) =>
+            [seq || 'J', id, '空 · ' + name, cost] as (typeof rows)[number],
         )),
   ]
     .map(
@@ -574,7 +584,7 @@ function guide() {
       ['防御　／　翻滚', '按住右键或 K　／　Shift'],
       ['重击　／　突进', 'L　／　I'],
       ['满怒必杀　／　切换兵器', 'R　／　E'],
-      ['转动视角　／　锁定或解锁对手', '移动鼠标　／　Q'],
+      ['自由视角转向　／　锁定或解锁对手', '移动鼠标　／　Q'],
       ['镜头远近　／　复位满怒（修炼）', '滚轮　／　T'],
       ['释放鼠标并暂停　／　全屏　／　声音', 'Esc 或 P　／　F　／　M'],
       ['动作帧与命中统计', 'F3'],
@@ -603,13 +613,13 @@ function settings() {
       slider('sfx', '音效') +
       slider('sens', '鼠标灵敏度') +
       select('quality', '渲染精度', ['节能', '均衡', '高清'], [1, 1.5, 2]) +
-      select('lock', '开局锁定对手', ['关闭', '开启'], [0, 1]),
+      select('lock', '开局锁定对手', ['关闭', '开启', '仅对战'], [0, 1, 2]),
     [
       ['完成', back],
       [
         '恢复默认',
         () => {
-          Object.assign(opt, { music: 25, sfx: 65, sens: 48, quality: 1.5, lock: true, mute: false })
+          Object.assign(opt, { music: 25, sfx: 65, sens: 48, quality: 1.5, lock: 2, mute: false })
           save()
           fit()
           audio()
@@ -748,7 +758,7 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   training = practice
   mode = 'play'
   elapsed = dummyWait = death = shake = freeze = 0
-  locked = !!opt.lock
+  locked = opt.lock === 2 ? !practice : !!opt.lock
   const guest = opponent && !match.host
   countdown = opponent ? 120 : 0
   clock = guest ? opponent.seconds : opt.seconds
@@ -774,8 +784,10 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   $('float').innerHTML = ''
   document.body.classList.add('play')
   yaw = guest ? Math.PI : 0
-  orbit = 0
-  sideView = 0
+  lastBearing = yaw
+  viewSide = 1
+  lockBlend = Number(locked)
+  player.locked = locked
   pitch = 0.255
   zoom = 100
   emit('note', training ? '武学修炼' : '出阵')
@@ -812,7 +824,33 @@ function finish() {
     ],
   )
 }
+function targetVector() {
+  return rival.p.clone().sub(player.p).setZ(0)
+}
+function setTarget(track: boolean) {
+  if (track === locked) return
+  const delta = targetVector()
+  const bearing = delta.lengthSq() > 1e-6 ? angle(delta) : lastBearing
+  if (track) {
+    // Prefer the side the player was already looking from.
+    viewSide = diff(bearing, yaw) > 0.001 ? -1 : 1
+    lastBearing = bearing
+  }
+  // Leaving lock returns to the character's heading, never to the
+  // sideline camera. Only the camera eases through this transition.
+  yaw = bearing
+  locked = track
+}
+function acquire() {
+  const delta = targetVector()
+  if (rival.hp > 0 && canTarget(delta.length(), angle(delta) - yaw)) setTarget(true)
+}
 function control() {
+  if (locked) {
+    const delta = targetVector()
+    if (delta.length() > releaseRange || !rival.hp) setTarget(false)
+    else if (delta.lengthSq() > 1e-6) yaw = angle(delta)
+  }
   const step = directions.takeStep()
   const down = (key: string) => Number(keys.has(key) || key[3] === step)
   const axis = (a, b) => down(a) - down(b)
@@ -822,7 +860,7 @@ function control() {
     .normalize()
   const command = pressed
   pressed = ''
-  const aim = locked ? angle(rival.p.clone().sub(player.p)) : yaw
+  const aim = yaw
   const guard = keys.has('KeyK') || keys.has('Mouse2')
   const hop = directions.takeHop(player.free && !player.jumps && !guard)
   return { move, moveYaw: yaw, command, aim, guard, hop, jumpHeld: keys.has('Space') }
@@ -870,6 +908,10 @@ function tick() {
   const previousPose = player.id
   first.tick(first === player ? human : ai, second)
   second.tick(second === player ? human : ai, first)
+  // Acquire after the opening move has taken its heading. This also
+  // covers a frontal attack that misses. A hit from the side is handled
+  // separately in emit(). Invalid inputs do not change the camera.
+  if (!locked && player.state === 'attack' && player.time === 0 && human.command) acquire()
   if (previousPose !== player.id && (player.state === 'attack' || data.moves[previousPose]?.combat))
     directions.clear()
   if (before !== player.wi) {
@@ -902,67 +944,59 @@ function tick() {
   }
 }
 function view(t, instant = false) {
-  const delta = rival.p.clone().sub(player.p),
-    dist = delta.length(),
-    bearing = angle(delta)
-  if (locked) {
-    // Crossing a locked target reverses the bearing. Limit angular speed
-    // while the blade travels past, without steering the attack itself.
-    const turn = diff(bearing, yaw) * Math.min(1, t * 10)
-    yaw += player.bladeFinish || rival.bladeFinish ? clamp(turn, -5 * t, 5 * t) : turn
-  } else yaw += t * 2.3 * (Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')))
-  // When a jump crosses the target, its bearing can flip by pi in one tick.
-  // Ease the camera around the duel independently of movement and attack aim.
-  if (instant || !locked) {
-    followYaw = yaw
+  const delta = targetVector()
+  const dist = delta.length()
+  const bearing = dist > 0.001 ? angle(delta) : lastBearing
+  if (locked && !instant && Math.abs(diff(bearing, lastBearing)) > Math.PI / 2) viewSide = -viewSide
+  lastBearing = bearing
+  if (!locked) {
+    yaw += t * 2.3 * (Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')))
+    pitch = clamp(
+      pitch + t * (Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'))),
+      -0.04,
+      0.65,
+    )
+  }
+  const mix = instant ? 1 : 1 - Math.exp(-t * 8)
+  lockBlend += (Number(locked) - lockBlend) * mix
+  const desired = locked ? bearing + viewSide * sideAngle(dist) : yaw
+  if (instant || (!locked && lockBlend < 0.001)) {
+    followYaw = desired
     followSpeed = 0
   } else if (t > 0) {
-    const gap = diff(bearing, followYaw)
+    const gap = diff(desired, followYaw)
     const speed = clamp(gap * 10, -5, 5)
     followSpeed += (speed - followSpeed) * (1 - Math.exp(-t * 36))
     followYaw += followSpeed * t
-    if (Math.abs(gap) < 0.0001 && Math.abs(followSpeed) < 0.001) {
-      followYaw += diff(bearing, followYaw)
-      followSpeed = 0
-    }
   }
-  pitch = clamp(pitch + t * (Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'))), -0.04, 0.65)
   const a = player.p.clone()
-  // Keep the blade overhead and the landing area in the same shot. In free
-  // view only the player's own leap changes the camera.
-  const showRival = locked && dist < 200
-  const lift = Math.max(
-    player.bladeSpin ? 0 : player.jump,
-    showRival && !rival.bladeSpin && rival.bladeViewHeight ? rival.jump : 0,
-  )
+  const showRival = locked && dist < releaseRange
+  const ownLift = player.bladeSpin ? 0 : player.jump
+  const theirLift = showRival && !rival.bladeSpin ? rival.jump : 0
   const bladeHeight = Math.max(player.bladeViewHeight, showRival ? rival.bladeViewHeight : 0)
-  a.z += 19 + lift * 0.64
-  if (locked) a.addScaledVector(delta, Math.min(0.32, 44 / Math.max(1, dist)))
-  // Pan around the locked duel, leaving the input heading and free camera alone.
-  const caster = player.castingSpear ? player : rival.castingSpear ? rival : null
-  let progress = 0
-  if (locked && caster) {
-    progress = clamp(caster.id === 293 ? caster.time / 2.6 : (caster.span - caster.time) / 0.88, 0, 1)
-    progress = progress * progress * (3 - 2 * progress)
-    if (caster === rival) progress *= 0.68
-    progress *= clamp((170 - dist) / 72, 0, 1)
-  }
-  sideView += (progress - sideView) * (1 - Math.exp(-t * 7))
-  if (sideView < 0.0001 && !progress) sideView = 0
-  cameraYaw = followYaw + orbit + sideView * 1.04
-  cameraPitch = pitch * (1 - sideView * 0.54)
-  a.z += sideView * 2
-  const dir = direction(cameraYaw),
-    right = direction(cameraYaw + Math.PI / 2)
-  // Shoulder offset keeps both fighters readable at melee range.
+  const share = lockBlend * Math.min(0.36, 50 / Math.max(1, dist))
+  a.addScaledVector(delta, share)
+  a.z +=
+    24 + ownLift * (0.65 - 0.14 * lockBlend) + theirLift * 0.36 + (rival.p.z - player.p.z) * share
+  cameraYaw = followYaw
+  cameraPitch = pitch + (0.245 - pitch) * lockBlend
+  const dir = direction(cameraYaw)
+  const height = Math.abs(ownLift - theirLift)
+  // Allow enough width for both actors even on a portrait viewport.
+  const width = dist * Math.abs(Math.sin(diff(bearing, cameraYaw))) + 37
   const radius = Math.max(
     70 + bladeHeight * 1.94,
-    Math.max(70, zoom * (1 - sideView * 0.18)) + (locked ? Math.min(dist * 0.35, 65) : 0),
+    (zoom / 100) * (85 + lockBlend * (33 + Math.min(dist * 0.2, 38))),
+    Math.min(225, (width * lockBlend * 1.22) / Math.max(0.5, camera.aspect)),
+    (height + 57) * lockBlend * 1.24,
   )
-  const here = a
-    .clone()
-    .addScaledVector(dir, -radius * Math.cos(cameraPitch))
-    .addScaledVector(right, locked ? -0.49 * radius : -12)
+  if (lockBlend > 0.001) {
+    const tilt = rimPitch(cameraPitch, radius, (distance) =>
+      Number.isFinite(floor(a.x - dir.x * distance, a.y - dir.y * distance)),
+    )
+    cameraPitch += (tilt - cameraPitch) * lockBlend
+  }
+  const here = a.clone().addScaledVector(dir, -radius * Math.cos(cameraPitch))
   here.z += radius * Math.sin(cameraPitch)
   const z = floor(here.x, here.y)
   here.z = Math.max(here.z, z + 6)
@@ -985,7 +1019,8 @@ function hud() {
     label(node.querySelector('b'), f === rival && training ? f.name + ' · 陪练' : f.name)
     label(node.querySelector('span'), f.label + '　气血 ' + f.hp + '　怒气 ' + f.rage)
     node.querySelector<HTMLElement>('.bar i')!.style.width = (100 * f.hp) / f.maxHp + '%'
-    node.querySelector<HTMLElement>('.rage i')!.style.width = (100 * f.rage) / data.rules.rageLimit + '%'
+    node.querySelector<HTMLElement>('.rage i')!.style.width =
+      (100 * f.rage) / data.rules.rageLimit + '%'
   }
   const text =
     (training ? '∞' : Math.max(0, Math.ceil(clock))) +
@@ -993,12 +1028,14 @@ function hud() {
     (training ? '修炼' : match ? 'Tox · ' + match.link : '四方阵') +
     '</small>'
   if ($('clock').innerHTML !== text) $('clock').innerHTML = text
-  if (locked) place($('target'), rival.p.clone().add(new V(0, 0, rival.jump + 41)))
+  rival.marker.visible = locked && rival.hp > 0
+  if (rival.marker.visible) place($('target'), rival.p.clone().add(new V(0, 0, rival.jump + 41)))
   else $('target').hidden = true
   label($('combo'), player.chain >= 2 ? player.chain + ' 连击' : '')
   if (match?.playing && !death && match.waiting) $('announce').textContent = '等待对手同步…'
   else if (countdown) $('announce').textContent = String(Math.ceil(countdown / 60))
-  else if (notes <= 0 || $('announce').textContent === '等待对手同步…') $('announce').textContent = ''
+  else if (notes <= 0 || $('announce').textContent === '等待对手同步…')
+    $('announce').textContent = ''
   label(
     $('skill'),
     (player.rage >= data.rules.ultimateCost ? '满怒 · R ' + player.weapon.names[2] + '　' : '') +
@@ -1133,7 +1170,8 @@ function events() {
   document.addEventListener('pointerlockchange', pointerChanged)
   document.addEventListener('pointerlockerror', captureFailed)
   $('overlay').addEventListener('click', (e) => {
-    if (e.target === $('overlay') && (panel === 'waiting' || panel === 'network')) return networkBack()
+    if (e.target === $('overlay') && (panel === 'waiting' || panel === 'network'))
+      return networkBack()
     if (e.target === $('overlay') && panel !== 'end') panel === 'pause' ? resume() : back()
   })
   window.addEventListener('click', (e) => {
@@ -1192,11 +1230,12 @@ function events() {
     if (c === 'KeyT' && training) return begin(true, player.wi)
     if (c === 'F3') debug = !debug
     if (c === 'KeyQ') {
-      locked = !locked
-      if (!locked) {
-        yaw = followYaw + orbit
-        orbit = 0
+      if (locked) {
+        setTarget(false)
         tip('自由视角 · 移动鼠标或按方向键')
+      } else {
+        acquire()
+        if (!locked) tip('请面向附近的对手再锁定')
       }
     }
     const action = {
@@ -1232,9 +1271,8 @@ function events() {
     if (mouseState !== 'captured' && mouseState !== 'fallback') return
     const scale = (opt.sens + 10) * 0.000057
     const dx = clamp(e.movementX, -80, 80) * scale
-    // Orbit the duel without changing target aim or the WASD heading.
-    if (locked) orbit = diff(orbit + dx, 0)
-    else yaw += dx
+    if (locked) return
+    yaw += dx
     pitch = clamp(pitch + clamp(e.movementY, -80, 80) * scale, -0.04, 0.65)
   })
   window.addEventListener('wheel', (e) => {
@@ -1275,7 +1313,12 @@ function loop(ms) {
         hud()
       }
     }
-    render(time, mode === 'home' ? 0 : cameraYaw, mode === 'home' ? 0.044 : cameraPitch, mode === 'home')
+    render(
+      time,
+      mode === 'home' ? 0 : cameraYaw,
+      mode === 'home' ? 0.044 : cameraPitch,
+      mode === 'home',
+    )
   }
   requestAnimationFrame(loop)
 }

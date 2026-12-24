@@ -36,6 +36,7 @@ const launchPeaks: Record<number, number> = {
   // can already be several units higher than the original spawn.
   // Peak relative to the victim at the first lift. 357 continues this arc.
   356: 45,
+  566: 19,
   362: 9.3,
   417: 25,
   471: 49,
@@ -56,6 +57,7 @@ const normalCut = (id: number) => id >= 295 && id <= 297
 // contact during the incoming blend and keep pushing from that side.
 const crossesTarget = (f: Fighter) =>
   [255, 307, 351, 530, 559].includes(f.id) ||
+  f.closePass ||
   ([240, 306].includes(f.id) && !f.linkedEntry) ||
   (f.id === 556 && f.f + f.clip.start > f.clip.hits[0][1])
 
@@ -261,6 +263,9 @@ export type Input = {
 }
 export class Fighter {
   locked = true
+  private lateralStep = false
+  closePass = false
+  driving = false
   rig: Rig
   shadow = flat(44, '#000000')
   marker = flat(42, '#fa5522', true)
@@ -506,11 +511,14 @@ export class Fighter {
     } else if (this.spear) this.spear.root.visible = false
     this.lingering?.dispose()
     this.lingering = undefined
-    // The attack volumes from 326 and 456 have keys well beyond their
-    // AMB clips. 327 and 487 explicitly test "effect" without a new volume.
+    // The 372 shock wave stays active at 2.20–2.77 s, across the
+    // transition into 373. Like 326 and 456 it owns the effect queried
+    // by the next action. Keep its elapsed time and world origin.
     if (
       state === 'attack' &&
-      ((this.id === 326 && id === 327) || (this.id === 456 && id === 487))
+      ((this.id === 326 && id === 327) ||
+        (this.id === 372 && id === 373) ||
+        (this.id === 456 && id === 487))
     ) {
       this.lingering = this.poseFx
       this.lingeringAge = this.clipTime()
@@ -534,6 +542,7 @@ export class Fighter {
     this.state = state
     if (!this.free) this.hold = 0
     this.id = id
+    this.closePass = this.driving = this.lateralStep = false
     this.secondHeading = this.face
     this.speed = speed
     this.f = this.time = 0
@@ -743,6 +752,15 @@ export class Fighter {
     if (!this.enemy) this.emit('tech', (names[id] || w.name) + '  ·  ' + id)
     const transition = linked ? this.clip.transition : 0
     this.start('attack', id)
+    const distance = Math.hypot(delta.x, delta.y)
+    // A zero-duration NextPose (e.g. 354) is still a link. At 24 units
+    // 309 travels past the opponent, while 300 drives both bodies.
+    // Crossover distances between the near and far samples are estimates.
+    // At frontal contact (16) retain the close sweep. Above the roughly
+    // 22-unit standing separation, the opening step keeps its initial axis.
+    this.lateralStep = !linked && (id === 237 || id === 238) && distance >= 22
+    this.closePass = !linked && id === 309 && distance < 28
+    this.driving = (!linked && id === 300 && distance < 31) || id === 466
     if (transition) {
       this.blendSeconds = transition
       this.span += transition - this.clip.intro
@@ -938,11 +956,31 @@ export class Fighter {
     // Follow a displaced target during the locked whirlwind. The rig still
     // supplies all rotation of the blade. In free view keep the initial axis.
     if (
-      [237, 238, 353, 374, 375, 572].includes(this.id) &&
+      ([353, 374, 375, 572].includes(this.id) ||
+        (!this.lateralStep && (this.id === 237 || this.id === 238))) &&
       this.locked &&
       other.state !== 'dodge'
     ) {
       this.face = angle(other.p.clone().sub(this.p))
+    }
+    // On the VM the bearing still changes while the two stances blend.
+    // Stop steering by the first active strike. The swing itself can miss.
+    if (
+      this.locked &&
+      this.state === 'attack' &&
+      this.linkedEntry &&
+      this.time < this.blendSeconds &&
+      !this.hits.size &&
+      !this.jumps &&
+      this.id !== 287 &&
+      (other.state === 'hurt' || other.state === 'launch') &&
+      !airPose(this.id) &&
+      this.time < 0.25 &&
+      this.clip.hits.length &&
+      this.f + this.clip.start < this.clip.hits[0][0]
+    ) {
+      const d = other.p.clone().sub(this.p)
+      this.face += clamp(diff(angle(d), this.face), -dt * 5, dt * 5)
     }
     const previous = this.f
     const spear = this.castingSpear
@@ -1019,16 +1057,28 @@ export class Fighter {
       // The subsequent lateral sweep follows the initial heading.
       if (this.locked && this.id === 356) movement.multiplyScalar(2 / 3)
       if (this.locked && this.id === 359) movement.multiplyScalar(0.9)
+      // Approximate root-motion corrections from 9.07.16 source-to-link
+      // median XY distances at a 24-unit spawn. The two lateral cuts
+      // travel 44–46 units from idle. 255 travels 62, linked 249 only 3.
+      if (this.locked) {
+        if (this.lateralStep) movement.multiplyScalar(1.12)
+        if (this.id === 464) movement.multiplyScalar(0.55)
+        if (this.id === 255) movement.multiplyScalar(1.56)
+        if (this.id === 467) movement.multiplyScalar(1.55)
+        if (this.id === 249 && this.linkedEntry) movement.multiplyScalar(0.3)
+      }
       movement.z = 0
       // Limit each velocity sample, not the final distance. High pushes
       // and short link blends can exceed the native actor speed limit.
-      movement.clampLength(0, rules.velocityCap * dt)
+      // 240 has a fast translating key during the crossing itself.
+      if (!this.locked || this.id !== 240) movement.clampLength(0, rules.velocityCap * dt)
       movement.applyAxisAngle(new V(0, 0, 1), Math.PI - this.face)
       if (
         spear ||
         (this.state === 'attack' &&
           !this.bladeFinish &&
           !swordDrive(this.id) &&
+          !this.driving &&
           this.id !== 356 &&
           this.id !== 355 &&
           this.id !== 556 &&
@@ -1181,7 +1231,9 @@ export class Fighter {
         if (
           this.locked &&
           other.state !== 'dodge' &&
-          ((this.id >= 350 && this.id < 364) || (this.id >= 452 && this.id <= 455))
+          (this.id === 372 ||
+            (this.id >= 350 && this.id < 364) ||
+            (this.id >= 452 && this.id <= 455))
         ) {
           this.face = angle(other.p.clone().sub(this.p))
         }
@@ -1510,7 +1562,10 @@ export class Fighter {
     if (this.id === 565 && !this.hits.size) this.closeWave = delta.setZ(0).length() < 20
     if (sustained) {
       const extra = this.id === 276 || this.id === 472 || this.id === 556 || this.closeWave
-      this.pulseAt = this.time + rules.contactPeriod + (extra ? dt : 0)
+      // In 18 native 566 traces the two HP drops were a median 268 ms
+      // apart. The second falls on the launch reaction, pose 109.
+      this.pulseAt =
+        this.time + (this.id === 566 ? 16 / 60 : rules.contactPeriod + (extra ? dt : 0))
     }
     this.hits.add(active)
     const [, , fallback, push, pierce, stun, front, back, left, right, guardMove, guardHold] =
@@ -1751,7 +1806,7 @@ export function separate(a: Fighter, b: Fighter, probe?: Probe) {
   // passes the target as the launch begins in the second POS window.
   const rush = a.id === 556 || b.id === 556
   const shadow = a.id === 355 || a.id === 356 || b.id === 355 || b.id === 356
-  const pressing = shadow || rush || swordDrive(a.id) || swordDrive(b.id)
+  const pressing = a.driving || b.driving || shadow || rush || swordDrive(a.id) || swordDrive(b.id)
   // 271 closes to about 16 units. During the alternating cuts of 276
   // the sideways recoil crosses the attack axis. Resolve pressure along
   // the attacker's heading so a lateral stagger cannot turn into a shove.

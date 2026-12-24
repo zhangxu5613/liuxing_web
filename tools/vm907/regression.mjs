@@ -65,11 +65,41 @@ for (const [d, fall] of [
 // Reuse measured opener coordinates, clicks, jumps and recovery inputs.
 // The reference amounts and displacements come from the original HP and XY traces.
 const measured = JSON.parse(readFileSync(new URL('measured.json', import.meta.url)))
-assert.equal(measured.length, 16)
+assert.equal(measured.length, 22)
 for (const take of measured) {
   const result = replay(cases.get(take.k), take)
   assert.deepEqual([result.first, result.second], [take.first, take.second], take.k)
-  if (['298-297-0', '299-309-0', '565-309-0', '408-417-0', '276-269-0'].includes(take.k)) {
+  // The near 309 opener passes through. Its linked variant after 299
+  // and the close pushing motion of 300 must still connect.
+  if (take.k === '309-300-0') assert.ok(result.delta[0] > 90 && result.delta[1] < 6)
+  if (take.k === '566-315-0') {
+    const hits = result.events.filter((e) => !e[1])
+    assert.deepEqual(
+      hits.map((e) => e[4]),
+      [41, 41],
+    )
+    assert.ok(Math.abs(hits[1][0] - hits[0][0] - 268) < 20)
+    assert.equal(hits[1][3], 109)
+  }
+  if (take.k === '373-325-0') assert.ok(result.delta[1] > 25)
+  if (take.k === '467-474-0') {
+    // A single pull ends near its starting side. A second hit used to
+    // send the target more than 50 units away.
+    assert.ok(Math.abs(result.delta[0] - take.delta[0]) < 5)
+    assert.ok(result.delta[1] < 3)
+  }
+  if (
+    [
+      '300-306-0',
+      '237-233-0',
+      '255-371-0',
+      '298-297-0',
+      '299-309-0',
+      '565-309-0',
+      '408-417-0',
+      '276-269-0',
+    ].includes(take.k)
+  ) {
     for (const side of [0, 1])
       assert.ok(Math.abs(result.delta[side] - take.delta[side]) < 4, take.k)
   }
