@@ -1,4 +1,5 @@
 import type { Buttons } from './timeline'
+import { drawGrounded } from './grounding'
 import { canTarget, releaseRange, rimPitch, sideAngle } from './target'
 import { skies, forms, listFor, formLight } from './commands'
 import {
@@ -1743,11 +1744,13 @@ function loop(ms) {
         hud()
       }
     }
-    render(
-      time,
-      mode === 'home' ? 0 : cameraYaw,
-      mode === 'home' ? 0.044 : cameraPitch,
-      mode === 'home',
+    drawGrounded(rival ? [player.rig, rival.rig] : [player.rig], () =>
+      render(
+        time,
+        mode === 'home' ? 0 : cameraYaw,
+        mode === 'home' ? 0.044 : cameraPitch,
+        mode === 'home',
+      ),
     )
   }
   requestAnimationFrame(loop)

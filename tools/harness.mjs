@@ -11,7 +11,7 @@ globalThis.testAssets = JSON.parse(fs.readFileSync('assets/data.json', 'utf8'))
 const bundle = await esbuild.build({
   stdin: {
     contents:
-      'export * from "./src/commands";export * from "./src/combat";export * from "./src/terrain"; export * from "./src/assets"',
+      'export * from "./src/commands";export * from "./src/combat";export * from "./src/terrain"; export * from "./src/grounding"; export * from "./src/assets"',
     resolveDir: process.cwd(),
   },
   platform: 'node',
@@ -44,6 +44,12 @@ export const {
   tickEnding,
   separate,
   V,
+  Rig,
+  clipFor,
+  groundLift,
+  groundMargin,
+  drawGrounded,
+  surfaceHeight,
   floor,
   scene,
 } = await import(
