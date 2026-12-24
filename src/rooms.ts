@@ -18,7 +18,7 @@ export function watchRooms(
       ? '暂无等待中的房间，可以先创建一个。'
       : compatible.length
         ? compatible.length + ' 个房间可加入'
-        : '版本不同，请与房主更新到同一版本。'
+        : '版本不同，请在主菜单切换至房主的版本，或刷新页面。'
     const key = JSON.stringify(rooms)
     if (key === previous) return
     previous = key

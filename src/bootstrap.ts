@@ -7,6 +7,7 @@ type PackList = {
   code: FileRef
   actors: FileRef[]
   battle: FileRef
+  editions: FileRef
   chunks: FileRef[]
 }
 type Textures = (values: Record<string, string>) => Promise<unknown>
@@ -26,13 +27,18 @@ try {
   if (Number.isInteger(index) && manifest.actors[index]) actor = index
 } catch {}
 const initial = [manifest.code, manifest.menu, manifest.stances, manifest.actors[actor]]
-const rest = [manifest.battle, ...manifest.chunks, ...manifest.actors.filter((_, i) => i !== actor)]
+const rest = [
+  manifest.battle,
+  manifest.editions,
+  ...manifest.chunks,
+  ...manifest.actors.filter((_, i) => i !== actor),
+]
 const progress = new Map<string, number>()
 let inMenu = false,
   done = false,
   error = '',
   waiting: Action | undefined
-let data: any, loadTextures: Textures
+let data: any, loadTextures: Textures, applyEdition: Action
 let running = false
 function display() {
   const list = inMenu ? rest : initial
@@ -43,7 +49,8 @@ function display() {
   el('phase').textContent = error || title
   const meter = el('meter') as HTMLProgressElement
   meter.value = pct
-  const label = pct + '%　' + (got / 1048576).toFixed(2) + ' / ' + (total / 1048576).toFixed(2) + ' MB'
+  const label =
+    pct + '%　' + (got / 1048576).toFixed(2) + ' / ' + (total / 1048576).toFixed(2) + ' MB'
   el('amount').textContent = error ? '请检查网络连接后重试' : label
   el('cancel').hidden = !waiting
   el('retry').hidden = !error
@@ -151,6 +158,7 @@ async function battle() {
   try {
     const jobs: Array<() => Promise<unknown>> = [
       () => get(manifest.battle),
+      () => get(manifest.editions),
       ...manifest.actors.map((_, i) => () => person(i)),
       ...manifest.chunks.map((ref) => () => get(ref)),
     ]
@@ -165,6 +173,8 @@ async function battle() {
     await loadTextures(pack.textures)
     Object.assign(data.moves, pack.moves)
     data.people.forEach((p, i) => (p.walk = pack.walks[i]))
+    data.editions = json(await get(manifest.editions))
+    applyEdition()
     tasks.clear()
     done = true
   } catch (e) {
@@ -207,7 +217,8 @@ async function boot() {
       display()
       el('amount').textContent = e instanceof Error ? e.message : '请重试'
     },
-    start(textures: Textures) {
+    start(textures: Textures, apply: Action) {
+      applyEdition = apply
       loadTextures = textures
       inMenu = true
       void battle()

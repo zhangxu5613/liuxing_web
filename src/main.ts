@@ -21,7 +21,17 @@ import { actions, keyName, readBindings, validPlayerName } from './bindings'
 import { normalizeKey, preferences, settingsPage } from './settings'
 import { watchRooms } from './rooms'
 import { books, Directions, names, entry, costs } from './commands'
-import { data, V, ready, weapons, page, loadTextures } from './assets'
+import {
+  data,
+  V,
+  ready,
+  weapons,
+  page,
+  loadTextures,
+  selectEdition,
+  edition,
+  type Edition,
+} from './assets'
 import { initWorld, floor, render, resize, camera, scene, renderer } from './world'
 import {
   dt,
@@ -42,6 +52,7 @@ const defaults = {
   id: 0,
   weapon: 2,
   weaponVersion: 2,
+  edition,
   rival: 1,
   arm: 1,
   level: 2,
@@ -141,6 +152,14 @@ let lastCast = '',
   lastInput = '',
   castTime = 0
 function strike() {
+  // A release and a click may both arrive before the next simulation
+  // step. A click before release is a ground attack in the 9.07 client.
+  const takeoff =
+    (pressed === 'jump' || player.chargingJump) &&
+    !keys.has('Space') &&
+    player.free &&
+    player.jumps < 2
+  if (pressed === 'jump') pressed = ''
   const held = [...keys]
     .filter((k) => /^Key[WASD]$/.test(k))
     .map((k) => k[3])
@@ -149,12 +168,12 @@ function strike() {
     performance.now(),
     held,
     player.wi,
-    player.jumps > 0,
+    takeoff || player.jumps > 0,
     player.state === 'attack' ? player.id : 0,
     player.rig.form,
   )
   lastInput = (input.code ? sequence(input.code) + ' + ' : '') + '攻击'
-  pressOnce(match?.playing ? '!' + input.code : input.command)
+  pressOnce((takeoff ? 'jump:' : '') + (match?.playing ? '!' + input.code : input.command))
 }
 const sfxPool = {}
 function sound(key) {
@@ -718,7 +737,8 @@ function picker() {
 const back = () => (mode === 'play' ? pause() : hide())
 function linksFor(wi: number, id: number) {
   const clip = data.moves[id]
-  if (!clip?.links?.length || player.link) return ''
+  if (!clip?.links?.length || !clip.chain.length || player.link || player.groundedAirAttack)
+    return ''
   if (!player.linkWindow)
     return player.enteringAction || player.f + clip.start < clip.chain[0][0]
       ? '等待衔接窗口'
@@ -941,6 +961,15 @@ function preview() {
   camera.lookAt(player.p.clone().add(new V(0, 0, 17)))
   save()
 }
+function chooseEdition(value: Edition) {
+  if (mode !== 'home' || panel || match) return
+  opt.edition = value
+  selectEdition(value)
+  document.title = '流星蝴蝶剑 · 四方阵 ' + edition
+  $('edition907').setAttribute('aria-pressed', String(edition === '9.07'))
+  $('edition107').setAttribute('aria-pressed', String(edition === '1.07'))
+  save()
+}
 function home() {
   leaveRoom()
   release()
@@ -949,6 +978,7 @@ function home() {
   rival?.dispose()
   rival = null
   mode = 'home'
+  chooseEdition(opt.edition === '1.07' ? '1.07' : '9.07')
   dummyGuard = reactOnHit = false
   death = 0
   $('hud').hidden = true
@@ -1081,12 +1111,13 @@ function control() {
     .multiplyScalar(axis('KeyW', 'KeyS'))
     .addScaledVector(direction(yaw + Math.PI / 2), axis('KeyD', 'KeyA'))
     .normalize()
-  const command = pressed
+  const jumpAttack = pressed.startsWith('jump:')
+  const command = jumpAttack ? pressed.slice(5) : pressed
   pressed = ''
   const aim = yaw
   const guard = keys.has('KeyK') || keys.has('Mouse2')
   const hop = directions.takeHop(player.free && !player.jumps && !guard)
-  return { move, moveYaw: yaw, command, aim, guard, hop, jumpHeld: keys.has('Space') }
+  return { move, moveYaw: yaw, command, aim, guard, hop, jumpAttack, jumpHeld: keys.has('Space') }
 }
 function tick() {
   if (death) {
@@ -1127,7 +1158,9 @@ function saveFrame() {
   }
 }
 function carry(from: Buttons, to: Buttons): Buttons {
-  return [to[0], to[1], to[2], to[3], to[4], from[5] || to[5], from[6] || to[6]]
+  let command = from[6] || to[6]
+  if (from[6] === 'jump' && to[6].startsWith('!')) command = (to[4] & 4 ? '' : 'jump') + to[6]
+  return [to[0], to[1], to[2], to[3], to[4], from[5] || to[5], command]
 }
 function onlineFrame(frame: number, local: Buttons, remote: Buttons, replay: boolean): FrameResult {
   const effects: FrameResult['effects'] = []
@@ -1492,6 +1525,8 @@ function swap() {
 }
 function events() {
   const buttons = {
+    edition907: () => chooseEdition('9.07'),
+    edition107: () => chooseEdition('1.07'),
     prev: () => change(-1),
     next: () => change(1),
     weapon: swap,
@@ -1763,7 +1798,7 @@ async function main() {
   home()
   if (new URLSearchParams(location.search).get('online') === '1') lobby()
   $('load').hidden = true
-  page?.start(loadTextures)
+  page?.start(loadTextures, () => selectEdition(edition))
   requestAnimationFrame(loop)
 }
 main().catch((e) => {

@@ -23,6 +23,7 @@ function load(ref) {
 }
 new Script(load(manifest.code).toString())
 const source = JSON.parse(readFileSync('assets/data.json'))
+assert.deepEqual(load(manifest.editions), readFileSync('assets/editions.json'))
 const expected = JSON.parse(load(manifest.menu))
 const decoder = await build({
   entryPoints: ['src/unpack.ts'],

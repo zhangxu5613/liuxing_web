@@ -82,7 +82,11 @@ export async function createClient(
       },
     setTimeout: () => 0,
     clearTimeout: () => {},
-    testAssets: JSON.parse(file('assets/data.json')),
+    testAssets: {
+      ...JSON.parse(file('assets/data.json')),
+      editions: JSON.parse(file('assets/editions.json')),
+    },
+    testEdition: process.env.METEOR_EDITION,
   }
   vm.runInNewContext(bundle.outputFiles[0].text, ctx)
   const el = (id) => document.getElementById(id)

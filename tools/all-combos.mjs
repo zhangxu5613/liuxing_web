@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { weapons, scene } from './harness.mjs'
+import { weapons, scene, edition } from './harness.mjs'
 import {
   records,
   exceptions,
@@ -70,16 +70,33 @@ const starters = subset(openers).map((row) => {
       assert.equal(results[0].first, 0, 'early air A ' + resolveLabel(row))
       assert.equal(results[5].first, row.id === 245 ? 30 : 40, resolveLabel(row))
     } else assert.ok(results[0].first > 0, 'air A did not hit on descent ' + resolveLabel(row))
-    console.log('air A', row.w, row.f, row.id, 'frames 27 / 35', results[0].first / 10, results[5].first / 10)
+    console.log(
+      'air A',
+      row.w,
+      row.f,
+      row.id,
+      'frames 27 / 35',
+      results[0].first / 10,
+      results[5].first / 10,
+    )
   }
   return { row, results }
 })
 if (!selected) {
-  assert.equal(records.length, 1436)
-  assert.equal(records.filter((r) => r.limited).length, 50)
+  assert.equal(records.length, edition === '1.07' ? 764 : 1436)
+  assert.equal(records.filter((r) => r.limited).length, edition === '1.07' ? 24 : 50)
   assert.equal(starters.length, 146)
 }
-if (process.argv.includes('--report') && !failed.length && !quick && !selected) {
+const output = process.argv.find((s) => s.startsWith('--output='))?.slice(9)
+if (output && !failed.length)
+  writeFileSync(output, JSON.stringify({ edition, settings, summary, starters, cases }))
+if (
+  edition === '9.07' &&
+  process.argv.includes('--report') &&
+  !failed.length &&
+  !quick &&
+  !selected
+) {
   const previous = new Map(
     JSON.parse(readFileSync(new URL('pending907.json', import.meta.url))).map(([a, b, mask]) => [
       a + '-' + b,

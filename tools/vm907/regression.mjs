@@ -14,6 +14,25 @@ for (const [id, key] of [
   assert.equal(books.flat().find((row) => row[1] === id)?.[0], key)
 }
 const test = (from, to, d = 24) => web(cases.get([from, to, 0].join('-')), d)
+// Repeated front-facing trials at the original spawn. The blade and
+// forearm share one crossing on 301. Both sword cuts can hit again.
+for (const [id, next, damage] of [
+  [301, 296, [147]],
+  [560, 271, [127, 127]],
+  [561, 269, [51, 51, 51, 51]],
+]) {
+  const caseRow = cases.get([id, next, 0].join('-'))
+  const result = web(caseRow, 24, null, 27, {
+    spawn: [395.651, 380.604, 371.651, 380.604, 90],
+    commands: [],
+    recovery: [],
+  })
+  assert.deepEqual(
+    result.events.filter((e) => e[1] === 0).map((e) => e[4]),
+    damage,
+    String(id),
+  )
+}
 // One continuous trial from the opener. No @pose shortcuts, resets,
 // or positioning the victim in front of the follow-up.
 for (const [from, to, first, second] of [

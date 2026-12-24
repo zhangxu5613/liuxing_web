@@ -34,6 +34,49 @@ for (const clip of [
   if (clip.left)
     clip.left = new Float32Array(Uint8Array.from(atob(clip.left), (c) => c.charCodeAt(0)).buffer)
 }
+export type Edition = '9.07' | '1.07'
+export let edition: Edition
+export let protocol: string
+const profiles = new Map<Edition, typeof data.moves>()
+let original: typeof data.moves
+function extendTrack(track: Float32Array, [prefix, suffix]: string[]) {
+  const start = atob(prefix),
+    end = atob(suffix)
+  const bytes = new Uint8Array(start.length + track.byteLength + end.length)
+  bytes.set(Uint8Array.from(start, (c) => c.charCodeAt(0)))
+  bytes.set(new Uint8Array(track.buffer, track.byteOffset, track.byteLength), start.length)
+  bytes.set(
+    Uint8Array.from(end, (c) => c.charCodeAt(0)),
+    start.length + track.byteLength,
+  )
+  return new Float32Array(bytes.buffer)
+}
+// Build each profile from the unmodified tracks, even when the first game
+// starts in 1.07. The hosted menu can change selection while loading.
+export function selectEdition(next: Edition) {
+  edition = next
+  protocol = next.replace('.', '') + '-duel-14'
+  if (!data.editions) return
+  original ??= data.moves
+  const profile = data.editions[next]
+  if (!profiles.has(next)) {
+    const moves = { ...original }
+    for (const [id, patch] of Object.entries<any>(profile.moves)) {
+      const { extend, ...fields } = patch
+      const clip = { ...original[id], ...fields }
+      if (extend) {
+        clip.frames = extendTrack(clip.frames, extend.frames)
+        clip.left = extendTrack(clip.left, extend.left)
+      }
+      moves[id] = clip
+    }
+    profiles.set(next, moves)
+  }
+  data.moves = profiles.get(next)
+  data.blendEnds = profile.blendEnds
+  data.fx.spearImpacts = data.editions.impacts
+}
+selectEdition((globalThis as any).testEdition === '1.07' ? '1.07' : '9.07')
 export const stances = [6, 7, 8, 4, 5, 9, 401, 400, 404]
 export const weapons = [
   {

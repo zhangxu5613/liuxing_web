@@ -1,6 +1,14 @@
 # 流星蝴蝶剑 · 四方阵
 
-网页版 9.07 练习项目，包含单机对战、武学修炼和双人联机。浏览器需支持 WebGL 2，建议使用键鼠与英文输入法。
+网页版 9.07 / 1.07 练习项目，包含单机对战、武学修炼和双人联机。浏览器需支持 WebGL 2，建议使用键鼠与英文输入法。
+
+## 版本和操作
+
+主菜单右下角选择 **9.07** 或 **1.07**，选择会保存在当前浏览器。首次进入使用 9.07。单机、修炼和联机都使用所选版本。需要换版时先退回主菜单，房间列表仅允许加入相同游戏版本且联机协议一致的房间。
+
+两个版本从转换安装包的 ZHC、ZHA 以及共用 ZHD 提取。游戏切换出招衔接、输入窗口、动作速度、命中范围、受击反应、击退和特效。例如大刀前攻在 9.07 正面命中会击飞，在 1.07 会挑空。两版使用同一份战斗数值表。1.07 中仅存在于程序内部的行为尚未独立验证，跳跃物理和怒气结算等沿用现有网页引擎。
+
+**小跳平攻** 轻点空格，松开后立刻按左键或 J。松开与攻击在同一模拟帧也能出招。空格还按着时先按攻击会触发地面招式。原地贴地出招会直接接落地动作，稍晚在空中出手才能继续空中衔接。
 
 ## 网站版
 
@@ -32,11 +40,15 @@ ssh ubuntu@sbtool.cn '~/liuxing_web/deploy.sh'
 
 **服务器环境**使用既有的 Ubuntu 24.04 站点、HTTPS 证书、Nginx 路由及 systemd 的 `liuxing-tox` 服务。部署账号需要对站点安装、链接切换和相关服务管理命令具有免密 sudo 权限。构建使用普通账号，需要 git、Node.js 22 和 npm、curl、gzip、tar、flock 和 Go 1.23 以上。脚本优先使用 Ubuntu 的 golang-1.25-go。若仅需恢复部署仓库，执行 `git clone --branch main --single-branch https://github.com/zhangxu5613/liuxing_web.git ~/liuxing_web`。脚本针对已配置的站点，不能单独初始化一台空白服务器。
 
-**游戏资源**由服务器保留在 `~/.local/share/liuxing/<SHA256>.json`。第一次会从已安装的页面提取，再按 `deploy/assets.sha256` 校验。公开仓库只存散列值。常规代码修改只需推送并部署。如果更换游戏资源或修改转换格式，需要先在服务器本地准备对应的资源文件，并将新散列值提交到仓库。校验不符时不切换站点。
+**游戏资源**由服务器保留在 `~/.local/share/liuxing/<SHA256>.json`。第一次会从已安装的页面提取，再按 `deploy/assets.sha256` 校验。转换补丁生成的 `assets/editions.json` 也需放入同一缓存目录，文件名以 `deploy/editions.sha256` 的值加 `.json` 构成。公开仓库只存散列值。常规代码修改只需推送并部署。如果更换游戏资源或修改转换格式，需要先在服务器本地准备对应的资源文件，并将新散列值提交到仓库。校验不符时不切换站点。
 
 网站首页先加载主菜单、当前角色和站姿，其他角色和战斗动作分批下载。主菜单顶部显示后台进度，准备期间可以选人、换武器或查看操作。如果提前开始对战，资源就绪后会自动进入。下载中断会自动重试，也可以手动重试。音乐和音效按需请求。本地 HTML 仍是单文件。
 
 网站构建用 `npm run test:hosted` 验证资源拆分前后的每段动作、人物、贴图、音频和规则。服务器将带内容散列的静态文件保存在 `/srv/liuxing/files/`，浏览器可长期缓存。更新首页时保留旧散列以便已打开的页面继续载入。原始转换数据仍保存在部署用户的资源目录，分包版首页无法单独还原这份源文件。
+
+## 版本验证
+
+`npm run test:editions` 检查两个版本的切换、保存、房间版本、动作帧和前攻受击。用 `npm run test:quick-air` 验证 9.07 小跳、各武器的鼠标与键盘出招。用 `npm run test:combos` 测 9.07 衔接，`npm run test:107` 测 1.07 小跳、衔接、格挡和联机回算。每条可区分的相邻衔接取一条起手路径，连续战斗中保留前招带来的位置、受击和怒气变化。允许转招与两招均造成伤害分开统计。
 
 ## 兵器与人物
 
@@ -78,7 +90,7 @@ ssh ubuntu@sbtool.cn '~/liuxing_web/deploy.sh'
 
 ## 从源码构建
 
-仓库包含源码、转换器、测试和核对资料。原始游戏资源、内嵌资源的成品 HTML、参考视频和编译出的程序均由本地提供或生成。请使用自己有权使用的 9.07 单机精简包。以下命令在仓库根目录执行，使用 Node.js 22 和 Python 3.11 至 3.13。
+仓库包含源码、转换器、测试和核对资料。原始游戏资源、内嵌资源的成品 HTML、参考视频和编译出的程序均由本地提供或生成。需要已授权的 9.07 单机精简包、含 ZHA / ZHC / ZHD 的版本转换补丁和 bsdtar。转换脚本会在临时目录读取归档，原始游戏目录保持不变。以下命令在仓库根目录执行，使用 Node.js 22 和 Python 3.11 至 3.13。
 
 ```sh
 npm ci
@@ -86,6 +98,8 @@ python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install -r requirements.txt
 python3 tools/convert.py "/原始游戏目录"
+python3 tools/editions.py "/原始游戏目录" "/版本转换补丁目录"
+npm run test:editions
 npm run build
 ```
 
@@ -235,7 +249,7 @@ npm run report
 npm run build
 ```
 
-若需重新转换原始资源，安装 Python 3、NumPy、Pillow，执行 `python3 tools/convert.py "/原始游戏目录"`，随后执行 `npm run build`。转换器只读取源目录，写入 assets/data.json。原程序的常量读取位置仅适用于这份精简包，版本不匹配时会停止。执行 npm run report 可更新核对记录。使用 python3 tools/series.py "/原始游戏目录" 更新全武器对照页。已有 field.json 中列出的 9.07 回放时，可运行 `python3 tools/motion907.py 录像目录` 复核步速、跳跃和雷斩时间采样。独立运行 node tools/transitions.mjs 可检查接招姿势，node tools/duels.mjs 检查连续按键，node tools/field.mjs --report 用随附的采样数据重测回放条件。使用 python3 tools/verify_source.py "/原始游戏目录" 可复核原始帧、特效和连招。无需重新转换即可使用已有的资源包构建。修改招式请查看 src/commands.ts，修改战斗及 AI 请查看 src/combat.ts。
+若需重新转换原始资源，按「从源码构建」中的顺序生成 assets/data.json 和 assets/editions.json。原程序的常量读取位置仅适用于这份精简包，版本不匹配时会停止。执行 npm run report 可更新核对记录。使用 python3 tools/series.py "/原始游戏目录" 更新全武器对照页。已有 field.json 中列出的 9.07 回放时，可运行 `python3 tools/motion907.py 录像目录` 复核步速、跳跃和雷斩时间采样。独立运行 node tools/transitions.mjs 可检查接招姿势，node tools/duels.mjs 检查连续按键，node tools/field.mjs --report 用随附的采样数据重测回放条件。使用 python3 tools/verify_source.py "/原始游戏目录" 可复核原始帧、特效和连招。无需重新转换即可使用已有的资源包构建。修改招式请查看 src/commands.ts，修改战斗及 AI 请查看 src/combat.ts。
 
 自动化测试扫描战斗动作的位移和整体升降，并以单独播放的孟星魂模型复核骨骼姿势中的离地高度。大刀「腥风」另测 20 个角色的陪练及对战状态、两次旋转、向前位移、末跳和下劈，另有电脑施放、解锁、避开、复位和致命命中检查。其他用例覆盖方向解析、衔接、气量限制、切换兵器、跳跃与翻滚、格挡、远距离落空、大刀旋风多次命中、长枪远距离冲击、击飞、烟雾消散、冷燕必杀耗怒和 AI 对战。这些用例在 Node.js 中使用实际的 Three.js 骨架与碰撞逻辑，不包含浏览器渲染检查。
 

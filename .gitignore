@@ -12,6 +12,7 @@ __pycache__/
 /流星蝴蝶剑.html
 /全武器核对.html
 /assets/data.json
+/assets/editions.json
 *.mrc
 *.mp4
 *.zip

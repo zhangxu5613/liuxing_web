@@ -4,7 +4,7 @@ import { Timeline, maxPrediction, type Buttons, type Driver } from './timeline'
 import { validPlayerName } from './bindings'
 import { Directions } from './commands'
 import { type Fighter, type Input, angle } from './combat'
-import { V, weapons } from './assets'
+import { V, weapons, protocol as version } from './assets'
 
 export const durations = [60, 120, 300, 600, 900, 1800, 3600]
 export const durationLabel = (seconds: number) =>
@@ -27,7 +27,7 @@ export const hosted =
   document.querySelector('meta[name="meteor-tox"]')?.getAttribute('content') === 'hosted'
 export const invitation = hosted ? /^MW1-[a-f0-9]{32}$/ : /^MJ1-[a-zA-Z0-9_-]{67}$/
 // The animated pose also supplies body contact points on both peers.
-export const version = '907-duel-13'
+export { version }
 export type RoomRequest =
   | { action: 'create'; name: string }
   | { action: 'join'; id: string; name: string }
@@ -84,7 +84,7 @@ export function encodeInput(input: Input, locked: boolean): Buttons {
     locked ? 0 : rotation(input.aim ?? 0),
     +locked | (Number(!!input.guard) << 1) | (Number(!!input.jumpHeld) << 2),
     input.hop || '',
-    input.command || '',
+    (input.jumpAttack ? 'jump' : '') + (input.command || ''),
   ]
 }
 function valid(keys: unknown): keys is Buttons {
@@ -100,21 +100,22 @@ function valid(keys: unknown): keys is Buttons {
     typeof hop === 'string' &&
     /^[WASD]?$/.test(hop) &&
     typeof command === 'string' &&
-    /^(?:![WASD]{0,4}|thrust|heavy|ult|jump|dodge|switch)?$/.test(command)
+    /^(?:(?:jump)?![WASD]{0,4}|thrust|heavy|ult|jump|dodge|switch)?$/.test(command)
   )
 }
 export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input {
   const [x, y, yaw, aim, flags, hop, button] = keys
   self.locked = !!(flags & 1)
-  let command = button
-  if (button.startsWith('!')) {
+  const jumpAttack = button.startsWith('jump!')
+  let command = jumpAttack ? button.slice(4) : button
+  if (command.startsWith('!')) {
     const dir = new Directions()
-    for (const c of button.slice(1)) dir.push(c, 0)
+    for (const c of command.slice(1)) dir.push(c, 0)
     command = dir.take(
       0,
       '',
       self.wi,
-      self.jumps > 0,
+      jumpAttack || self.jumps > 0,
       self.state === 'attack' ? self.id : 0,
       self.rig.form,
     ).command
@@ -127,6 +128,7 @@ export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input
     moveYaw: self.locked ? heading : yaw / 10000,
     aim: heading,
     guard: !!(flags & 2),
+    jumpAttack,
     jumpHeld: !!(flags & 4),
     hop,
     command,

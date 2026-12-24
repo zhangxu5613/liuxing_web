@@ -235,7 +235,16 @@ const captured = main.filter((r) => r.mrc.count)
 const plausible = main.filter((r) => r.mrc.matched)
 const connected = (r) => !!(r.success || r.wake || r.common?.both)
 const primary = main.filter(connected)
-assert.ok(main.some((r) => r.from === 561 && r.to === 273 && connected(r)))
+// Both 561-273-0 and 561-273-1 at 24 units had four HP drops
+// on 561, followed by a whiff. The earlier 36-unit rise example
+// landed only two blows on 561 and never reached the launch.
+assert.ok(main.some((r) => r.from === 561 && r.to === 273))
+for (const sample of [route(561, 273, 24), route(561, 273, 36, 0.9, 0, 'rise')]) {
+  assert.ok(sample.linked && sample.states.includes(100))
+  assert.deepEqual(sample.first.map((hit) => hit.damage), [5.1, 5.1, 5.1, 5.1])
+  assert.ok([103, 104, 105, 106].includes(sample.first.at(-1).react))
+  assert.equal(sample.second.length, 0)
+}
 // The old 565->297 proof relied on only one lightning hit. P08 at
 // 69.13-69.77 and cup-006 at 137.944s show four distinct 76-unit hits.
 const lightning = main.find((r) => r.from === 565 && r.to === 297).base

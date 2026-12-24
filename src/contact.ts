@@ -172,7 +172,7 @@ export class WeaponSensor {
         // Require clearance by one blade width before rearming the sweep.
         this.current.test(exitBounds[weapon], continuous ? this.previous : undefined, t)
       }
-      inside = !!p || (weapon >= 2 && active && inside && !this.current.separated)
+      inside = !!p || ((weapon >= 2 || grazingCut) && active && inside && !this.current.separated)
     }
     this.touching = inside
     return { point, entered, overlap }

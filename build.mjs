@@ -22,7 +22,8 @@ const template = read('src/page.html').replace('LICENSES', () =>
 )
 const style = read('src/style.css')
 const font = fs.readFileSync('vendor/brush.ttf')
-const data = read('assets/data.json')
+const source = read('assets/data.json').trimEnd()
+const editions = read('assets/editions.json')
 if (process.argv.includes('--hosted')) {
   const { outputFiles } = await esbuild.build({
     entryPoints: ['src/bootstrap.ts'],
@@ -32,8 +33,9 @@ if (process.argv.includes('--hosted')) {
     target: 'es2020',
     legalComments: 'none',
   })
-  hostedPage({ template, style, js, boot: outputFiles[0].text, data: JSON.parse(data), font })
+  hostedPage({ template, style, js, boot: outputFiles[0].text, data: JSON.parse(source), editions, font })
 } else {
+  const data = source.slice(0, -1) + ',"editions":' + editions + '}'
   const page = template
     .replace('/*CSS*/', () => style.replace('BRUSHFONT', () => font.toString('base64')))
     .replace('/*GAME*/', () => js.replace(/<\/script/gi, '<\\/script'))

@@ -36,9 +36,8 @@ for actor in range(1,20):
     body=sections(actor)
     for k in expected:
         assert bodies[k]==body[k],(actor,k)
-combat_file=(Path(__file__).resolve().parents[1]/'src/combat.ts').read_text()
-blend_table=combat_file.split('const firstBlendEnd: Record<number, number> = {')[1].split('}')[0]
-blend_ends={int(k):int(v) for k,v in re.findall(r'(\d+): (\d+)',blend_table)}
+editions = json.loads((Path(__file__).resolve().parents[1]/'assets/editions.json').read_text())
+blend_ends = {int(k):v for k,v in editions['9.07']['blendEnds'].items()}
 expected_ends={}
 samples=windows=links=effects=sounds=trails=0
 for k,c in moves.items():

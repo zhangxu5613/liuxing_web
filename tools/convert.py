@@ -356,7 +356,7 @@ def movement_clips(people,moves,rules,common):
     rules['walkSpeed']=[round(float(np.median(rates,axis=0)[0]),4),42.78,42.78,42.69]
     rules['backJumpSpeed']=58.47
 
-def main():
+def main(destination=None):
     names='孟星魂 冷燕 铁胡子 夜猫子 破空 冯浩 孙剑 萧安 子舆 王强 无名 叶翔 小何 凤凰 石群 屠城 范旋 高寄萍 孙玉伯 律香川'.split()
     people=[skin(i) for i in range(20)]
     records=combat_records()
@@ -535,7 +535,7 @@ def main():
             source=personal if table[k][0] else d
             m['left']=base64.b64encode(source[start:end+1,[3,2]].astype('<f').tobytes()).decode()
     waypoints=[list(map(float,s.split())) for s in re.findall('Pos (.*)',txt('level/sn13.wp'))]
-    output=Path(__file__).resolve().parents[1]/'assets'/'data.json'
+    output=destination or Path(__file__).resolve().parents[1]/'assets'/'data.json'
     output.parent.mkdir(exist_ok=True)
     output.write_text(json.dumps(dict(groups=groups,fx=fx,rules=rules,people=people,names=names,weapons=weapons,stage=stage,waypoints=waypoints,moves=moves,textures=textures,sounds=sounds),separators=(',',':'),ensure_ascii=False))
     print(len(people),'characters,',len(moves)+sum(len(p['walk']) for p in people),'clips,',len(textures),'textures,',len(sounds),'sounds',output.stat().st_size,'bytes')

@@ -32,3 +32,12 @@ if (!existsSync(cache)) {
 mkdirSync('assets', { recursive: true })
 writeFileSync('assets/data.json', data, { mode: 0o600 })
 console.log('资源校验通过', expected)
+
+const versions = readFileSync('deploy/editions.sha256', 'utf8').trim()
+if (!/^[a-f0-9]{64}$/.test(versions)) throw Error('版本差异文件校验值格式有误')
+const file = join(dir, versions + '.json')
+const delta = readFileSync(file)
+if (createHash('sha256').update(delta).digest('hex') !== versions)
+  throw Error('版本差异文件校验失败 ' + file)
+writeFileSync('assets/editions.json', delta, { mode: 0o600 })
+console.log('版本差异校验通过', versions)

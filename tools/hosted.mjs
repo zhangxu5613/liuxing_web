@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib'
 
 // The local build stays a portable, self-contained HTML file. The website
 // serves immutable files independently so an interrupted transfer can resume.
-export function hostedPage({ template, style, js, boot, data, font }) {
+export function hostedPage({ template, style, js, boot, data, editions, font }) {
   const root = 'dist/liuxing'
   const dir = root + '/files/'
   fs.rmSync(dir, { recursive: true, force: true })
@@ -92,6 +92,7 @@ export function hostedPage({ template, style, js, boot, data, font }) {
     actors,
     code: file(js, 'js'),
     battle: file({ moves: fightMoves, walks, textures: remaining }),
+    editions: file(editions),
     chunks,
   }
   const css = style

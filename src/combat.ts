@@ -55,18 +55,11 @@ const launchPeaks: Record<number, number> = {
   356: 45,
   566: 19,
   362: 9.3,
+  // Median rise during pose 100 in 23 front-facing 561 trials at 24 units,
+  // before the second stroke interrupts it. The full AMB rises above the cut.
+  561: 13.1,
   417: 25,
   471: 49,
-}
-// P0.POS first Blend end when NextPose spans more than one Action.
-// Equal-speed Action and Blend keys are merged in the packed rate table.
-// tools/verify_source.py checks these values against every actor's POS.
-const firstBlendEnd: Record<number, number> = {
-  258: 9475,
-  322: 5027,
-  323: 5151,
-  415: 13898,
-  472: 15270,
 }
 const normalCut = (id: number) => id >= 295 && id <= 297
 // In 9.07 these travelling attacks can cross a standing opponent.
@@ -274,6 +267,7 @@ export type Input = {
   moveYaw?: number
   hop?: string
   jumpHeld?: boolean
+  jumpAttack?: boolean
   guard?: boolean
   command?: string
   aim?: number
@@ -282,6 +276,7 @@ export class Fighter {
   locked = true
   private lateralStep = false
   private verticalJumpAttack = false
+  groundedAirAttack = false
   private closePlant = false
   chaseLift = false
   closePass = false
@@ -435,6 +430,9 @@ export class Fighter {
   }
   get castingUltimate() {
     return this.state === 'attack' && costs[this.origin] === rules.ultimateCost
+  }
+  get chargingJump() {
+    return this.hold > 0
   }
   get free() {
     return ['idle', 'move', 'run', 'guard', 'air', 'land'].includes(this.state)
@@ -627,6 +625,7 @@ export class Fighter {
     this.state = state
     if (!this.free) this.hold = 0
     this.id = id
+    this.groundedAirAttack = false
     this.verticalJumpAttack = state === 'attack' && this.jumps > 0 && this.drift.lengthSq() < 1
     this.closePlant = false
     this.chaseLift = this.closePass = this.driving = this.lateralStep = false
@@ -792,6 +791,7 @@ export class Fighter {
     const frame = Math.floor(this.clip.start + this.f + 1e-6)
     return (
       this.state === 'attack' &&
+      !this.groundedAirAttack &&
       !this.enteringAction &&
       // NextPose.End is inclusive, but the instant after the final
       // authored key is outside the pose, even if dt has rounded down.
@@ -919,15 +919,19 @@ export class Fighter {
       }
       return
     }
+    // A combined button edge is valid on this step only. Never buffer a
+    // strike into recovery, or replay it later if the jump was rejected.
+    const takeoffStrike = input.jumpAttack && this.free && this.jumps < 2 ? cmd : undefined
+    if (input.jumpAttack) cmd = takeoffStrike ? 'jump' : ''
     let high = false
     // The key-up handler launches a short jump. A sustained press
     // launches as soon as the native threshold is reached.
     if (this.free && (this.hold || cmd === 'jump')) {
       if (cmd && cmd !== 'jump') this.hold = 0
       else {
-        if (input.jumpHeld) this.hold += dt
+        if (input.jumpHeld && !takeoffStrike) this.hold += dt
         high = this.hold >= rules.jump.hold
-        if (high || !input.jumpHeld) {
+        if (high || !input.jumpHeld || takeoffStrike) {
           cmd = 'jump'
           this.hold = 0
         } else cmd = ''
@@ -966,7 +970,7 @@ export class Fighter {
           const end =
             this.clip.exits.find(
               (f: number, i: number) =>
-                f >= window[0] && (i > 0 || frame <= (firstBlendEnd[this.id] ?? Infinity)),
+                f >= window[0] && (i > 0 || frame <= (data.blendEnds[this.id] ?? Infinity)),
             ) ?? fallback
           this.link = { target, end }
         } else if (!this.enemy)
@@ -975,7 +979,7 @@ export class Fighter {
             !target
               ? '当前招式不可接'
               : !window
-                ? this.enteringAction || this.clip.start + this.f < this.clip.chain[0][0]
+                ? this.enteringAction || this.clip.start + this.f < (this.clip.chain[0]?.[0] ?? 0)
                   ? '输入过早'
                   : '已过衔接窗口'
                 : '需要 ' + cost + ' 怒气',
@@ -1002,6 +1006,14 @@ export class Fighter {
       // A running jump retains its own momentum. Launch chains suspend
       // gravity only after their transition.
       // Never hold a dive (252/256/559) or extend a finished contact window.
+      // Standing jump attacks in the original stop rising at the
+      // strike. The kick resumes falling at its first active key.
+      const kick = this.id === 338 || this.id === 458
+      const stopAscent =
+        this.vz >= 0 &&
+        (kick
+          ? this.clip.start + this.f < this.clip.hits[0][0]
+          : this.id === 260 || this.id === 405)
       const suspended =
         ((this.liftChain &&
           [245, 246, 247, 465, 479].includes(this.id) &&
@@ -1009,7 +1021,7 @@ export class Fighter {
           (aerial &&
             !this.liftChain &&
             this.verticalJumpAttack &&
-            [226, 228, 245, 246, 282, 318, 465, 478].includes(this.id))) &&
+            (stopAscent || [226, 228, 245, 246, 282, 318, 465, 478].includes(this.id)))) &&
         this.time + 1e-8 < this.span
       if (suspended) this.vz = 0
       else this.vz -= dt * air.gravity
@@ -1413,9 +1425,25 @@ export class Fighter {
       this.vz = high ? rules.jump.high : rules.jump.short
       this.start('air', this.takeoff)
       this.emit('sound', 'qfhijump')
+      if (takeoffStrike) cmd = takeoffStrike
     }
     if (direct(cmd) || ['light', 'heavy', 'thrust', 'ult'].includes(cmd)) {
       this.attack(cmd, other, aim)
+      // Simultaneous takeoff and neutral attack in the Windows traces
+      // went straight into the aerial pose without gaining altitude.
+      if (
+        takeoffStrike &&
+        !this.jump &&
+        !dist &&
+        this.state === 'attack' &&
+        [260, 338, 226, 245, 458, 405, 478].includes(this.id)
+      ) {
+        // In the zero-height 9.07 trials the landing link replaced
+        // the aerial chain. A later, airborne click can still chain.
+        this.groundedAirAttack = true
+        this.vz = this.jumps = 0
+        this.drift.set(0, 0, 0)
+      }
       return
     }
     const guard = input.guard && !this.jumps
@@ -1527,7 +1555,9 @@ export class Fighter {
         !!this.rig.model.left && (this.sensor.touching || this.leftSensor.touching)
       // The passing cut of 299 and off-hand sweep of 523 graze a moving
       // target. The recorded contacts are single impacts on these paths.
-      const grazingCut = this.id === 299 || this.id === 523
+      // 560/561 also sweep across adjacent triangles without clearing
+      // the body. Require a separating plane before another entry.
+      const grazingCut = [299, 523, 560, 561].includes(this.id)
       // Use the visible shaft for a plant and the linked backstroke.
       // The second 287 interval is the forward thrust (reaction 98).
       const shaftOnly = this.id === 282 || (this.id === 287 && this.linkedEntry && active === 0)
@@ -1674,7 +1704,11 @@ export class Fighter {
     // An arm in such a move must not score again as its fist follows.
     const effectHitbox =
       zones.includes('effect') &&
-      (this.wi < 3 || this.poseFx?.volumes.length || this.lingering?.volumes.length)
+      // 301 lists effect in POS but its EF has no attack volume. The
+      // trailing forearm is part of the same swing as the blade.
+      ((this.wi < 3 && this.id !== 301) ||
+        this.poseFx?.volumes.length ||
+        this.lingering?.volumes.length)
     const limbOnly = this.hits.has(active) && !effectHitbox && (!canCut || this.wi >= 2)
     // Each independently authored strike in the shadow cuts, thrusts and
     // hammer follow-through is allowed to make contact in its own window.

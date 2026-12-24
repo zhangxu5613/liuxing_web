@@ -153,7 +153,18 @@ try {
     assert.equal(entry.seconds, seconds)
     assert.equal(entry.player, '长风')
     await practice()
-    assert.match(entry.version, /^907-duel-/)
+    const old = process.env.METEOR_EDITION === '1.07'
+    assert.equal(entry.version, old ? '107-duel-14' : '907-duel-14')
+    if (!hosted) {
+      const other = await createClient(0, 2, host, hosted)
+      other.el(old ? 'edition907' : 'edition107').onclick()
+      other.el('online').onclick()
+      other.el('btn1').onclick()
+      await wait(() => other.document.querySelector('.room-entry'))
+      const incompatible = other.document.querySelector('.room-entry')
+      assert.ok(incompatible.disabled && incompatible.textContent.includes('版本不同'))
+      other.press('Escape')
+    }
     publicId = entry.id
     b.el('btn1').onclick()
     const row = () =>

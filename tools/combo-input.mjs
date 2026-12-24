@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createClient } from './game-client.mjs'
+import { edition } from './harness.mjs'
 import { records, resolveLabel } from './combo-lab.mjs'
 
 // Run the actual main.ts event handlers and training loop. No command
@@ -104,4 +105,4 @@ for (let w = 0; w < 9; w++) {
   }
   console.log(w, { chains, refused, launches })
 }
-assert.deepEqual([chains, refused, launches], [2772, 100, 16])
+assert.deepEqual([chains, refused, launches], edition === '1.07' ? [1480, 48, 16] : [2772, 100, 16])

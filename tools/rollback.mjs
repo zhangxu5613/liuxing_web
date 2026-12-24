@@ -44,6 +44,7 @@ const input = (i, n) => {
     if (f >= 229 && f < 239) keys[4] |= 4
     if (f === 245 || f === 340 || f === 380) keys[6] = '!'
     if (f === 412) keys[6] = 'switch'
+    if (f === 170) keys[6] = 'jump!'
   } else {
     if (f >= 36 && f < 64) keys[4] |= 2
     if (f === 71 || f === 146 || f === 215 || f === 300) keys[6] = '!'
