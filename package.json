@@ -12,6 +12,8 @@
     "test:editions": "node tools/editions.mjs",
     "test:107": "METEOR_EDITION=1.07 node tools/ninja-input.mjs && METEOR_EDITION=1.07 node tools/jumps.mjs && METEOR_EDITION=1.07 node tools/arsenal.mjs && METEOR_EDITION=1.07 node tools/quick-air.mjs && METEOR_EDITION=1.07 node tools/combo-input.mjs && METEOR_EDITION=1.07 node tools/all-combos.mjs && METEOR_EDITION=1.07 node tools/rollback.mjs",
     "test:quick-air": "node tools/quick-air.mjs",
+    "test:pace": "node tools/pace.mjs",
+    "test:keys": "node tools/vm907/keys.mjs",
     "test:ground": "node tools/ground.mjs",
     "test:paired": "node tools/paired.mjs",
     "report:paired": "node tools/paired.mjs --report",

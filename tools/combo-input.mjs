@@ -20,6 +20,9 @@ for (let w = 0; w < 9; w++) {
     for (const mouse of [true, false]) {
       press('KeyT')
       const { a, b } = g
+      // This matrix expects the same weapon after 412/413. The default
+      // dagger otherwise changes the next direction table on the draw.
+      if (w === 7) a.spare = -1
       let ticks = 0
       const desc = resolveLabel(row) + (mouse ? ' mouse' : ' J')
       const tick = () => {

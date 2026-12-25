@@ -1321,19 +1321,24 @@ function step(pair?: Pair, frame = 0, through = Infinity) {
   // separately in emit(). Invalid inputs do not change the camera.
   if (!resimulating && !locked && player.state === 'attack' && player.time === 0 && human.command)
     acquire()
+  // strike() consumed the directions up to the click. Later taps can
+  // arrive in the same tick, or before an automatic handoff (SS during
+  // 521, then W + attack in 522). A fresh click after normal recovery
+  // can still use unspent taps as an opener, but cannot link retroactively.
   if (
     !resimulating &&
     previousPose !== player.id &&
-    // The first tap of the next shift may already have arrived while
-    // 530–533 was finishing. Its attack consumed the old sequence.
-    !(ninjaShift(previousPose) && player.state === 'air' && player.jumps) &&
-    (player.state === 'attack' || data.moves[previousPose]?.combat)
+    data.moves[previousPose]?.combat &&
+    player.state !== 'attack' &&
+    !['idle', 'run', 'move'].includes(player.state) &&
+    !(ninjaShift(previousPose) && player.state === 'air' && player.jumps)
   )
     directions.clear()
   if (!resimulating && before !== player.wi) {
     lastCast = ''
     castTime = 0
-    directions.clear()
+    // The fist draw is itself an attack with links on the new weapon.
+    if (player.state !== 'attack') directions.clear()
   }
   if (solo()) {
     player.sync()
@@ -1906,9 +1911,9 @@ function advanceCombat(t: number) {
   const now = performance.now()
   for (let left = steps - 1; left >= 0 && !panel; left--) {
     accum -= dt
-    // At 30 FPS two 60 Hz steps share a render. A release during the
-    // second step must not cancel the shift in the first one.
-    tick(left ? now - left * dt * 1000 : Infinity)
+    // Even the last complete step can end before this render. At 144 Hz
+    // consuming the fractional remainder early shifts a click by one tick.
+    tick(now - accum * 1000 + 1e-6)
   }
 }
 function loop(ms) {

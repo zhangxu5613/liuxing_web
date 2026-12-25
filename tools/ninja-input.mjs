@@ -64,7 +64,7 @@ function fly(
   return { poses, rises }
 }
 
-for (const fps of [30, 60, 120]) {
+for (const fps of [30, 60, 120, 144]) {
   for (const phase of [0, 5, 11, 15]) {
     function check(options, expected = 2) {
       const { poses, rises } = fly(fps, phase, options)
@@ -85,4 +85,4 @@ for (const fps of [30, 60, 120]) {
     check({ gap: 820, hold: 520 }, 0)
   }
 }
-console.log(trials, 'ninja flight timing checks at 30/60/120 FPS passed')
+console.log(trials, 'ninja flight timing checks at 30/60/120/144 FPS passed')

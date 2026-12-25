@@ -1,6 +1,6 @@
 import { airPose, formLight, costs, direct, follow, names, entry, chainTarget } from './commands'
 import * as T from 'three'
-import { data, clipFor, V, Rig, weapons, flat, tex, defaultSpare, nextWeapon } from './assets'
+import { data, clipFor, V, Rig, weapons, flat, tex, defaultSpare, nextWeapon, edition } from './assets'
 import { sample } from './effect'
 import { reactionLoops, reactionTrack } from './reaction'
 import { BladeFinisher, landingWave } from './blade'
@@ -241,7 +241,10 @@ const rising = (id: number) =>
 const spinning = (id: number) => id === 312 || id === 313
 // NextPose.Time replaces the incoming intro on these automatic transitions.
 function autoBlendSeconds(id: number) {
-  const transfer = id === 293 || (id >= 352 && id <= 363) ? data.moves[id].transition : 0
+  // 374 → 375 also uses NextPose.Time. Without its 100 ms transfer,
+  // the last ADW clicks observed during the downswing arrive after key 6850.
+  const useTransfer = id === 293 || (id >= 352 && id <= 363) || (edition === '9.07' && id === 374)
+  const transfer = useTransfer ? data.moves[id].transition : 0
   return transfer ? transfer + dt : 0
 }
 function attackDuration(id: number) {
@@ -249,6 +252,19 @@ function attackDuration(id: number) {
     (seconds, [a, b, rate]) => seconds + (b - a + 1) / (rate * 30),
     0,
   )
+}
+// Median stage entry (ms since 244) in 196 native 9.07 trials. Round the
+// cumulative times once. Rounding every short stage drifts by the last cut.
+const taiChiEntry = [
+  840, 1200, 1900, 2620, 3386, 3936, 4402, 4904, 5432, 6390, 7124, 7910, 8704, 9350, 10186,
+].map((ms) => Math.round(ms / 1000 / dt))
+function taiChiStage(id: number) {
+  return id >= 350 && id < 364 && edition === '9.07'
+}
+function automaticSpan(id: number, blend: number) {
+  if (taiChiStage(id))
+    return (taiChiEntry[id - 349] - taiChiEntry[id - 350]) * dt
+  return attackDuration(id) + (blend ? blend - data.moves[id].intro : 0)
 }
 function trackedFrame(clip, seconds: number) {
   for (const [a, b, speed] of clip.rates) {
@@ -335,6 +351,14 @@ export class Fighter {
   private outgoing?: { restore: () => void; angle: number; frame: number; duration: number }
   // Keep attack frames, EF tracks, sounds and the AMB base on one clock.
   private clipTime(t = this.time) {
+    // Keep each POS clip and its effects on the same time base. Input
+    // windows still test the authored keys, not a new wall-clock timeout.
+    if (taiChiStage(this.id)) {
+      const duration = attackDuration(this.id)
+      const intro = this.blendSeconds ? this.clip.intro : 0
+      if (t >= this.blendSeconds)
+        return intro + ((t - this.blendSeconds) * (duration - intro)) / (this.span - this.blendSeconds)
+    }
     if (!this.blendSeconds) return t
     const intro = this.clip.intro
     return t < this.blendSeconds ? (t * intro) / this.blendSeconds : t + intro - this.blendSeconds
@@ -1540,12 +1564,8 @@ export class Fighter {
         const transfer = autoBlendSeconds(this.id)
         this.start('attack', follow[this.id])
         if (this.id === 294) this.sphereReadyAt = remainingPulse
-        if (transfer) {
-          // Include the first transition sample in the incoming pose.
-          // This also restores the POS windows between automatic cuts.
-          this.blendSeconds = transfer
-          this.span += this.blendSeconds - this.clip.intro
-        }
+        this.blendSeconds = transfer
+        this.span = automaticSpan(this.id, transfer)
         if (turn) this.secondHeading = angle(other.p.clone().sub(this.p))
         return
       }
@@ -2253,7 +2273,7 @@ export function endingDuration(player: Fighter, rival: Fighter) {
       for (let id = f.id; follow[id]; id = follow[id]) {
         const next = follow[id]
         const blend = autoBlendSeconds(id)
-        const span = attackDuration(next) + (blend ? blend - data.moves[next].intro : 0)
+        const span = automaticSpan(next, blend)
         remaining += Math.ceil(span / dt - 1e-8) * dt
       }
       duration = Math.max(duration, remaining + 0.08)
