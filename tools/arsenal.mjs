@@ -32,6 +32,20 @@ slots(4, 2)
 assert.equal(g.b.hp, 200)
 act('E', 48)
 slots(2, 4)
+// A throw during the draw takes the reserve at that instant. On ground
+// the switch happens at 350 ms, even when the input arrives mid-animation.
+for (const [ticks, held, thrown] of [[20, 2, 4], [23, 4, 2]]) {
+  act('E', ticks)
+  slots(held, thrown)
+  act('G', 1)
+  slots(held, -1)
+  assert.equal(g.a.id, 24)
+  assert.ok(g.drops.state.startsWith(thrown + ','))
+  for (let i = 0; i < 28; i++) turn()
+  slots(held, -1)
+  act('T', 1)
+  slots(2, 4)
+}
 const seen = new Set()
 for (let i = 0; i < 8; i++) {
   act('K')

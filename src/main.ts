@@ -212,7 +212,14 @@ function audio() {
   if (opt.mute || !opt.music || document.hidden) music.pause()
   else if (music.paused) music.play().catch(() => {})
 }
-function tip(text, duration = 1350) {
+let pickupTips: string[] = []
+function tip(text, duration = 1350, pickupSlot?: 0 | 1) {
+  // Both throws can land in the same frame. Show the local claim first.
+  if (pickupSlot === undefined || $('notice').hidden) pickupTips = []
+  if (pickupSlot !== undefined) {
+    pickupTips[pickupSlot] = text
+    text = pickupTips.filter(Boolean).join('　')
+  }
   $('notice').textContent = text
   $('notice').hidden = false
   clearTimeout(noticeTimer)
@@ -239,7 +246,8 @@ function emit(type, x) {
 }
 function present(type, x) {
   if (type === 'pickup') {
-    tip((x.fighter === player ? '拾取' : '对手拾取') + ' · ' + weapons[x.wi].name, 950)
+    const own = x.fighter === player
+    tip((own ? '拾取' : '对手拾取') + ' · ' + weapons[x.wi].name, 950, own ? 0 : 1)
     return
   }
   if (type === 'result') {

@@ -1227,8 +1227,11 @@ export class Fighter {
         }
       }
     } else if (this.state === 'switch' && (this.id === 24 || this.id === 36)) {
-      const swapTime = this.id === 36 ? 0.3 : 0.1 + (this.clip.swap - this.clip.start) / this.speed
-      this.f = clamp((this.time - 0.1) * this.speed, 0, this.length)
+      // Median time from pose entry to handover in 9.07.16 was 345.5 ms
+      // on foot (16 draws) and 302 ms in flight (3 draws).
+      const lead = this.id === 36 ? 0.1 : 0.15
+      const swapTime = this.id === 36 ? 0.3 : lead + (this.clip.swap - this.clip.start) / this.speed
+      this.f = clamp((this.time - lead) * this.speed, 0, this.length)
       if (this.time - dt + 1e-8 < swapTime && this.time + 1e-8 >= swapTime) this.drawReserve()
     } else if (this.reactionLead || this.recoveryTrack) {
       const elapsed = Math.max(0, this.time - this.reactionLead)

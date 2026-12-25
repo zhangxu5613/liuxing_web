@@ -103,6 +103,10 @@ for (let round = 0; round <= 10; round++) {
       if (gear && n === 196) assert.equal(result.drops, '')
       frames[i].push(Array.from(result.state, (row) => Array.from(row)))
       commit(n, result)
+      if (gear && n === 196) {
+        const [own, other] = i ? ['匕首', '大刀'] : ['大刀', '匕首']
+        assert.equal(c.el('notice').textContent, '拾取 · ' + own + '　对手拾取 · ' + other)
+      }
     }
     const next = net.next.bind(net)
     net.next = () => next(() => input(i, count[i]++, feign, gear))
