@@ -41,3 +41,18 @@ if (createHash('sha256').update(delta).digest('hex') !== versions)
   throw Error('版本差异文件校验失败 ' + file)
 writeFileSync('assets/editions.json', delta, { mode: 0o600 })
 console.log('版本差异校验通过', versions)
+
+// Keep locally supplied costume and animation data out of source control.
+// Check all additions before the release script can switch the live build.
+const extras = JSON.parse(readFileSync('deploy/extra-assets.json', 'utf8'))
+for (const name of ['burst', 'rest', 'nezha']) {
+  const hash = extras[name]
+  if (!/^[a-f0-9]{64}$/.test(hash)) throw Error(name + ' 资源校验值格式有误')
+  const local = join(dir, hash + '.json')
+  if (!existsSync(local)) throw Error('缺少 ' + name + ' 资源，请准备 ' + local)
+  const bytes = readFileSync(local)
+  if (createHash('sha256').update(bytes).digest('hex') !== hash)
+    throw Error('资源文件校验失败 ' + local)
+  writeFileSync('assets/' + name + '.json', bytes, { mode: 0o600 })
+  console.log(name, '资源校验通过', hash)
+}

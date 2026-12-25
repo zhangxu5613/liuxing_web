@@ -195,7 +195,7 @@ export class PoseFx {
     }
     this.volumes = this.layers.filter((l) => /^attack/i.test(l.track.name))
   }
-  update(t: number) {
+  update(t: number, visuals = true) {
     for (const layer of this.layers) layer.update(t)
     for (const layer of this.layers)
       if (
@@ -206,7 +206,7 @@ export class PoseFx {
         )
       )
         layer.anchor.updateMatrixWorld(true)
-    for (const layer of this.layers) layer.emit(t)
+    if (visuals) for (const layer of this.layers) layer.emit(t)
   }
   boxContact(sensor: WeaponSensor, victim: Rig) {
     for (const layer of this.volumes) {

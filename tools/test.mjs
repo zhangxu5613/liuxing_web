@@ -21,7 +21,8 @@ import {
   duel,
   entry,
 } from './harness.mjs'
-assert.equal(data.people.length, 20)
+assert.equal(data.people.filter(p => !p.costume).length, 20)
+assert.equal(data.people.length, data.names.length)
 assert.equal(data.waypoints.length, 17)
 assert.ok(data.waypoints.every(([x, y]) => Number.isFinite(floor(x, y))))
 for (let w = 0; w < 3; w++) {
@@ -144,7 +145,7 @@ for (const [wi, book] of books.entries()) {
   for (let t = 0; t < 90; t++) step('')
   assert.equal(a.jump, 0)
   step('cycle')
-  assert.equal(a.wi, 1)
+  assert.equal(a.wi, 0)
   for (let t = 0; t < 20; t++) step('')
   step('dodge')
   assert.equal(a.state, 'dodge')
@@ -247,7 +248,7 @@ for (const [x, y, expected] of [
   assert.equal(a.rage, 0)
   end()
 }
-// Damage received while both actors are casting cannot refill the meter.
+// The first real hit interrupts the rival's ultimate, including the automatic follow.
 {
   const { a, b, step, end } = duel(0, 1)
   a.rage = b.rage = 100
@@ -255,9 +256,9 @@ for (const [x, y, expected] of [
   for (let i = 0; i < 350; i++) {
     step('', idle, false)
     assert.equal(a.rage, 0)
-    assert.equal(b.rage, 0)
+    if (b.hp < 200) assert.ok(!b.castingUltimate && !b.spear.root.visible)
   }
-  assert.ok(a.hp < 200 && b.hp < 200)
+  assert.ok(a.hp === 200 && b.hp < 200 && b.rage > 0)
   end()
 }
 assert.equal(scene.children.length, 0)
@@ -1289,7 +1290,10 @@ for (const held of [false, true]) {
   const { a, b, end } = duel(0, 1, 36)
   for (let k = 0; k < (held ? 7 : 1); k++)
     a.tick({ ...idle, command: k ? '' : 'jump', jumpHeld: held }, b)
-  for (let k = 0; k < (held ? 7 : 1); k++) b.tick(b.ai(a, 2), a)
+  for (let k = 0; k < 36 && !b.jumps; k++) {
+    b.tick(b.ai(a, 2), a)
+    if (k < 16) assert.equal(b.jumps, 0)
+  }
   assert.equal(b.id, 151)
   assert.equal(b.vz, held ? 375 : 282)
   end()

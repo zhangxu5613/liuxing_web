@@ -4,7 +4,7 @@ import { Timeline, maxPrediction, type Buttons, type Driver } from './timeline'
 import { validPlayerName } from './bindings'
 import { Directions } from './commands'
 import { type Fighter, type Input, angle } from './combat'
-import { V, weapons, protocol as version } from './assets'
+import { data, V, weapons, protocol as version } from './assets'
 
 export const durations = [60, 120, 300, 600, 900, 1800, 3600]
 export const durationLabel = (seconds: number) =>
@@ -100,7 +100,7 @@ function valid(keys: unknown): keys is Buttons {
     typeof hop === 'string' &&
     /^[WASD]?$/.test(hop) &&
     typeof command === 'string' &&
-    /^(?:(?:jump)?![WASD]{0,4}|thrust|heavy|ult|jump|dodge|feign|switch|cycle|drop|suicide)?$/.test(command)
+    /^(?:(?:jump)?![WASD]{0,4}|thrust|heavy|ult|jump|dodge|feign|switch|burst|drop|suicide)?$/.test(command)
   )
 }
 export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input {
@@ -320,7 +320,7 @@ export class Match {
         side !== !this.host ||
         !Number.isInteger(actor) ||
         actor < 0 ||
-        actor >= 20 ||
+        actor >= data.names.length ||
         !Number.isInteger(weapon) ||
         weapon < 0 ||
         weapon >= weapons.length ||

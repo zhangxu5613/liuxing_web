@@ -451,7 +451,8 @@ for (const dir of ['A', 'D'])
 for (let i = 0; i < 20; i++) {
   const { a, step, end } = duel(i, 0)
   const g = a.rig.mesh.geometry
-  assert.equal(g.index.count, g.userData.contact.indices.length * 4)
+  assert.ok(g.index.count > g.userData.contact.indices.length * 4)
+  assert.equal(g.groups.reduce((n,group) => n+group.count,0),g.index.count)
   for (const attr of Object.values(g.attributes)) assert.ok(attr.array.every(Number.isFinite))
   const shader = { vertexShader: ShaderLib.standard.vertexShader }
   a.rig.mesh.material[0].onBeforeCompile(shader)
@@ -477,13 +478,17 @@ for (let i = 0; i < 20; i++) {
     }
   }
   if (i === 0) {
-    // Discard the reserve first so K can visit all nine models.
+    // Pick up each weapon into the vacant reserve, draw and discard the old one.
     step('drop', idle)
     assert.ok(a.free)
     assert.equal(a.wi, 0)
     assert.equal(a.spare, -1)
     for (let j = 1; j <= weapons.length; j++) {
-      step('cycle', idle)
+      assert.ok(a.canPickUp(j % weapons.length))
+      a.spare = j % weapons.length
+      step('switch', idle)
+      for (let t = 0; t < 50; t++) step('', idle)
+      step('drop', idle)
       assert.equal(a.wi, j % weapons.length)
       for (let t = 0; t < 60 && !a.free; t++) step('', idle)
       assert.ok(a.free)

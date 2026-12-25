@@ -1,0 +1,21 @@
+import { readFileSync, existsSync } from 'node:fs'
+
+// Use the same locally converted resources in both builds and the test clients.
+export function gameAssets() {
+  const read = name => JSON.parse(readFileSync('assets/' + name + '.json'))
+  const data = read('data')
+  const burst = read('burst')
+  data.moves[367] = burst.clip
+  Object.assign(data.textures, burst.textures)
+  Object.assign(data.sounds, burst.sounds)
+  read('rest').forEach((clip, i) => { data.people[i].rest = clip })
+  if (existsSync('assets/nezha.json')) {
+    const { mesh, texture } = read('nezha')
+    // Reuse gameplay proportions and collision, never weaponize costume volume.
+    const base = structuredClone(data.people[0])
+    data.people.push({ ...base, costume: mesh })
+    data.names.push('哪吒')
+    data.textures['nezha.webp'] = texture
+  }
+  return data
+}

@@ -185,6 +185,7 @@ export const airPose = (id: number) =>
 export const formLight = [432, 442, 520]
 export const listFor = (wi: number, form = 0) => (wi === 6 ? forms[form] : books[wi])
 export const names: Record<number, string> = {
+  367: '气爆',
   227: '右摆莲',
   229: '单鞭腿',
   230: '左扇手',

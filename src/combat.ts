@@ -1,6 +1,6 @@
-import { airPose, formLight, costs, direct, follow, names, entry, chainTarget } from './commands'
+import { airPose, listFor, formLight, costs, direct, follow, names, entry, chainTarget } from './commands'
 import * as T from 'three'
-import { data, clipFor, V, Rig, weapons, flat, tex, defaultSpare, nextWeapon, edition } from './assets'
+import { data, clipFor, V, Rig, weapons, flat, tex, defaultSpare, edition } from './assets'
 import { sample } from './effect'
 import { reactionLoops, reactionTrack } from './reaction'
 import { BladeFinisher, landingWave } from './blade'
@@ -83,6 +83,12 @@ const wideSweep = (id: number) => [270, 273, 374, 375, 572, 573].includes(id)
 // Gameplay (including practice) always uses the same mobile opponent.
 type Probe = 'stationary-test-target'
 const rand = Math.random
+// Standing-guard sweep at 18/24/30/36/42/48. Some piercing stages
+// occur only after the attack has moved beyond the defender.
+const guardRange: Record<number, number> = {
+  374: 0, 572: 0, 557: 30, 257: 36, 323: 42, 567: 24,
+  450: 0, 451: 0, 489: 18, 540: 36, 535: 24,
+}
 // HP and accumulated damage stay in Meteor's integer units throughout settlement.
 export function settleHit(
   attack: number,
@@ -428,6 +434,8 @@ export class Fighter {
   reactionScale = 1
   think = 0
   plan = ''
+  private observed = ''
+  private notice = 0
   lateral = 1
   origin = 0
   strikes = 0
@@ -462,6 +470,10 @@ export class Fighter {
     return clipFor(this.actor, this.id)
   }
   get length() {
+    // Idle 401 displays the complete personal pose 0, including its return
+    // to the first frame. Use its 64-frame cycle instead of truncating at 44.
+    const rest = this.id === 401 && this.wi === 6 && !this.rig.form && data.people[this.actor].rest
+    if (rest) return rest.end - rest.start
     return this.clip.end - this.clip.start
   }
   get name() {
@@ -587,7 +599,8 @@ export class Fighter {
     this.hold = this.vz = this.jump = this.jumps = this.cool = 0
     this.drift.set(0, 0, 0)
     this.chain = this.chainTime = this.think = this.damageUnits = this.strikes = 0
-    this.plan = ''
+    this.plan = this.observed = ''
+    this.notice = 0
     this.start('idle', this.rig.idle)
     this.sync(true)
   }
@@ -769,7 +782,7 @@ export class Fighter {
     this.pulseAt = -Infinity
     this.hits.clear()
   }
-  sync(instant = false) {
+  sync(instant = false, visuals = true) {
     const g = this.rig.group
     g.position.copy(this.p)
     // During the two spinning jumps the b bone already contains the lift.
@@ -815,9 +828,11 @@ export class Fighter {
       )
       this.outgoing = undefined
     }
-    this.lingering?.update(this.lingeringAge + this.clipTime())
-    this.poseFx?.update(this.clipTime())
-    this.bladeFinish?.update(this.id, this.clipTime())
+    // During rollback, hit volumes need their transforms. The display-only
+    // particle emitters can be sampled directly on the next presented tick.
+    this.lingering?.update(this.lingeringAge + this.clipTime(), visuals)
+    this.poseFx?.update(this.clipTime(), visuals)
+    this.bladeFinish?.update(this.id, this.clipTime(), visuals)
     // Use the animated feet for the shadow even on attacks whose base is flat.
     this.clearance = this.state === 'attack' ? lift + this.rig.soleHeight : this.jump
     if (this.bladeSpin) this.jump = this.clearance
@@ -888,18 +903,10 @@ export class Fighter {
     }
     if (!this.free) return
     const airborne = !!this.jumps || this.jump > 0
-    if (airborne && action === 'cycle') return
     this.chain = this.chainTime = 0
-    if (action === 'cycle') {
-      this.wi = nextWeapon(this.wi, this.spare)
-      this.rig.equip(this.wi)
-      this.start('switch', this.rig.idle, 30, 0.22)
-      this.emit('sound', 'changewp')
-    } else {
-      // POS 24 has a one-key loop at the handover, even with no reserve.
-      if (airborne) this.start('switch', 36, 30, 0.38)
-      else this.start('switch', 24, 60, 0.7)
-    }
+    // POS 24 has a one-key loop at the handover, even with no reserve.
+    if (airborne) this.start('switch', 36, 30, 0.38)
+    else this.start('switch', 24, 60, 0.7)
   }
   get prone() {
     return this.state === 'feign' || (this.state === 'down' && !!rules.rise[this.id])
@@ -1047,6 +1054,21 @@ export class Fighter {
       dist = move.length(),
       aim = input.aim ?? this.face
     let cmd = input.command
+    // HITATTACK bypasses both hit recovery and the ordinary link window.
+    if (cmd === 'burst') {
+      if (this.hp > 0 && this.rage >= 60 && this.id !== 367) {
+        this.rage -= 60
+        this.origin = 367
+        this.chain = this.chainTime = 0
+        this.buffs.delete(10)
+        this.start('attack', 367)
+        if (this.jump > 0) this.jumps = 1
+        if (!this.enemy) this.emit('tech', '气爆 · 367')
+        return
+      }
+      if (!this.enemy && this.rage < 60) this.emit('tech', '气爆需要 60 怒气')
+      cmd = ''
+    }
     // G does not interrupt a running step, attack or draw animation.
     if (cmd === 'drop') {
       this.equip(cmd)
@@ -1662,7 +1684,7 @@ export class Fighter {
       this.start('feign', 117)
       return
     }
-    if (cmd === 'switch' || cmd === 'cycle') {
+    if (cmd === 'switch') {
       this.equip(cmd)
       return
     }
@@ -1797,6 +1819,21 @@ export class Fighter {
     let active = -1
     for (const [i, [a, b]] of this.clip.hits.entries()) {
       if (frame + 1e-6 >= a && frame < b + 1 - 1e-6) active = i
+    }
+    if (this.id === 367) {
+      if (active < 0 || this.hits.size || other.id === 367) return
+      const delta = other.p.clone().sub(this.p)
+      delta.z += other.jump - this.jump
+      // 9.07.16: reaches 24 on entry, 36 after ~106 ms and misses 54.
+      // Interpolate only between measured radii inside the POS interval.
+      if (delta.length() > Math.min(45, 24 + 120 * this.time)) return
+      const [, , fallback, push, , stun, front, back, left, right] = this.clip.hits[active]
+      const side = incomingSide(diff(angle(delta) + Math.PI, other.face))
+      this.hits.add(active)
+      other.start('launch', [front, right, left, back][side] || fallback, 30, 0, stun)
+      other.reactionScale = push
+      other.chain = other.chainTime = 0
+      return
     }
     const spin = this.id === 293,
       thrust = this.id === 294
@@ -2059,7 +2096,7 @@ export class Fighter {
     this.strikes++
     other.hpUnits -= result.lost
     const priorRage = other.rage
-    if (!other.castingUltimate) other.rage = result.rage
+    if (result.lost || !other.castingUltimate) other.rage = result.rage
     if (!blocked) {
       this.chain++
       this.chainTime = 1.24
@@ -2088,7 +2125,7 @@ export class Fighter {
       const flash = other.clip.flash
       if (afterConfirm) afterConfirm.push(() => guardFlash(hit, flash))
       else guardFlash(hit, flash)
-    } else if ((!other.castingUltimate || !other.hp) && pose >= 103 && pose <= 106) {
+    } else if ((!other.castingUltimate || result.lost > 0 || !other.hp) && pose >= 103 && pose <= 106) {
       // A horizontal launch can interrupt a vertical one. Keep the victim
       // at the contact height so the impact cannot teleport them to the floor.
       if ((other.id === 100 || other.id === 118) && other.jump > 0 && other.launchPeak) {
@@ -2124,7 +2161,7 @@ export class Fighter {
     } else if (!other.hp && !dummy) {
       other.start('dead', 98, 25)
       other.jump = other.jumps = other.vz = 0
-    } else if (!other.castingUltimate) {
+    } else if (result.lost > 0 || !other.castingUltimate) {
       const knockdown = !dummy && pose >= 95 && pose <= 99
       if (knockdown) {
         // A midair knockdown keeps the victim at the contact height.
@@ -2176,7 +2213,7 @@ export class Fighter {
     // POS090 etc. describe the victim's flash and particles. W07BL
     // chooses a different impact sound for staggers, falls and launches.
     const impact = w === weapons[1] && !blocked ? data.fx.spearImpacts[pose] : undefined
-    if (impact && other.id === pose && !other.castingUltimate) {
+    if (impact && other.id === pose) {
       other.poseFx = new PoseFx(other.rig, impact)
       other.poseFx.update(0)
     } else if (afterConfirm) afterConfirm.push(() => spark(hit, blocked))
@@ -2214,7 +2251,21 @@ export class Fighter {
       d = delta.length(),
       aim = angle(delta)
     const input: Input = { move: new V(), aim }
-    if (level === 0) return input
+    if (level === 0 || !this.hp) return input
+    const delay = [0, 0.48, 0.30, 0.18][level]
+    const cue = this.prone ? 'rise' :
+      ['hurt', 'block', 'launch'].includes(this.state) ? 'pressure' :
+      ['guard', 'block'].includes(other.state) ? 'guard' :
+      other.jumps ? 'air' : other.state === 'attack' ? 'attack' :
+      ['hurt', 'rise', 'land', 'switch'].includes(other.state) ? 'opening' : 'neutral'
+    // A change in the opponent's intent takes time to notice. Moving
+    // between the guard pose and a parry does not restart that delay.
+    if (cue !== this.observed) {
+      this.observed = cue
+      this.notice = cue === 'neutral' ? 0 : delay + rand() * 0.07
+      if (this.notice) this.think = this.notice
+    }
+    this.notice -= dt
     if (this.prone) {
       this.think -= dt
       if (this.think <= 0) input.command = 'light'
@@ -2226,7 +2277,8 @@ export class Fighter {
       return input
     }
     this.think -= dt
-    if (this.think <= 0) {
+    if (cue === 'guard' && !this.free) return input
+    if (this.think <= 0 && this.notice <= 0) {
       const r = rand()
       this.think = [0, 0.74, 0.46, 0.27][level] * (0.65 + rand() * 0.7)
       if (rand() < 0.25) this.lateral *= -1
@@ -2242,7 +2294,30 @@ export class Fighter {
         input.jumpHeld = other.vz > rules.jump.short
         return input
       }
-      if (other.state === 'attack' && d < 58 && r < 0.17 * level) {
+      if (cue === 'pressure' && this.rage >= 60 && d <= 38 && r < 0.25 * level) {
+        this.plan = ''
+        input.command = 'burst'
+        return input
+      }
+      if (cue === 'guard' && this.free && !this.jumps && d <= Math.min(48, this.weapon.range)) {
+        // Search affordable, legal entries in this form, including automatic
+        // follow-ups. Piercing comes from the original POS Attack records.
+        const entries = listFor(this.wi, this.rig.form).filter(([, id, , cost]) => {
+          if ((cost && cost > this.rage) || d > (guardRange[id] ?? 48)) return false
+          for (let p = id; p; p = follow[p])
+            if (data.moves[p].hits.some((h) => h[4])) return true
+          return false
+        })
+        const choice = entries[Math.floor(rand() * entries.length)]
+        const breaker = choice?.[1] ?? (this.wi === 6 ? (this.rig.form ? 441 : 431) : 0)
+        if (breaker) {
+          this.plan = ''
+          input.command = '@' + breaker
+          return input
+        }
+      }
+      if (cue === 'opening' && d <= this.weapon.range) this.plan = 'light'
+      else if (other.state === 'attack' && d < 58 && r < 0.17 * level) {
         this.plan = rand() < 0.27 ? 'dodge' : 'guard'
       } else if (d > this.weapon.range - 4) this.plan = d < 76 && r < 0.21 * level ? 'thrust' : 'in'
       else if (this.rage >= rules.ultimateCost) this.plan = 'ult'

@@ -1,4 +1,4 @@
-import { DroppedWeapons } from './drops'
+import { DroppedWeapons, stations } from './drops'
 import type { Buttons } from './timeline'
 import { drawGrounded } from './grounding'
 import { canTarget, releaseRange, rimPitch, sideAngle } from './target'
@@ -72,6 +72,9 @@ try {
   if (saved.weaponVersion !== 2) delete saved.weapon
   Object.assign(opt, saved)
 } catch {}
+if (!Number.isInteger(opt.id) || !data.names[opt.id]) opt.id = 0
+if (!Number.isInteger(opt.rival) || !data.names[opt.rival]) opt.rival = 1
+if (![1, 2, 3].includes(opt.level)) opt.level = 2
 if (!Number.isInteger(opt.weapon) || !weapons[opt.weapon]) opt.weapon = 2
 if (!Number.isInteger(opt.spare) || !weapons[opt.spare] || opt.weapon === opt.spare)
   opt.spare = defaultSpare(opt.weapon)
@@ -83,7 +86,7 @@ const logical = (code: string) =>
   actions.find(([id]) => opt.bindings[id] === normalizeKey(code))?.[0] || ''
 const assigned = (code: string) => keyName(opt.bindings[code] || code)
 const displayKeys = (text: string) =>
-  text.replace(/左键|右键|空格|Shift|Alt|[WASDJKEQLIHTGBVNO](?![a-z])/g, (token) =>
+  text.replace(/左键|右键|空格|Shift|Alt|[WASDJFEQLIHTGBVNO](?![a-z])/g, (token) =>
     assigned(
       { 左键: 'Mouse0', 右键: 'Mouse2', 空格: 'Space', Shift: 'ShiftLeft', Alt: 'AltLeft' }[
         token
@@ -160,6 +163,7 @@ function pressOnce(command: string) {
 }
 let lastCast = '',
   lastInput = '',
+  castInput = '',
   castTime = 0
 let attackAt = Infinity
 let jumpUpAt = -Infinity
@@ -269,6 +273,14 @@ function place(el, point) {
 let pendingEvents: FrameResult['effects'] | undefined
 let resimulating = false
 const drops = new DroppedWeapons()
+const stationLabels = stations.map(({ wi, end }) => {
+  const el = document.createElement('span')
+  el.className = 'station'
+  el.textContent = weapons[wi].name
+  el.hidden = true
+  $('hud').appendChild(el)
+  return { wi, el, point: end.clone().add(new V(0, 0, 18)) }
+})
 function emit(type, x) {
   if (type === 'drop') return drops.throw(x)
   if (!pendingEvents) return present(type, x)
@@ -304,6 +316,7 @@ function present(type, x) {
   if (type === 'sound') return sound(x)
   if (type === 'tech') {
     lastCast = x
+    castInput = lastInput
     castTime = elapsed + 2
   }
   if (type === 'note') {
@@ -769,7 +782,7 @@ function setup() {
         '对手兵器',
         weapons.map((w) => w.name),
       ) +
-      select('level', '难度', ['入门', '普通', '高手'], [1, 2, 3]) +
+      select('level', '电脑反应', ['低', '中', '高'], [1, 2, 3]) +
       roomDuration() +
       '<p>击倒后败方在场边复活，计时继续。时间到时按剩余气血判胜，再开始下一轮。</p>',
     [
@@ -849,7 +862,7 @@ function linksFor(wi: number, id: number) {
 function book() {
   const i = mode === 'home' ? opt.weapon : player.wi
   if (i < 0) {
-    modal('book', '空手', '<p>' + displayKeys('按 K 装备兵器，或按 E 切换主副手。') + '</p>', [['返回', resume]])
+    modal('book', '空手', '<p>' + displayKeys('跳起拾取场边兵器，按 E 切换主副手。') + '</p>', [['返回', resume]])
     return
   }
   const extra = [
@@ -919,13 +932,13 @@ function guide() {
       ['防御　／　翻滚', '按住右键　／　Shift'],
       ['假死　／　翻身', 'Alt 后按 W A S D　／　左键起身'],
       ['重击　／　突进', 'L　／　I'],
-      ['主副手切换　／　更换手中兵器', 'E　／　K'],
+      ['主副手切换　／　气爆解围（60 怒气）', 'E　／　F'],
       ['丢弃备用兵器　／　自杀并复活', 'G　／　O'],
       ['拾取兵器', '备用槽空时靠近地面上不同的兵器'],
       ['陪练格挡　／　受击转防', 'N　／　B'],
       ['自由视角转向　／　锁定或解锁对手', '移动鼠标　／　Q'],
       ['镜头远近　／　复位满怒（修炼）', '滚轮　／　T'],
-      ['释放鼠标并暂停　／　全屏　／　声音', 'Esc 或 P　／　F　／　M'],
+      ['场边跳起拾取　／　暂停　／　声音', '空格　／　Esc 或 P　／　M'],
       ['动作帧与命中统计', 'F3'],
     ]
       .map(([a, b]) => row(a, displayKeys(b)))
@@ -1031,8 +1044,27 @@ function pause() {
     ],
   )
 }
+let renderScale = 1
+let slowSamples = 0
+let stableSamples = 0
+function adjustQuality(rate: number) {
+  if (mode !== 'play' || panel || document.hidden) return
+  slowSamples = rate < 47 ? slowSamples + 1 : 0
+  stableSamples = rate >= 57 ? stableSamples + 1 : 0
+  const next = slowSamples >= 2 ? Math.max(0.55, renderScale - 0.15) :
+    stableSamples >= 12 ? Math.min(1, renderScale + 0.05) : renderScale
+  if (next === renderScale) return
+  slowSamples = stableSamples = 0
+  renderScale = next
+  // Never alter tick frequency or user settings to compensate for GPU load.
+  resize(opt.quality, renderScale)
+}
 function fit() {
-  resize(opt.quality)
+  if (mode === 'home') {
+    renderScale = 1
+    slowSamples = stableSamples = 0
+  }
+  resize(opt.quality, renderScale)
   camera.clearViewOffset()
   if (mode === 'home') {
     camera.fov = innerWidth / innerHeight < 1 ? 59 : 47
@@ -1354,10 +1386,15 @@ function step(pair?: Pair, frame = 0, through = Infinity) {
     impactDistance = Math.hypot(rival.p.x - impactOrigin.x, rival.p.y - impactOrigin.y)
     if (rival.free || rival.prone || rival.state === 'dead') trackingReaction = false
   }
-  player.sync()
-  rival.sync()
-  first.check(second, undefined, resimulating, pendingEvents)
-  second.check(first, undefined, resimulating, pendingEvents)
+  player.sync(false, !resimulating)
+  rival.sync(false, !resimulating)
+  // Escape takes priority over a simultaneous melee contact on either peer.
+  const escapeFirst = second.id === 367 && first.id !== 367
+  const [lead, next] = escapeFirst ? [second, first] : [first, second]
+  lead.check(next, undefined, resimulating, pendingEvents)
+  next.check(lead, undefined, resimulating, pendingEvents)
+  if (!resimulating && previousPose !== player.id && data.moves[previousPose]?.combat &&
+      ['hurt', 'launch', 'down', 'dead'].includes(player.state)) directions.clear()
   drops.step(first, second)
   if (training && rival.hp === 0 && (dummyWait += dt) >= 1.5) {
     rival.reset(rival.p.x, rival.p.y, rival.face)
@@ -1474,6 +1511,7 @@ function telemetry(ms: number) {
     samples = 0
     sampleStart = ms
     label($('fps'), fps + ' FPS')
+    adjustQuality(fps)
   }
   const net = match?.playing ? match : undefined
   const rtt = net?.rtt
@@ -1483,6 +1521,10 @@ function telemetry(ms: number) {
 }
 function hud() {
   drops.draw()
+  for (const { wi, el, point } of stationLabels) {
+    if (player.canPickUp(wi) && drops.available(wi)) place(el, point)
+    else el.hidden = true
+  }
   $('foe').hidden = solo()
   $('roomBanner').hidden = !waitingHost
   if (waitingHost) {
@@ -1510,13 +1552,11 @@ function hud() {
       (100 * f.rage) / data.rules.rageLimit + '%'
   }
   const remaining = Math.max(0, Math.ceil(clock))
-  const timed = matchDuration > 300
   const text =
     (training
       ? '∞'
-      : timed
-        ? Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0')
-        : remaining) +
+      : String(Math.floor(remaining / 60)).padStart(2, '0') + ':' +
+          String(remaining % 60).padStart(2, '0')) +
     '<small>' +
     (training ? '修炼' : match ? match.link : '四方阵') +
     '</small>'
@@ -1564,7 +1604,7 @@ function hud() {
       : next
         ? '已接 · ' + names[next] + '  ' + next
         : castTime > elapsed
-          ? lastInput + '　' + lastCast
+          ? castInput + '　' + lastCast
           : training
             ? displayKeys('方向组合 + 左键 / J　·　H 查看招式')
             : '',
@@ -1578,7 +1618,7 @@ function hud() {
       displayKeys(
         'W 前跑　A S D 走步　左键 连击　右键 防御　' +
           (match?.playing ? '' : 'H 招式表　') +
-          'E 主副手　K 换兵器　G 丢备用　O 自杀　' +
+          'E 主副手　F 气爆　G 丢备用　场边跳起拾取　O 自杀　' +
           (solo() ? '' : locked ? 'Q 解锁' : 'Q 锁定'),
       ) +
         (match?.playing
@@ -1587,6 +1627,7 @@ function hud() {
             ? ''
             : '　Esc 暂停并释放鼠标'),
   )
+  $('help').classList.toggle('quiet', !training && !needsClick && !hints && elapsed > 7)
   $('stats').hidden = !debug
   if (debug)
     $('stats').textContent =
@@ -1667,7 +1708,7 @@ function mute() {
   tip(opt.mute ? '声音已关闭' : '声音已开启')
 }
 function change(n) {
-  opt.id = (opt.id + n + 20) % 20
+  opt.id = (opt.id + n + data.names.length) % data.names.length
   preview()
 }
 function swap(cycle = false) {
@@ -1753,7 +1794,6 @@ function events() {
       return
     }
     if (c === 'KeyM') return mute()
-    if (c === 'KeyF') return fullscreen()
     const code = logical(c)
     if (
       code === 'KeyH' &&
@@ -1770,7 +1810,7 @@ function events() {
     if (panel) return
     if (mode === 'home') {
       if (c === 'ArrowLeft' || c === 'ArrowRight') change(c === 'ArrowLeft' ? -1 : 1)
-      if (code === 'KeyE' || code === 'KeyK') swap(code === 'KeyK')
+      if (code === 'KeyE') swap()
       if (c === 'Enter' && document.activeElement === document.body) setup()
       return
     }
@@ -1791,7 +1831,7 @@ function events() {
     readButtons(Infinity)
     keys.add(c)
     if (
-      ['KeyO', 'KeyK', 'KeyG', 'KeyI', 'KeyL', 'KeyE', 'ShiftLeft', 'ShiftRight', 'AltLeft'].includes(c)
+      ['KeyO', 'KeyF', 'KeyG', 'KeyI', 'KeyL', 'KeyE', 'ShiftLeft', 'ShiftRight', 'AltLeft'].includes(c)
     ) {
       lastInput = assigned(c)
       directions.clear()
@@ -1825,7 +1865,7 @@ function events() {
     const action = {
       KeyI: 'thrust',
       KeyL: 'heavy',
-      KeyK: 'cycle',
+      KeyF: 'burst',
       KeyG: 'drop',
       KeyO: 'suicide',
       KeyE: 'switch',

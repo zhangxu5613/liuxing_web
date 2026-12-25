@@ -32,7 +32,7 @@ export function hostedPage({ template, style, js, boot, data, editions, font }) 
   const { people, moves, textures, ...base } = data
   const remaining = { ...textures }
   function take(model, chosen = {}) {
-    for (const key of Object.keys(model.groups))
+    for (const key of [...Object.keys(model.groups), ...(model.costume ? ['nezha.webp'] : [])])
       if (textures[key]) {
         chosen[key] = textures[key]
         delete remaining[key]

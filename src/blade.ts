@@ -191,8 +191,10 @@ export class BladeFinisher {
     add(331, slam.AttackThunder, rig.blade, 0.24)
     add(331, slam.Rectangle_7, rig.group, 0.78)
   }
-  update(id: number, time: number) {
-    if (id === 310) this.gathering?.update(time)
+  update(id: number, time: number, visuals = true) {
+    if (id === 310) {
+      if (visuals) this.gathering?.update(time)
+    }
     else if (this.gathering) {
       this.gathering.dispose()
       this.gathering = undefined

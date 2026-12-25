@@ -50,6 +50,21 @@ export function refineSkin(g: T.BufferGeometry) {
       ring[b].set(a, (ring[b].get(a) ?? 0) + 1)
     }
   }
+  // Area-weighted normals from long thin faces can make a cheek or a
+  // shoulder look faceted. Diffuse within the welded one-ring, respecting
+  // folds and the rim of a sleeve. Use the same normal at matching UVs.
+  const original = smooth.map(n => n.clone())
+  for (const ids of weld.values()) {
+    const i = ids[0]
+    if (ids.some(k => boundary.has(k))) continue
+    const center = original[i]
+    const sum = center.clone().multiplyScalar(2)
+    for (const j of ring[i].keys()) {
+      const w = T.MathUtils.smoothstep(center.dot(original[j]), 0.28, 0.94)
+      if (w > 0) sum.addScaledVector(original[j], w)
+    }
+    for (const k of ids) smooth[k].copy(sum).normalize()
+  }
   const display: number[] = []
   for (let i = 0; i < vertex.count; i++) {
     display.push(i)
@@ -63,12 +78,12 @@ export function refineSkin(g: T.BufferGeometry) {
     // moving fingers off their weapon. The new edges still interpolate.
     const bone = bones[i * 4]
     if (weights[i * 4] < 0.999 || (bone >= 17 && bone <= 21) || bone >= 25) continue
-    const limit = Math.min(0.32, ...[...around.keys()].map((n) => pos[n].distanceTo(pos[i]) * 0.1))
+    const limit = Math.min(0.40, ...[...around.keys()].map((n) => pos[n].distanceTo(pos[i]) * 0.145))
     if (Math.abs(shift) < 1e-5) continue
     // Round the corner along its normal only. Keep the original vertex
     // for body contact, foot measurements and the unmodified model view.
     display[i] = pos.length
-    pos.push(pos[i].clone().addScaledVector(smooth[i], T.MathUtils.clamp(0.32 * shift, -limit, limit)))
+    pos.push(pos[i].clone().addScaledVector(smooth[i], T.MathUtils.clamp(0.45 * shift, -limit, limit)))
     smooth.push(smooth[i].clone())
     uv.push(uv[2 * i], uv[2 * i + 1])
     for (let j = 0; j < 4; j++) {
@@ -140,7 +155,54 @@ export function refineSkin(g: T.BufferGeometry) {
     group.start *= 4
     group.count *= 4
   }
-  g.setIndex(refined)
+  // Split curved edges again on rigid areas. A shared edge is always
+  // split by both neighbouring triangles, even across a material border.
+  // Leave mixed-weight edges on the compensated skinning pass above.
+  const fine: number[] = []
+  const detail = new Map<number, number>()
+  const count = pos.length
+  const split = (a: number, b: number) => {
+    if (weights[4*a] !== 1 || weights[4*b] !== 1 || bones[4*a] !== bones[4*b]) return -1
+    const key = Math.min(a,b)*count + Math.max(a,b)
+    if (detail.has(key)) return detail.get(key)!
+    const n = smooth[a], m = smooth[b]
+    if (n.dot(m) > 0.998 || n.dot(m) < 0.45 || pos[a].distanceToSquared(pos[b]) < 0.16) return -1
+    const d = pos[b].clone().sub(pos[a])
+    const offset = m.clone().multiplyScalar(d.dot(m)).addScaledVector(n, -d.dot(n))
+      .multiplyScalar(0.125).clampLength(0, Math.min(0.09, d.length() * 0.07))
+    const v = pos.length
+    detail.set(key, v)
+    pos.push(pos[a].clone().lerp(pos[b], 0.5).add(offset))
+    smooth.push(n.clone().add(m).normalize())
+    for (let j = 0; j < 2; j++) uv.push((uv[2*a+j]+uv[2*b+j])/2)
+    bones.push(bones[4*a],0,0,0)
+    weights.push(1,0,0,0)
+    edgeVector.push(0,0,0)
+    weightDelta.push(0,0,0,0)
+    return v
+  }
+  for (const group of g.groups) {
+    const begin = group.start, end = begin + group.count
+    group.start = fine.length
+    for (let i = begin; i < end; i += 3) {
+      const t = refined.slice(i,i+3)
+      const mid = t.map((v,j) => split(v,t[(j+1)%3]))
+      const splits = mid.filter(v => v >= 0).length
+      if (!splits) fine.push(...t)
+      else if (splits === 3) {
+        const [a,b,c] = t, [x,y,z] = mid
+        fine.push(a,x,z, x,b,y, z,y,c, x,y,z)
+      } else {
+        const j = splits === 1 ? mid.findIndex(v => v >= 0) : (mid.indexOf(-1) + 1) % 3
+        const a = t[j], b = t[(j+1)%3], c = t[(j+2)%3], x = mid[j], y = mid[(j+1)%3]
+        fine.push(a,x,c)
+        if (splits === 1) fine.push(x,b,c)
+        else fine.push(x,b,y, x,y,c)
+      }
+    }
+    group.count = fine.length - group.start
+  }
+  g.setIndex(fine)
   g.setAttribute(
     'position',
     new T.Float32BufferAttribute(

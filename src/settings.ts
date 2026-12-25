@@ -106,7 +106,7 @@ export function settingsPage(
       $('settings' + i).hidden = i !== index
       $('tab' + i).setAttribute('aria-pressed', String(i === index))
     })
-    feedback(index === 1 ? 'P 暂停　F 全屏　M 声音　F3 统计' : '设置保存在当前浏览器')
+    feedback(index === 1 ? 'P 暂停　F 气爆　M 声音　F3 统计' : '设置保存在当前浏览器')
   }
   function renderBindings() {
     for (const [id] of actions)

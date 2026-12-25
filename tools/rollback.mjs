@@ -88,12 +88,13 @@ const input = (i, n, feign, gear, flight) => {
 let total = 0,
   replays = 0,
   packets = 0
-for (let round = 0; round <= 11; round++) {
+for (let round = 0; round <= 12; round++) {
   // Add one delayed Alt / directional roll trial after the nine weapon trials.
   const feign = round === 9
   const gear = round === 10
   const flight = round === 11
-  const wi = flight ? 8 : gear ? 7 : feign ? 4 : round
+  const escape = round === 12
+  const wi = escape ? 1 : flight ? 8 : gear ? 7 : feign ? 4 : round
   sockets = []
   for (const [i, c] of clients.entries()) {
     c.el('online').onclick()
@@ -126,7 +127,17 @@ for (let round = 0; round <= 11; round++) {
       }
     }
     const next = net.next.bind(net)
-    net.next = () => next(() => input(i, count[i]++, feign, gear, flight))
+    net.next = () => next(() => {
+      const n = count[i]++
+      if (escape) {
+        const keys = [0, 0, 0, 0, 1, '', '']
+        if (n >= 120 && n < 146) keys[1] = 10000
+        if (n === 151 && i === 0) keys[6] = 'ult'
+        if (n === 154 && i === 1) keys[6] = 'burst'
+        return keys
+      }
+      return input(i, n, feign, gear, flight)
+    })
   }
   const delayed = wi % 2
   const quick = 1 - delayed
@@ -149,6 +160,17 @@ for (let round = 0; round <= 11; round++) {
   assert.equal(clients[quick].g.net.corrections, 0)
   const n = Math.min(...frames.map((x) => x.length))
   assert.ok(n >= 615)
+  if (escape) {
+    assert.ok(frames[0].some(([x]) => x[0] === 293))
+    assert.ok(frames[0].some(([x, y]) => y[0] === 367 && x[0] >= 103 && x[0] <= 106))
+    // The spear spin can drain rage before F. Measure from the last
+    // confirmed pre-escape frame, not from the round's starting value.
+    const at = frames[0].findIndex(([, y]) => y[0] === 367)
+    const remaining = frames[0][at-1][1][3] - 60
+    assert.equal(frames[0][at][1][3], remaining)
+    assert.equal(b.g.a.rage, remaining)
+    assert.equal(a.g.b.rage, remaining)
+  }
   if (flight) {
     assert.ok(Math.max(...frames[0].map(([host]) => host[6])) > 240)
     assert.ok(Math.max(...frames[0].map(([, guest]) => guest[6])) < 72)
@@ -173,8 +195,8 @@ for (let round = 0; round <= 11; round++) {
   if (wi === 2) {
     // Losing a connection must stop speculation. Do not sample and queue
     // attacks indefinitely, and recover when the withheld batch arrives.
-    for (let j = 0; j < 90; j++) clients[delayed].g.tick()
-    assert.equal(net.frame - net.confirmed, 60)
+    for (let j = 0; j < 120; j++) clients[delayed].g.tick()
+    assert.equal(net.frame - net.confirmed, 96)
     assert.equal(count[delayed], net.frame)
     if (hosted) assert.equal(sockets[delayed].sent, net.frame)
     const at = net.frame

@@ -53,7 +53,7 @@ for (let i = 0; i < 8; i++) {
   assert.equal(g.a.spare, 4)
   seen.add(g.a.wi)
 }
-assert.equal(seen.size, 8)
+assert.equal(seen.size, 1)
 slots(2, 4)
 act('G', 1)
 slots(2, -1)

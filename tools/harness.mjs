@@ -1,3 +1,4 @@
+import { gameAssets } from './game-assets.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -7,7 +8,7 @@ const esbuild = req('esbuild')
 // Seed before importing the game: combat captures Math.random at module load.
 let seed = 985
 Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
-globalThis.testAssets = JSON.parse(fs.readFileSync('assets/data.json', 'utf8'))
+globalThis.testAssets = gameAssets()
 globalThis.testAssets.editions = JSON.parse(fs.readFileSync('assets/editions.json'))
 globalThis.testEdition = process.env.METEOR_EDITION
 const bundle = await esbuild.build({
@@ -40,6 +41,7 @@ export const {
   listFor,
   formLight,
   Directions,
+  stations,
   DroppedWeapons,
   data,
   Fighter,

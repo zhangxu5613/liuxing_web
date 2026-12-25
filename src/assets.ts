@@ -13,6 +13,7 @@ export const loadTextures = (bank: Record<string, string>) =>
   Promise.all(
     Object.entries(bank).map(async ([name, url]) => {
       const t = await loader.loadAsync(String(url))
+      if (name === 'nezha.webp') t.flipY = false
       t.colorSpace = T.SRGBColorSpace
       t.wrapS = t.wrapT = T.RepeatWrapping
       t.anisotropy = 8
@@ -251,7 +252,39 @@ const q = new T.Quaternion(),
 function rotation(target, f, i) {
   return target.set(f[i + 1], f[i + 2], f[i + 3], f[i]).normalize()
 }
+// The extra costume is already a high-resolution mesh. It shares the
+// gameplay skeleton and never participates in hit detection.
+const hiddenSkin = new T.MeshBasicMaterial({ visible: false })
+const costumes = new WeakMap<object, [T.BufferGeometry, T.MeshStandardMaterial]>()
+function costumeSkin(pack) {
+  const cached = costumes.get(pack)
+  if (cached) return cached
+  const bytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
+  const g = new T.BufferGeometry()
+  g.setIndex(new T.BufferAttribute(new Uint32Array(bytes(pack.index).buffer), 1))
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(bytes(pack.position).buffer), 3))
+  g.setAttribute('uv', new T.BufferAttribute(new Float32Array(bytes(pack.uv).buffer), 2))
+  g.setAttribute('skinIndex', new T.BufferAttribute(bytes(pack.bones), 4))
+  g.setAttribute('skinWeight', new T.BufferAttribute(bytes(pack.weights), 4, true))
+  g.computeVertexNormals()
+  const material = new T.MeshStandardMaterial({
+    map: tex['nezha.webp'] ?? null, side: T.DoubleSide, roughness: 0.78, alphaTest: 0.45,
+  })
+  g.userData.loose = Array.from(bytes(pack.loose))
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute float hemLift;\n' + shader.vertexShader.replace(
+      '#include <skinning_vertex>', `
+        #include <skinning_vertex>
+        transformed += vec3(modelMatrix[0].z, modelMatrix[1].z, modelMatrix[2].z) * hemLift;
+      `,
+    )
+  }
+  const result: [T.BufferGeometry, T.MeshStandardMaterial] = [g, material]
+  costumes.set(pack, result)
+  return result
+}
 export class Rig {
+  costume?: T.SkinnedMesh
   group = new T.Group()
   bones: T.Bone[] = []
   mesh: T.SkinnedMesh
@@ -276,6 +309,7 @@ export class Rig {
   blend = 1
   constructor(public id: number) {
     const m = data.people[id]
+    if (m.rest && typeof m.rest.frames === 'string') decodeClip(m.rest)
     const [geometry0, materials] = geometry(m, true)
     this.mesh = new T.SkinnedMesh(geometry0, materials)
     for (let i = 0; i < m.v.length; i++) if ([5, 6, 9, 10].includes(m.v[i][5])) this.soles.push(i)
@@ -292,6 +326,18 @@ export class Rig {
     }
     this.mesh.updateMatrixWorld(true)
     this.mesh.bind(new T.Skeleton(this.bones))
+    if (m.costume) {
+      this.mesh.material = hiddenSkin
+      const [source, material] = costumeSkin(m.costume)
+      // Two players may wear this skin at different elevations.
+      const skin = source.clone()
+      skin.setAttribute('hemLift', new T.BufferAttribute(new Float32Array(skin.attributes.position.count), 1)
+        .setUsage(T.DynamicDrawUsage))
+      this.costume = new T.SkinnedMesh(skin, material)
+      this.costume.frustumCulled = false
+      this.costume.bind(this.mesh.skeleton, this.mesh.bindMatrix)
+      this.mesh.add(this.costume)
+    }
     this.bones[17].add(this.leftSocket)
     this.leftSocket.add(this.leftBlade)
     this.bones[25].add(this.socket)
@@ -325,22 +371,43 @@ export class Rig {
     }
     show(this.blade, this.tip, this.model)
     show(this.leftBlade, this.leftTip, this.model?.left)
+    // The unsheathed pair belongs to personal pose 0 only. Keep the
+    // attack model and its sweep geometry distinct from the resting grip.
+    if (i === 6 && form === 0 && data.people[this.id].rest) {
+      const pair = data.weapons[i]
+      for (const [group, part] of [[this.blade, pair], [this.leftBlade, pair.left]]) {
+        const [g, m] = geometry(part)
+        group.add(new T.Mesh(g, m))
+      }
+      this.blade.children[2].visible = this.leftBlade.children[0].visible = false
+    }
   }
   // Store the displayed pose once, including the two animated weapon transforms.
   // Restoring this snapshot keeps the blend independent of previous render samples.
   capturePose() {
     const nodes = [...this.bones, this.socket, this.blade, this.leftSocket, this.leftBlade]
-    const rotations = nodes.map((n) => n.quaternion.clone())
-    const positions = nodes.map((n) => n.position.clone())
-    return () =>
-      nodes.forEach((n, i) => {
-        n.position.copy(positions[i])
-        n.quaternion.copy(rotations[i])
-      })
+    // One allocation per pose instead of 68 small Vector/Quaternion
+    // objects on every predicted or replayed frame. Keep double precision.
+    const transforms = new Float64Array(nodes.length * 7)
+    for (let i = 0; i < nodes.length; i++) {
+      nodes[i].position.toArray(transforms, 7 * i)
+      nodes[i].quaternion.toArray(transforms, 7 * i + 3)
+    }
+    return () => {
+      for (let i = 0; i < nodes.length; i++) {
+        nodes[i].position.fromArray(transforms, 7 * i)
+        nodes[i].quaternion.fromArray(transforms, 7 * i + 3)
+      }
+    }
   }
   pose(id: number, frame: number, dt: number, instant = false, weight?: number) {
     this.revision++
-    const clip = clipFor(this.id, id),
+    const rest = this.weapon === 6 && this.form === 0 && id === 401 && data.people[this.id].rest
+    if (this.weapon === 6 && !this.form && this.blade.children.length > 2) {
+      this.blade.children[0].visible = !rest
+      this.blade.children[2].visible = this.leftBlade.children[0].visible = !!rest
+    }
+    const clip = rest || clipFor(this.id, id),
       a = clip.frames,
       t = Math.min(clip.end - clip.start, Math.max(0, frame))
     const k = Math.floor(t),
@@ -362,7 +429,7 @@ export class Rig {
     turn(this.socket, 126)
     move(this.blade, 130)
     turn(this.blade, 133)
-    if (clip.left && this.model?.left) {
+    if (clip.left && (rest || this.model?.left)) {
       const l = clip.left,
         A = k * 14,
         B = Math.min(k + 1, clip.end - clip.start) * 14
@@ -377,6 +444,7 @@ export class Rig {
   }
   dispose() {
     this.group.removeFromParent()
+    this.costume?.geometry.dispose()
     this.mesh.skeleton.dispose()
   }
 }

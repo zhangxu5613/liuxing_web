@@ -2,7 +2,7 @@
 // A checkpoint belongs to the instant *before* its input is applied. It is
 // consumed only once, when replacing a wrong prediction with actual input.
 export type Buttons = [number, number, number, number, number, string, string]
-export const maxPrediction = 60
+export const maxPrediction = 96
 export type Driver<Result> = {
   save: () => () => void
   simulate: (frame: number, local: Buttons, remote: Buttons, replay: boolean) => Result
@@ -24,6 +24,7 @@ export class Timeline<Result> {
   private pending: Speculation<Result>[] = []
   private incoming: Buttons[] = []
   private previous: Buttons = idle
+  private deferred = 0
   confirmed = 0
   rollbacks = 0
   replayed = 0
@@ -55,6 +56,19 @@ export class Timeline<Result> {
     while (this.pending.length && this.incoming.length) {
       const head = this.pending[0]
       if (!head.remote.every((v, i) => v === this.incoming[0][i])) {
+        // With a deep backlog, continuous mouse rotation can otherwise
+        // replay the entire speculative second on every display frame.
+        // Coalesce only steering. Never defer buttons, hops or a change
+        // of guard/lock/jump flags. Local sampling still runs every tick.
+        const batch = Math.min(4, Math.floor(this.pending.length / 8))
+        if (this.pending.length < maxPrediction && this.incoming.length < batch &&
+            this.deferred < batch - 1 &&
+            this.incoming.every((v) => !v[5] && !v[6] && v[4] === head.remote[4] &&
+              !!(v[0] || v[1]) === !!(head.remote[0] || head.remote[1]))) {
+          this.deferred++
+          break
+        }
+        this.deferred = 0
         const old = this.pending
         this.pending = []
         head.restore()
@@ -72,7 +86,7 @@ export class Timeline<Result> {
     }
     if (this.pending.length >= maxPrediction) return false
     const keys = sample(this.frame)
-    if (this.incoming.length) this.actual(driver, keys, false)
+    if (!this.pending.length && this.incoming.length) this.actual(driver, keys, false)
     else this.predict(driver, keys, false)
     return true
   }

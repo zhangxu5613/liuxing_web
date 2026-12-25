@@ -13,7 +13,10 @@ __pycache__/
 /全武器核对.html
 /assets/data.json
 /assets/editions.json
+/assets/burst.json
+/assets/nezha.json
 *.mrc
 *.mp4
 *.zip
 *.tox
+/assets/rest.json

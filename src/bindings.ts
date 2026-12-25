@@ -20,7 +20,7 @@ export const controls = [
       ['KeyJ', '攻击备用'],
       ['Mouse2', '防御'],
       ['KeyE', '切换主副手'],
-      ['KeyK', '更换当前兵器'],
+      ['KeyF', '气爆解围（60 怒气）'],
       ['KeyG', '丢弃备用兵器'],
       ['KeyO', '自杀并复活'],
       ['KeyQ', '锁定 / 解锁'],
@@ -88,7 +88,7 @@ export function keyName(code: string) {
 export function allowed(code: string) {
   return (
     (Object.hasOwn(special, code) || /^(Key[A-Z]|Digit[0-9]|Numpad[0-9])$/.test(code)) &&
-    !['KeyM', 'KeyF', 'KeyP'].includes(code)
+    !['KeyM', 'KeyP'].includes(code)
   )
 }
 export function defaultsMap(): Bindings {
@@ -99,9 +99,9 @@ export function readBindings(input: unknown) {
   if (!input || typeof input !== 'object') return valid
   // The old K and G actions changed meaning. Keep unrelated custom
   // shortcuts, and make room for the new actions without duplicates.
-  const saved: Bindings = { AltLeft: 'AltLeft', ...(input as Bindings) }
+  const saved: Bindings = { AltLeft: 'AltLeft', KeyF: 'KeyF', ...(input as Bindings) }
   if (!saved.KeyO && !saved.KeyN) {
-    const added = ['KeyK', 'KeyG', 'KeyN', 'KeyO']
+    const added = ['KeyG', 'KeyN', 'KeyO']
     for (const code of added) saved[code] = code
     const taken = new Set(added)
     const displaced: string[] = []

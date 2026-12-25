@@ -1,3 +1,4 @@
+import { gameAssets } from './game-assets.mjs'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { build } from 'esbuild'
@@ -84,7 +85,7 @@ export async function createClient(
     setTimeout: () => 0,
     clearTimeout: () => {},
     testAssets: {
-      ...JSON.parse(file('assets/data.json')),
+      ...gameAssets(),
       editions: JSON.parse(file('assets/editions.json')),
     },
     testEdition: process.env.METEOR_EDITION,

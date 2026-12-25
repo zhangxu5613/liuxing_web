@@ -1,3 +1,4 @@
+import { gameAssets } from './game-assets.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -22,7 +23,7 @@ function load(ref) {
   return buf
 }
 new Script(load(manifest.code).toString())
-const source = JSON.parse(readFileSync('assets/data.json'))
+const source = gameAssets()
 assert.deepEqual(load(manifest.editions), readFileSync('assets/editions.json'))
 const expected = JSON.parse(load(manifest.menu))
 const decoder = await build({

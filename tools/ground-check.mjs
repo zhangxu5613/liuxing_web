@@ -19,19 +19,20 @@ export function checkGround(
   const results = []
   for (let actor = 0; actor < data.people.length; actor++) {
     const rig = new Rig(actor)
-    const { mesh, group } = rig
+    const { group } = rig
+    const mesh = rig.costume || rig.mesh
     const g = mesh.geometry
     const vertices = Uint32Array.from(new Set(g.index.array))
     const {
       position: { array: p },
       skinWeight: { array: weights },
       skinIndex: { array: bones },
-      edgeVector: { array: e },
-      weightDelta: { array: delta },
     } = g.attributes
+    const e = g.attributes.edgeVector?.array
+    const delta = g.attributes.weightDelta?.array
     // Independent shader reference. Transform the point and edge direction
     // separately, without the packed coefficients used by groundLift().
-    function clearance() {
+    function clearance(rendered = false) {
       mesh.skeleton.update()
       const m = mesh.skeleton.boneMatrices
       let min = Infinity
@@ -43,8 +44,8 @@ export function checkGround(
           y = 0,
           z = 0
         for (let k = b; k < b + 4; k++) {
-          const w = weights[k],
-            d = delta[k]
+          const w = weights[k] / (g.attributes.skinWeight.normalized ? 255 : 1),
+            d = delta?.[k] ?? 0
           if (!w && !d) continue
           const j = 16 * bones[k]
           x += w * (m[j] * p[a] + m[j + 4] * p[a + 1] + m[j + 8] * p[a + 2] + m[j + 12])
@@ -56,6 +57,7 @@ export function checkGround(
             z += d * (m[j + 2] * e[a] + m[j + 6] * e[a + 1] + m[j + 10] * e[a + 2])
           }
         }
+        if (rendered && rig.costume) z += g.attributes.hemLift.array[v]
         if (!(z > ceiling + min)) min = Math.min(min, z - surfaceHeight(x, y))
       }
       return min
@@ -80,7 +82,8 @@ export function checkGround(
       const prone = (id === 112 || id === 113) && !blend
       if (prone) row.prone.push(clearance())
       drawGrounded([rig], () => {
-        const margin = clearance()
+        const margin = clearance(true)
+        if (prone && rig.costume) verify(group.position.z - z < 6, 'ornament lifted the body')
         if (!(margin >= 0) || (prone && !(margin < 0.1)))
           throw Error('ground contact ' + [actor, id, frame, margin])
         row.min = Math.min(row.min, margin)
@@ -101,6 +104,18 @@ export function checkGround(
         sample(id, f)
         row.frames++
       }
+    }
+    // Check the entire personal pose 0 now displayed during 401. The
+    // shared data.moves[401] above has only 44 intervals and no sheath.
+    const rest = data.people[actor].rest
+    if (rest) {
+      rig.equip(6, 0)
+      for (let f = 0; f <= rest.end - rest.start; f += quick ? 8 : 0.5) {
+        sample(401, f)
+        verify(rig.leftBlade.children[0].visible, 'missing left scabbard')
+        row.frames++
+      }
+      rig.equip(0)
     }
     // Knockback, both prone tracks, grounded hits, recovery, fatal fall.
     // Keep per-frame blends active and include uphill, sideways and downhill.

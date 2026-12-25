@@ -256,13 +256,16 @@ export function initWorld() {
   )
   scene.add(motes)
 }
-export function resize(quality = 1.5) {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, quality))
+export function resize(quality = 1.5, scale = 1) {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, quality) * scale)
   renderer.setSize(innerWidth, innerHeight, false)
   camera.aspect = innerWidth / innerHeight
   camera.updateProjectionMatrix()
-  bg.width = innerWidth
-  bg.height = innerHeight
+  if (bg.width !== innerWidth || bg.height !== innerHeight) {
+    bg.width = innerWidth
+    bg.height = innerHeight
+    last = ''
+  }
 }
 const dummy = new T.Object3D()
 let last = ''
