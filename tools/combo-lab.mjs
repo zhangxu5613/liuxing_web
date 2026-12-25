@@ -10,6 +10,7 @@ import {
   PracticeGuard,
   duel,
   idle,
+  edition,
   V,
 } from './harness.mjs'
 import { owner, poses } from './inputs.mjs'
@@ -303,7 +304,7 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false,
         a.id === from &&
         a.state === 'attack' &&
         (a.enteringAction ||
-          a.clip.start + a.f + 1e-6 < threshold ||
+          a.clip.start + a.branchKey + 1e-6 < threshold ||
           (fraction.tick != null && frame - sourceFrame < fraction.tick) ||
           (fraction.prefix != null &&
             frame - sourceFrame < fraction.prefix &&
@@ -315,8 +316,15 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false,
       const jump = a.jump
       if (trace && key === next) atInput = frame - sourceFrame
       else if (take) prefixTicks.push(frame - sourceFrame)
+      const charged = edition === '9.07' && from === 567 && [325, 566].includes(key.id)
+      const early = charged && a.time <= 13 / 60 + 1e-8
       send(key)
       if (denied) {
+        if (charged) {
+          while (a.link) tick()
+          check(a.id === (early ? key.id : 315) && a.rage === 0, 'hammer follow-up')
+          return
+        }
         check(
           !a.link && a.rage === balance && (a.id === from || a.id === move[from].follow),
           'insufficient rage accepted',
@@ -381,7 +389,7 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false,
       const window = { early: 0, late: 0, first: null, last: null }
       const balance = a.rage
       while (a.state === 'attack' && a.id === id) {
-        const f = Math.floor(a.clip.start + a.f + 1e-6)
+        const f = Math.floor(a.clip.start + a.branchKey + 1e-6)
         const valid =
           f >= lo &&
           f <= hi &&

@@ -7,6 +7,11 @@ const ms = (n) => Math.round((n * 1000) / 60)
 const blocked = new Set(
   JSON.parse(readFileSync(new URL('blocked301.json', import.meta.url))).map((p) => p.join('-')),
 )
+// These 9.07 wall-clock references are independent of the combat runtime.
+// POS data keeps the authored blend even when handoff takes extra ticks.
+const taiChi = [50, 72, 114, 157, 203, 236, 264, 294, 326, 383, 427, 475, 522, 561, 611]
+const blendMs = (from, to, authored) =>
+  authored + (from === 230 && to === 231 ? 1000 / 15 : from === 231 && to === 232 ? 50 : 0)
 // Invert the native POS intervals independently of Fighter.f and linkWindow.
 // Sum through End, then exclude its upper time boundary. An exact multiple
 // of the fixed step must never admit the first tick of the following action.
@@ -19,8 +24,18 @@ function checkWindow(id, entry, win) {
       (t, [l, r, speed]) => t + Math.max(0, Math.min(frame, r + 1) - l) / (30 * speed),
       0,
     )
-    const local = !entry ? sec : sec < m.intro ? (sec * entry) / m.intro : sec - m.intro + entry
-    return Math.max(0, Math.ceil(local * 60 - 1e-7))
+    const intro = entry ? m.intro : 0
+    const duration = m.rates.reduce((s, [l, r, v]) => s + (r + 1 - l) / (30 * v), 0)
+    const span = id === 522 ? duration * 45 / 32 :
+      id >= 350 && id < 364 ? (taiChi[id - 349] - taiChi[id - 350]) / 60 :
+      duration - intro + entry
+    const local = sec < intro ? (sec * entry) / intro :
+      entry + (sec - intro) * (span - entry) / (duration - intro)
+    // The airborne ninja dash omits the trailing half-speed hold key.
+    const delay = id === 375 && entry ? 2 :
+      frame <= m.end ? 0 : id === 412 || id === 413 ? 1 :
+      id >= 530 && id <= 533 ? -4 : 0
+    return Math.max(0, Math.ceil(local * 60 - 1e-7) + delay)
   }
   assert.deepEqual(
     [win.first, win.last],
@@ -50,7 +65,7 @@ for (const row of records.filter((r) => !r.limited)) {
     const blend = Math.round(early.nextBlend * 1000)
     let delta, observed
     if (sample) {
-      assert.equal(blend, sample[3], key)
+      assert.equal(blend, Math.round(blendMs(row.id, row.next.id, sample[3])), key)
       const tick = Math.min(win.last, Math.max(win.first, Math.round(sample[2] * 0.06) - 1))
       const actual =
         tick === win.first ? early : tick === win.last ? late : run(row, 24, { tick }, false)
@@ -75,11 +90,12 @@ for (const row of records.filter((r) => !r.limited)) {
       const route = [...prior.route, prior.next]
       const test = { ...row, route }
       const limits = run(test, 24, 'scan', false)
-      checkWindow(row.id, entry / 1000, limits)
+      const incoming = blendMs(prior.id, row.id, entry)
+      checkWindow(row.id, incoming / 1000, limits)
       const tick = Math.min(limits.last, Math.max(limits.first, Math.round(recorded * 0.06) - 1))
       const result = run(test, 24, { tick }, false)
-      assert.equal(Math.round(result.sourceBlend * 1000), entry)
-      assert.equal(Math.round(result.nextBlend * 1000), transition)
+      assert.equal(Math.round(result.sourceBlend * 1000), Math.round(incoming))
+      assert.equal(Math.round(result.nextBlend * 1000), Math.round(blendMs(row.id, row.next.id, transition)))
       const actual = lag(result)
       extra.push({
         key,

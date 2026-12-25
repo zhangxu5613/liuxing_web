@@ -180,7 +180,7 @@ function trial(wi, from, seq, target, d, mode, actor = 0, phase = 0.5, fullStart
   const want = lo + (hi - lo) * phase
   for (; frame < 600 && !linked; ) {
     let button = ''
-    if (!sent && absolute(a) >= want) {
+    if (!sent && a.clip.start + a.branchKey + 1e-6 >= want) {
       assert.ok(a.linkWindow, label + ' window')
       button = cmd
       sent = true

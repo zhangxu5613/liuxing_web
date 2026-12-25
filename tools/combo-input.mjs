@@ -57,13 +57,20 @@ for (let w = 0; w < 9; w++) {
           while (!a.linkWindow && a.id === from && a.state === 'attack') tick()
           assert.ok(a.linkWindow, desc)
           send(next.seq)
-          if (next === row.next && row.limited) {
+          const bell = edition === '9.07' && from === 567 && [325, 566].includes(next.id)
+          if (next === row.next && row.limited && !bell) {
             assert.equal(a.rage, balance, desc)
             assert.ok(!a.link && a.id !== next.id, desc)
             refused++
             break
           }
           while (a.link) tick()
+          if (bell) {
+            assert.equal(a.id, next.id, desc)
+            assert.equal(a.rage, 0, desc)
+            chains++
+            continue
+          }
         }
         assert.equal(a.id, next.id, desc)
         assert.equal(a.rage, balance - next.cost, desc)
@@ -108,4 +115,4 @@ for (let w = 0; w < 9; w++) {
   }
   console.log(w, { chains, refused, launches })
 }
-assert.deepEqual([chains, refused, launches], edition === '1.07' ? [1480, 48, 16] : [2772, 100, 16])
+assert.deepEqual([chains, refused, launches], edition === '1.07' ? [1480, 48, 16] : [2776, 96, 16])

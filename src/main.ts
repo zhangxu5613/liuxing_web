@@ -38,6 +38,7 @@ import {
 import { initWorld, floor, render, resize, camera, scene, renderer } from './world'
 import {
   dt,
+  guardStopTicks,
   angle,
   direction,
   diff,
@@ -271,7 +272,7 @@ const drops = new DroppedWeapons()
 function emit(type, x) {
   if (type === 'drop') return drops.throw(x)
   if (!pendingEvents) return present(type, x)
-  if (type === 'hit') freeze = x.blocked ? 3 * dt : 0
+  if (type === 'hit') freeze = x.blocked ? guardStopTicks() : 0
   if (type === 'tech') {
     if (!resimulating) present(type, x)
   } else pendingEvents.push(() => present(type, x))
@@ -330,7 +331,7 @@ function present(type, x) {
         (x.blocked ? '格挡' : x.amount ? '扣血 ' + x.amount : '扣怒 ' + x.rageLost)
     }
     shake = x.spin ? 0.28 : x.blocked ? 1.55 : 1.25
-    if (!match?.playing) freeze = x.blocked ? 3 * dt : 0
+    if (!match?.playing) freeze = x.blocked ? guardStopTicks() : 0
     if (!x.spin && !x.blocked && x.other === player)
       $('flash').animate([{ opacity: 0.8 }, { opacity: 0 }], 260)
     const el = document.createElement('span')
@@ -1223,7 +1224,7 @@ function tick(through = Infinity) {
     return
   }
   if (freeze > 0) {
-    freeze -= dt
+    freeze--
     return
   }
   step(undefined, 0, through)
@@ -1266,7 +1267,7 @@ function onlineFrame(frame: number, local: Buttons, remote: Buttons, replay: boo
         ? [carry(heldDuringStop[0], local), carry(heldDuringStop[1], remote)]
         : [local, remote]
       if (freeze > 0) {
-        freeze -= dt
+        freeze--
         heldDuringStop = pair
       } else {
         heldDuringStop = undefined

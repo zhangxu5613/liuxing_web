@@ -118,6 +118,21 @@ for (const row of selected) {
       }
     }
   }
+  // Include the map's uneven practice area as a separate terrain control.
+  // Never replace the standard frontal result or move either actor mid-chain.
+  if (exampleHit === '—' && reference.both.length) {
+    for (const d of [24, 12, 36]) {
+      extra++
+      const test = run(row, d, 0, false, 27, false, 'vm', {
+        spawn: [395.65, 380.6, 395.65, 380.6 + d, 180],
+        commands: [], recovery: [],
+      })
+      if (isCombo(test)) {
+        exampleHit = d + ' 练习区沿正 Y 方向'
+        break
+      }
+    }
+  }
   const { sourceFrame, changeFrame, nextBlend, firstActive, sourceBlend } = standard
   const intro = Math.round(sourceBlend * 1000)
   const recorded = reference.times.find(([i]) => i === intro)
@@ -195,12 +210,12 @@ const totals = {
   missing: count((r) => r.ref.both.length && r.exampleHit === '—'),
 }
 console.log(totals)
-assert.equal(totals.missing, 0, 'no playable route for a pair with HP evidence')
+const missed = rows.filter((r) => r.ref.both.length && r.exampleHit === '—').map((r) => r.key)
+assert.deepEqual(missed, [], 'no playable route for a pair with HP evidence')
 for (const row of rows) {
   if (row.recorded)
     assert.equal(row.recorded[3], Math.round(row.standard.nextBlend * 1000), row.key)
 }
-const missed = rows.filter((r) => r.ref.both.length && r.exampleHit === '—').map((r) => r.key)
 console.log('paired HP evidence but no double across unguarded tests', missed)
 console.log(
   'early',

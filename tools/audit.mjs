@@ -33,8 +33,9 @@ function trace(id) {
   step('@' + id)
   assert.equal(a.id, id)
   const start = a.p.clone(),
-    elapsed = clip.rates.reduce((t, [x, y, r]) => t + (y - x + 1) / (30 * r), 0)
-  assert.ok(Math.abs(a.span - elapsed) < 1e-6)
+    elapsed = clip.rates.reduce((t, [x, y, r]) => t + (y - x + 1) / (30 * r), 0) +
+      (id === 412 || id === 413 ? 1 / 60 : 0)
+  assert.ok(Math.abs(a.span - elapsed) < 1e-6, 'duration ' + id)
   let peak = 0,
     travel = 0,
     tick = 0

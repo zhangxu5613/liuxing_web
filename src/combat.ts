@@ -13,6 +13,9 @@ export const diff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
 export const direction = (a) => new V(Math.sin(a), Math.cos(a), 0)
 export const angle = (p) => Math.atan2(p.x, p.y)
 export const dt = 1 / 60
+// Repeated subtraction from 3 * dt left a positive remainder and froze
+// both fighters for four ticks. Preserve that timing for the older edition.
+export const guardStopTicks = () => (edition === '9.07' ? 3 : 4)
 
 // Training NPC only. In 230 guarded 9.07 runs with reactions 90–94
 // the median time from HP loss to pose 17 was 675 ms. A held guard
@@ -69,6 +72,7 @@ const shiftWindowTicks = 9
 // contact during the incoming blend and keep pushing from that side.
 const crossesTarget = (f: Fighter) =>
   [255, 307, 351, 559].includes(f.id) || ninjaShift(f.id) ||
+  (edition === '9.07' && f.id === 415 && !f.linkedEntry) ||
   f.closePass ||
   ([240, 306].includes(f.id) && !f.linkedEntry) ||
   (f.id === 556 && f.f + f.clip.start > f.clip.hits[0][1])
@@ -241,6 +245,10 @@ const rising = (id: number) =>
 const spinning = (id: number) => id === 312 || id === 313
 // NextPose.Time replaces the incoming intro on these automatic transitions.
 function autoBlendSeconds(id: number) {
+  // 351 hands off into a nine-key wind-up. In the 9.07 input sweeps
+  // 352 could not branch at +240 ms but did at +302 ms.
+  if (edition === '9.07' && id === 351)
+    return data.moves[352].intro + data.moves[id].transition + dt
   // 374 → 375 also uses NextPose.Time. Without its 100 ms transfer,
   // the last ADW clicks observed during the downswing arrive after key 6850.
   const useTransfer = id === 293 || (id >= 352 && id <= 363) || (edition === '9.07' && id === 374)
@@ -264,6 +272,9 @@ function taiChiStage(id: number) {
 function automaticSpan(id: number, blend: number) {
   if (taiChiStage(id))
     return (taiChiEntry[id - 349] - taiChiEntry[id - 350]) * dt
+  // Median 522 -> 523/524 handoff was 252 ms in 25 MRC sequences.
+  // The eight keys up to its exit currently take 178 ms at the POS rate.
+  if (edition === '9.07' && id === 522) return attackDuration(id) * (0.25 / (8 / 45))
   return attackDuration(id) + (blend ? blend - data.moves[id].intro : 0)
 }
 function trackedFrame(clip, seconds: number) {
@@ -293,7 +304,9 @@ export type Input = {
 export class Fighter {
   locked = true
   private lateralStep = false
+  private closeWhirlwind = false
   private verticalJumpAttack = false
+  private recoil = 0
   groundedAirAttack = false
   private closePlant = false
   chaseLift = false
@@ -353,7 +366,7 @@ export class Fighter {
   private clipTime(t = this.time) {
     // Keep each POS clip and its effects on the same time base. Input
     // windows still test the authored keys, not a new wall-clock timeout.
-    if (taiChiStage(this.id)) {
+    if (taiChiStage(this.id) || (edition === '9.07' && this.id === 522)) {
       const duration = attackDuration(this.id)
       const intro = this.blendSeconds ? this.clip.intro : 0
       if (t >= this.blendSeconds)
@@ -363,7 +376,7 @@ export class Fighter {
     const intro = this.clip.intro
     return t < this.blendSeconds ? (t * intro) / this.blendSeconds : t + intro - this.blendSeconds
   }
-  link?: { target: number; end: number }
+  link?: { target: number; end: number; prepaid: boolean }
   chain = 0
   chainTime = 0
   bladeRotation = new T.Quaternion()
@@ -383,6 +396,11 @@ export class Fighter {
   buffs = new Map<number, { amount: number; frames: number }>()
   bonus(attribute: number) {
     return this.buffs.get(attribute)?.amount ?? 0
+  }
+  private applyStatus() {
+    const buff = this.clip.combat?.status
+    if (buff?.frames > 0)
+      this.buffs.set(buff.attribute, { amount: buff.amount, frames: buff.frames })
   }
   get label() {
     if (this.wi < 0) return '空手'
@@ -683,6 +701,9 @@ export class Fighter {
       if (clip.layers.length && !clip.fx) this.poseFx = new PoseFx(this.rig, clip)
       speed = 30
       duration = attackDuration(id)
+      // The draw can still link at +509/516 ms. Keep the final key
+      // for one more simulation tick, including with an empty reserve.
+      if (edition === '9.07' && (id === 412 || id === 413)) duration += dt
       // Last POS key of the shift, before the trailing blend hold.
       if (this.jumps && ninjaShift(id)) duration -= 1 / (30 * clip.rates.at(-1)[2])
     }
@@ -701,6 +722,8 @@ export class Fighter {
     this.groundedAirAttack = false
     this.verticalJumpAttack = state === 'attack' && this.jumps > 0 && this.drift.lengthSq() < 1
     this.closePlant = false
+    this.recoil = 0
+    this.closeWhirlwind = false
     this.chaseLift = this.closePass = this.driving = this.lateralStep = false
     this.secondHeading = this.face
     this.speed = speed
@@ -889,8 +912,15 @@ export class Fighter {
   get enteringAction() {
     return !this.clip.intro && this.time + 1e-8 < this.blendSeconds
   }
+  get branchKey() {
+    // The 375 branch trails the impact clock. The VM accepted ADW at
+    // +471 and +476 ms but often rejected it in the first 200 ms.
+    // Delay the branch alone so the slam still hits a moving target.
+    const landing = this.id === 375 && edition === '9.07' && this.blendSeconds > 0
+    return landing ? trackedFrame(this.clip, this.clipTime(this.time - 2 * dt)) : this.f
+  }
   get linkWindow() {
-    const frame = Math.floor(this.clip.start + this.f + 1e-6)
+    const frame = Math.floor(this.clip.start + this.branchKey + 1e-6)
     return (
       this.state === 'attack' &&
       !this.groundedAirAttack &&
@@ -911,7 +941,7 @@ export class Fighter {
     if (cmd === 'light') return this.weapon.light[0]
     return this.weapon[cmd] as number
   }
-  attack(cmd, other, aim, linked?: number) {
+  attack(cmd, other, aim, linked?: number, prepaid = false) {
     if (this.wi < 0) return
     const w = this.weapon
     if (this.jumps && cmd === 'ult' && !linked) return
@@ -919,7 +949,7 @@ export class Fighter {
     const id = linked || chosen || (this.jumps ? w.air : this.request(cmd))
     if (!id) return
     // Directional commands and AI pay for the resolved pose once.
-    const cost = costs[entry(id)] || 0
+    const cost = prepaid ? 0 : costs[entry(id)] || 0
     if (this.rage < cost) {
       if (!this.enemy) this.emit('tech', '需要 ' + cost + ' 怒气')
       return
@@ -944,11 +974,32 @@ export class Fighter {
     if (cost) {
       this.emit('note', this.name + ' · ' + names[id])
     }
+    // A paid link also completes the preceding status move. For example
+    // 489 -> 411 uses the +40 attack modifier even when 489 missed.
+    if (linked && edition === '9.07') this.applyStatus()
     if (!this.enemy) this.emit('tech', (names[id] || w.name) + '  ·  ' + id)
-    const transition = linked ? this.clip.transition : 0
+    let transition = linked ? this.clip.transition : 0
+    if (linked && edition === '9.07') {
+      // From pose entry to the next linked strike the 9.07 medians
+      // were 478 and 542 ms. Keep the original NextPose keys and let
+      // the entry blend advance movement, sounds and input together.
+      if (this.id === 230 && id === 231) transition += 2 / 30
+      if (this.id === 231 && id === 232) transition += 3 * dt
+    }
+    // The left pass after the short jab keeps the entry heading.
+    // In the 36-unit trials the opponent slips clear of the sweep.
+    const lateralLink = edition === '9.07' && this.id === 230 && id === 238
     this.start('attack', id)
     if (this.tigerDraw && this.wi === 7) this.drawReserve()
     const distance = Math.hypot(delta.x, delta.y)
+    if (edition === '9.07' && !linked && (id === 299 || id === 432)) {
+      // At a 24-unit spawn the attacking foot settles ~14 (299)
+      // or ~6 (432) units ahead. Fade the reaction out by 36.
+      // A deep 299 already crossing the target at ~20 units keeps
+      // its stride. The onset between the two measured ranges is approximate.
+      const step = id === 299 ? 16 * clamp((distance - 20) / 3, 0, 1) : 8
+      this.recoil = clamp((36 - distance) / 12, 0, 1) * step
+    }
     // A zero-duration NextPose (e.g. 354) is still a link. At 24 units
     // 309 travels past the opponent, while 300 drives both bodies.
     // Crossover distances between the near and far samples are estimates.
@@ -957,9 +1008,10 @@ export class Fighter {
     // The kick can vault a standing opponent. Against a target still
     // rising or falling from an uppercut, keep pushing on the near side.
     this.chaseLift = id === 292 && (other.id === 100 || other.id === 118)
-    this.lateralStep = !linked && (id === 237 || id === 238) && distance >= 22
+    this.lateralStep = lateralLink || (!linked && (id === 237 || id === 238) && distance >= 22)
     this.closePlant = id === 282 && !linked && this.verticalJumpAttack && distance < 31
     this.closePass = !linked && id === 309 && distance < 28
+    this.closeWhirlwind = edition === '9.07' && id === 374 && distance < 28
     this.driving =
       (!linked && id === 300 && distance < 31) || id === 466 || (id === 285 && distance < 25)
     if (transition) {
@@ -1090,8 +1142,14 @@ export class Fighter {
         (direct(cmd) || ['light', 'heavy', 'thrust', 'ult'].includes(cmd))
       ) {
         const window = this.linkWindow
-        const target = chainTarget(this.id, this.request(cmd))
-        const cost = target ? costs[entry(target)] || 0 : 0
+        let target = chainTarget(this.id, this.request(cmd))
+        // 9.07 consumes the bar on 567 but still accepts one early
+        // hammer finisher. Later commands resolve to the normal swing.
+        // The boundary is approximate (40 input trials at 5 spacings).
+        const bell = edition === '9.07' && this.id === 567 && (target === 325 || target === 566)
+        const prepaid = bell && this.time <= 13 * dt + 1e-8
+        if (bell && !prepaid && this.rage < costs[entry(target)]) target = 315
+        const cost = target && !prepaid ? costs[entry(target)] || 0 : 0
         if (window && target && this.rage >= cost) {
           // The input window is independent of when the current Action
           // releases into Blend. Later presses in that Blend can link at once.
@@ -1107,7 +1165,7 @@ export class Fighter {
               (f: number, i: number) =>
                 f >= window[0] && (i > 0 || frame <= (data.blendEnds[this.id] ?? Infinity)),
             ) ?? fallback
-          this.link = { target, end }
+          this.link = { target, end, prepaid }
         } else if (!this.enemy)
           this.emit(
             'tech',
@@ -1209,10 +1267,12 @@ export class Fighter {
         return
       }
     }
-    // Follow a displaced target during the locked whirlwind. The rig still
-    // supplies all rotation of the blade. In free view keep the initial axis.
+    // In 9.07 the whirlwind holds its original heading through the
+    // spinning hits and turns for the slam. Steering the rotation at
+    // every hit reverses the launch side before the 309 chase.
     if (
-      ([353, 374, 375, 572].includes(this.id) ||
+      ([353, 375, 572].includes(this.id) ||
+        (this.id === 374 && (!this.closeWhirlwind || this.clip.start + this.f > this.clip.hits[0][1])) ||
         (!this.lateralStep && (this.id === 237 || this.id === 238))) &&
       this.locked &&
       other.state !== 'dodge'
@@ -1326,14 +1386,29 @@ export class Fighter {
       // The subsequent lateral sweep follows the initial heading.
       if (this.locked && this.id === 356) movement.multiplyScalar(2 / 3)
       if (this.locked && this.id === 359) movement.multiplyScalar(0.9)
+      if (this.locked && this.recoil && this.hits.size &&
+          (other.state === 'launch' || other.state === 'hurt')) {
+        const exit = this.clip.hits[0][1] - this.clip.start
+        const progress = (key: number) => clamp((key - exit) / 4, 0, 1)
+        // A transition already committed during the first thrust
+        // carries its forward momentum through the recovery step.
+        if (this.id !== 299 || !this.link)
+          movement.y += this.recoil * (progress(this.f) - progress(previous))
+      }
       // Approximate root-motion corrections from 9.07.16 source-to-link
       // median XY distances at a 24-unit spawn. The two lateral cuts
       // travel 44–46 units from idle. Keep the original track for 255.
       // The 9.07 D+A pass backs up before crossing. Its path length
       // is not its displacement (33 forward and 20 right at rest).
       if (this.locked) {
-        if (this.lateralStep) movement.multiplyScalar(1.12)
-        if (this.id === 240 && !this.linkedEntry) movement.multiplyScalar(1.18)
+        if (this.lateralStep && !this.linkedEntry)
+          movement.multiplyScalar(edition === '9.07' && this.id === 238 ? 0.9 : 1.12)
+        if (this.id === 240 && !this.linkedEntry) {
+          // Early cancels carry the long stride through the crossing.
+          // With no branch during the dash, the 9.07 pass settles
+          // around 61 units. Never rescale distance already travelled.
+          movement.multiplyScalar(edition === '9.07' && !this.link && previous >= 13 ? 0.4 : 1.18)
+        }
         if (this.id === 275) movement.multiplyScalar(0.53)
         // The extra stride on 306 occurs after its first active key.
         if (this.id === 306 && !this.linkedEntry && this.f >= 31) movement.multiplyScalar(1.22)
@@ -1492,16 +1567,17 @@ export class Fighter {
       return
     }
     if (this.link && this.clip.start + this.f + 1e-6 >= this.link.end) {
-      const { target } = this.link
+      const { target, prepaid } = this.link
       this.link = undefined
-      this.attack('@' + target, other, aim, target)
+      this.attack('@' + target, other, aim, target, prepaid)
       if (this.time === 0) return
     }
     if (this.state === 'dodge') this.move(this.roll.clone().multiplyScalar(dt * 145))
     if (
       !this.free &&
       ((this.recoveryTrack ? this.time > this.span + 1e-8 : this.time >= this.span) ||
-        ((this.state === 'attack' || this.state === 'hop') && this.span - this.time < 1e-8))
+        ((this.state === 'attack' || this.state === 'hop' ||
+          (this.state === 'block' && edition === '9.07')) && this.span - this.time < 1e-8))
     ) {
       if (this.state === 'attack') {
         if (this.jumps && ninjaShift(this.id)) {
@@ -1518,9 +1594,7 @@ export class Fighter {
           }
           return
         }
-        const buff = this.clip.combat?.status
-        if (buff?.frames > 0)
-          this.buffs.set(buff.attribute, { amount: buff.amount, frames: buff.frames })
+        this.applyStatus()
         if (this.id === 469) {
           this.hp = 0
           this.start('dead', 98, 25)
@@ -1567,6 +1641,13 @@ export class Fighter {
         this.blendSeconds = transfer
         this.span = automaticSpan(this.id, transfer)
         if (turn) this.secondHeading = angle(other.p.clone().sub(this.p))
+        return
+      }
+      // The last stagger tick still belongs to the impact. A held guard
+      // resumes immediately, without also applying a walk or hop this tick.
+      if (this.state === 'block' && edition === '9.07') {
+        if (input.guard) this.start('guard', this.weapon.guard.stance)
+        else this.start('idle', this.rig.idle)
         return
       }
       // A guard sampled while hurt cannot block the contact on the
@@ -1752,7 +1833,8 @@ export class Fighter {
       // target. The recorded contacts are single impacts on these paths.
       // 560/561 also sweep across adjacent triangles without clearing
       // the body. Require a separating plane before another entry.
-      const grazingCut = [299, 523, 560, 561].includes(this.id)
+      const grazingCut = [299, 523, 560, 561].includes(this.id) ||
+        (edition === '9.07' && (this.id === 234 || this.id === 418))
       // Use the visible shaft for a plant and the linked backstroke.
       // The second 287 interval is the forward thrust (reaction 98).
       const shaftOnly = this.id === 282 || (this.id === 287 && this.linkedEntry && active === 0)
@@ -1893,6 +1975,7 @@ export class Fighter {
         326, 327, 368, 369, 372, 420, 422, 423, 424, 425, 426, 444, 466, 472, 473, 474, 556, 566,
         570,
       ].includes(this.id) ||
+      (edition === '9.07' && (this.id === 569 || (this.lateralStep && this.linkedEntry))) ||
       pairedSlash ||
       poleContact ||
       charging ||
@@ -1947,8 +2030,10 @@ export class Fighter {
       const extra = this.id === 276 || this.id === 472 || this.id === 556 || this.closeWave
       // In 18 native 566 traces the two HP drops were a median 268 ms
       // apart. The second falls on the launch reaction, pose 109.
-      this.pulseAt =
-        this.time + (this.id === 566 ? 16 / 60 : rules.contactPeriod + (extra ? dt : 0))
+      // 569 has two distinct contacts about a quarter-second apart.
+      const period = this.id === 566 ? 16 * dt :
+        this.id === 569 ? 15 * dt : rules.contactPeriod + (extra ? dt : 0)
+      this.pulseAt = this.time + period
     }
     this.hits.add(active)
     const [, , fallback, push, pierce, stun, front, back, left, right, guardMove, guardHold] =
@@ -1987,7 +2072,14 @@ export class Fighter {
           side === 0 ? (this.guardVariant ?? Math.floor(rand() * 4)) : side + 3
         ]
       other.start('block', chosen)
-      other.span += guardHold
+      if (edition === '9.07') {
+        // 9.07 replays show the same ~200 ms floor for 0 and 100 ms
+        // holds. Longer holds overlap the six-key reaction. Live 9.07.16
+        // guard-to-idle samples include about 100 ms of transition time,
+        // part of which is already spent in the shared impact pause.
+        const recovery = Math.max(other.length / 30, guardHold) + 1 / 30
+        other.span = recovery + reactionBlend - guardStopTicks() * dt
+      } else other.span += guardHold
       other.reactionScale = guardMove
       // Place the flash and steel impact on the defending weapon.
       const edge = other.tip.clone().sub(other.hilt)
@@ -2018,6 +2110,17 @@ export class Fighter {
         other.span += other.reactionLead - reactionBlend
       }
       other.reactionScale = push
+      if (edition === '9.07' && !other.airborneLaunch) {
+        // The slam and both stages of the draw briefly suspend the
+        // victim. Preserve the full launch after the stationary keys.
+        if (this.id === 375 || this.id === 568 || this.id === 569) {
+          other.reactionLead += 0.1
+          other.span += 0.1
+        }
+        // The opening pass crosses the opponent before the flight
+        // settles. 36 frontal 415 launches travelled a median 31 units.
+        if (this.id === 415 && !this.linkedEntry) other.reactionScale *= 0.5
+      }
     } else if (!other.hp && !dummy) {
       other.start('dead', 98, 25)
       other.jump = other.jumps = other.vz = 0
@@ -2061,6 +2164,10 @@ export class Fighter {
           if (this.wi === 0 && !this.tigerDraw) other.reactionLead = 0
           if (this.id === 276) other.reactionLead = 1 / 6
           if (this.id === 407 || this.id === 408) other.reactionLead = 0.15
+          // From the HP debit to standing idle, the three basic
+          // punches measured 534, 536 and 537 ms (151/22/37 runs).
+          if (edition === '9.07' && this.id >= 230 && this.id <= 232)
+            other.span += reactionBlend
         }
       }
       // The stance change displaces the receiver by ~36, not 30.
@@ -2095,6 +2202,12 @@ export class Fighter {
       spin,
       breakGuard: guarding && !blocked,
     })
+    // In 9.07 the instantaneous HP effect of 468 resolves on contact,
+    // including a successful parry. A miss still has the 469 fallback.
+    if (edition === '9.07' && this.id === 468) {
+      this.hp = 0
+      this.start('dead', 98, 25)
+    }
   }
   ai(other: Fighter, level: number): Input {
     const delta = other.p.clone().sub(this.p),
