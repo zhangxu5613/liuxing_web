@@ -167,7 +167,8 @@ function strike() {
     (pressed === 'jump' || player.chargingJump) &&
     !keys.has('Space') &&
     player.free &&
-    player.jumps < 2
+    !player.jumps
+  const shiftJump = pressed === 'jump' && player.wi === 8 && player.jumps && keys.has('Space')
   if (pressed === 'jump') pressed = ''
   const held = [...keys]
     .filter((k) => /^Key[WASD]$/.test(k))
@@ -182,7 +183,7 @@ function strike() {
     player.rig.form,
   )
   lastInput = (input.code ? sequence(input.code) + ' + ' : '') + '攻击'
-  pressOnce((takeoff ? 'jump:' : '') + (match?.playing ? '!' + input.code : input.command))
+  pressOnce((takeoff || shiftJump ? 'jump:' : '') + (match?.playing ? '!' + input.code : input.command))
 }
 const sfxPool = {}
 function sound(key) {
@@ -828,7 +829,7 @@ function book() {
     '大锤平攻为金刚洞月。',
     '持刀平攻三段，连续 S 接土龙。持枪平攻为劈。拔刀平攻依次为破喉击、贪噬、弧月。',
     '平攻三段。空中平攻依次为跃虎脚、飞虎脚。A A 或 D D 接攻击，打虎时换出备用兵器，可接新兵器的招式。',
-    '平攻或空中平攻各两段。重复 WS 接忍刀后拉，重复 SWW 接环杀。',
+    '平攻或空中平攻各两段。重复 WS 接忍刀后拉，重复 SWW 接环杀。忍刀飞天时先起跳并松开跳键，在空中双击同一方向，按住跳键立即攻击。等再次升起后松开跳键，重复操作。',
   ][i]
   const rows =
     i === 6
@@ -879,7 +880,8 @@ function guide() {
     [
       ['前跑　／　走步', '按住 W　／　A、S、D'],
       ['跳步', '双击同一方向键'],
-      ['短跳　／　高跳　／　二段跳', '点按空格　／　按住空格　／　空中再按'],
+      ['短跳　／　高跳', '点按空格　／　按住空格'],
+      ['忍刀飞天', '空中双击同方向，按住空格立即左键，再次升起后松开空格'],
       ['轻击　／　三连击', '左键或 J　／　在可接时点按'],
       ['组合招式　／　招式表', '方向序列 + 左键或 J　／　H'],
       ['防御　／　翻滚', '按住右键　／　Shift'],
@@ -1357,19 +1359,27 @@ function view(t, instant = false) {
   )
   const share = lockBlend * Math.min(0.36, 50 / Math.max(1, dist))
   a.addScaledVector(delta, share)
+  // Ninja shifts can exceed the entire arena height. Follow any excess
+  // altitude with the player instead of pulling the camera past its far plane.
+  const high = Math.max(0, ownLift - releaseRange)
+  const own = ownLift - high
+  const theirs = clamp(theirLift - high, 0, releaseRange)
   a.z +=
-    24 + ownLift * (0.65 - 0.14 * lockBlend) + theirLift * 0.36 + (rival.p.z - player.p.z) * share
+    24 + high + own * (0.65 - 0.14 * lockBlend) + theirs * 0.36 + (rival.p.z - player.p.z) * share
+  // A free camera has no opponent to frame. Keep the fighter visible
+  // above the ordinary jump arc, including repeated ninja shifts.
+  a.z += Math.max(0, own - 42) * 0.35 * (1 - lockBlend)
   cameraYaw = followYaw
   cameraPitch = pitch + (locked ? (0.245 - pitch) * lockBlend : releasePitch)
   const dir = direction(cameraYaw)
-  const height = Math.abs(ownLift - theirLift)
+  const height = Math.abs(own - theirs)
   // Allow enough width for both actors even on a portrait viewport.
   const width = dist * Math.abs(Math.sin(diff(bearing, cameraYaw))) + 37
   const radius = Math.max(
     70 + bladeHeight * 1.94,
     (zoom / 100) * (85 + lockBlend * (33 + Math.min(dist * 0.2, 38))),
     Math.min(225, (width * lockBlend * 1.22) / Math.max(0.5, camera.aspect)),
-    (height + 57) * lockBlend * 1.24,
+    (height + 57) * lockBlend * 1.24 + Math.max(0, height - 80) * lockBlend * 0.36,
   )
   if (locked && lockBlend > 0.001) {
     const tilt = rimPitch(cameraPitch, radius, (distance) =>
@@ -1732,7 +1742,7 @@ function events() {
       ['KeyO', 'KeyK', 'KeyG', 'KeyI', 'KeyL', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight', 'AltLeft'].includes(c)
     ) {
       lastInput = assigned(c)
-      directions.clear()
+      if (!(c === 'Space' && player.wi === 8 && player.jumps)) directions.clear()
     }
     if (c === 'KeyV' && waitingHost) return toggleDummy()
     if (solo() && ['KeyB', 'KeyN', 'KeyQ'].includes(c)) return

@@ -155,7 +155,7 @@ try {
     assert.equal(entry.player, '长风')
     await practice()
     const old = process.env.METEOR_EDITION === '1.07'
-    assert.equal(entry.version, old ? '107-duel-18' : '907-duel-18')
+    assert.equal(entry.version, old ? '107-duel-19' : '907-duel-19')
     if (!hosted) {
       const other = await createClient(0, 2, host, hosted)
       other.el(old ? 'edition907' : 'edition107').onclick()

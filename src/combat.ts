@@ -62,11 +62,12 @@ const launchPeaks: Record<number, number> = {
   471: 49,
 }
 const normalCut = (id: number) => id >= 295 && id <= 297
+const ninjaShift = (id: number) => id >= 530 && id <= 533
 // In 9.07 these travelling attacks can cross a standing opponent.
 // 240 and 306 take their full step from idle. Linked entries reach
 // contact during the incoming blend and keep pushing from that side.
 const crossesTarget = (f: Fighter) =>
-  [255, 307, 351, 530, 559].includes(f.id) ||
+  [255, 307, 351, 559].includes(f.id) || ninjaShift(f.id) ||
   f.closePass ||
   ([240, 306].includes(f.id) && !f.linkedEntry) ||
   (f.id === 556 && f.f + f.clip.start > f.clip.hits[0][1])
@@ -307,6 +308,8 @@ export class Fighter {
   vz = 0
   jumps = 0
   private hold = 0
+  private shiftWindow = 0
+  private jumpAfterShift = false
   private airborneLaunch = false
   private liftChain = false
   private launchLead = reactionBlend
@@ -569,6 +572,8 @@ export class Fighter {
     this.reset(x, y, Math.atan2(target.x - x, target.y - y))
   }
   start(state, id, speed = 30, duration = 0, targetValue = 0, source = 0) {
+    if (state !== 'air') this.shiftWindow = 0
+    this.jumpAfterShift = false
     // The immediate hanging kick off either draw did 20 internal HP
     // against a spear in 9.07. An independent ninja 461 did 25.
     this.tigerKick = this.tigerDraw && id === 461 && state === 'attack'
@@ -653,6 +658,8 @@ export class Fighter {
       if (clip.layers.length && !clip.fx) this.poseFx = new PoseFx(this.rig, clip)
       speed = 30
       duration = attackDuration(id)
+      // Last POS key of the shift, before the trailing blend hold.
+      if (this.jumps && ninjaShift(id)) duration -= 1 / (30 * clip.rates.at(-1)[2])
     }
     this.blendSeconds = 0
     this.outgoing = undefined
@@ -1013,9 +1020,19 @@ export class Fighter {
     }
     // A combined button edge is valid on this step only. Never buffer a
     // strike into recovery, or replay it later if the jump was rejected.
-    const takeoffStrike = input.jumpAttack && this.free && this.jumps < 2 ? cmd : undefined
-    if (input.jumpAttack) cmd = takeoffStrike ? 'jump' : ''
+    const takeoffStrike = input.jumpAttack && this.free && !this.jumps ? cmd : undefined
+    // A fresh jump edge must precede (or share a tick with) the shift.
+    // Holding the original jump or pressing Space partway through a
+    // dash does not renew it. Releasing before the exit cancels it.
+    // 125 ms still worked. At 153 ms the native client only shifted.
+    if (this.wi !== 8 || this.state !== 'air' || !input.jumpHeld) this.shiftWindow = 0
+    else if (cmd === 'jump' || input.jumpAttack) this.shiftWindow = 9
+    else if (this.shiftWindow) this.shiftWindow--
+    const shiftHeld = this.shiftWindow > 0
+    if (!input.jumpHeld) this.jumpAfterShift = false
+    if (input.jumpAttack && !this.jumps) cmd = takeoffStrike ? 'jump' : ''
     let high = false
+    let chargeTime = 0
     // The key-up handler launches a short jump. A sustained press
     // launches as soon as the native threshold is reached.
     if (this.free && (this.hold || cmd === 'jump')) {
@@ -1024,6 +1041,7 @@ export class Fighter {
         if (input.jumpHeld && !takeoffStrike) this.hold += dt
         high = this.hold >= rules.jump.hold
         if (high || !input.jumpHeld || takeoffStrike) {
+          chargeTime = this.hold
           cmd = 'jump'
           this.hold = 0
         } else cmd = ''
@@ -1087,8 +1105,12 @@ export class Fighter {
     let landed = false
     if (this.jumps) {
       // Offset the airborne arc by the relative AMB motion. Never snap a
-      // diving attack to its captured start altitude, even after a double jump.
+      // diving attack to its captured start altitude.
       const aerial = this.state === 'attack' && airPose(this.id)
+      const shifting = aerial && ninjaShift(this.id)
+      // All four shifts translate on AMB keys 4–11. The VM shows
+      // gravity during this travel, with a pause on either side.
+      const shiftPause = shifting && (this.f < 4 - 1e-6 || this.f >= 11 - 1e-6)
       if (aerial) {
         const next = trackedFrame(this.clip, this.clipTime(this.time + dt))
         this.jump += baseAt(this.clip, next).z - baseAt(this.clip, this.f).z
@@ -1115,7 +1137,7 @@ export class Fighter {
             this.verticalJumpAttack &&
             (stopAscent || [226, 228, 245, 246, 282, 318, 465, 478].includes(this.id)))) &&
         this.time + 1e-8 < this.span
-      if (suspended) this.vz = 0
+      if (suspended || shiftPause) this.vz = 0
       else this.vz -= dt * air.gravity
       if (this.state === 'air' && dist) {
         const ratio = this.drift.length() / air.steer
@@ -1128,7 +1150,10 @@ export class Fighter {
       // original heading. The clip's own translation is applied below.
       if (this.state === 'air' || this.state === 'attack' || this.airborneLaunch || this.id === 36)
         this.move(this.drift.clone().multiplyScalar(dt))
-      this.jump += dt * this.vz
+      // The 60 Hz integrator overshoots both 9.07 jump peaks. Fit the
+      // free-flight displacement to the measured 39 / 71 unit arcs.
+      const freeFlight = this.state === 'air' || this.id === 36
+      this.jump += dt * (this.vz - (freeFlight ? 11.8 : 0))
       if (this.jump <= 0) {
         this.vz = this.jump = this.jumps = 0
         landed = this.state === 'air'
@@ -1454,6 +1479,17 @@ export class Fighter {
         ((this.state === 'attack' || this.state === 'hop') && this.span - this.time < 1e-8))
     ) {
       if (this.state === 'attack') {
+        if (this.jumps && ninjaShift(this.id)) {
+          const rise = this.jumpAfterShift
+          this.takeoff = rules.jump.poses[0]
+          this.vz = rise ? rules.jump.high : rules.jump.fall - dt * rules.jump.gravity
+          this.start('air', this.takeoff + Number(!rise))
+          if (rise) {
+            this.emit('sound', 'qfhijump')
+            if (!this.enemy) this.emit('tech', '忍刀飞天')
+          }
+          return
+        }
         const buff = this.clip.combat?.status
         if (buff?.frames > 0)
           this.buffs.set(buff.attribute, { amount: buff.amount, frames: buff.frames })
@@ -1533,7 +1569,9 @@ export class Fighter {
       this.emit('sound', 'flip')
       return
     }
-    if (cmd === 'jump' && this.jumps < 2) {
+    // Test support when the press resolves (release or hold threshold).
+    // An early air press is consumed here, never queued until landing.
+    if (cmd === 'jump' && !this.jumps && !this.jump) {
       const bearing = diff(angle(move), input.moveYaw ?? aim)
       const side =
         !dist || Math.abs(bearing) < Math.PI / 4
@@ -1543,14 +1581,16 @@ export class Fighter {
             : bearing > 0
               ? 1
               : 2
-      if (!this.jumps) {
-        // Reversing W to S must not turn a full forward sprint into a
-        // full-speed backwards launch. Keep airborne momentum on jump 2.
-        const launch =
-          side === 3 ? rules.backJumpSpeed : (side === 0 && this.runSpeed) || rules.walkSpeed[side]
-        this.drift.copy(move).multiplyScalar(dist ? launch : 0)
-      }
-      this.jumps++
+      // Side and back jumps launched out of a walking step carry more
+      // speed than a tap from rest. The forward run has its own ramp.
+      // Count only steps taken before pressing jump. Holding back and
+      // jump together from rest must still use the measured 157 launch.
+      const stride = this.state === 'move' ? clamp((this.time - chargeTime) / 0.15, 0, 1) : 0
+      const launch = side === 0
+        ? this.runSpeed || rules.walkSpeed[0]
+        : rules.backJumpSpeed + (88 - rules.backJumpSpeed) * stride
+      this.drift.copy(move).multiplyScalar(dist ? launch : 0)
+      this.jumps = 1
       this.takeoff = rules.jump.poses[side]
       this.vz = high ? rules.jump.high : rules.jump.short
       this.start('air', this.takeoff)
@@ -1559,6 +1599,7 @@ export class Fighter {
     }
     if (direct(cmd) || ['light', 'heavy', 'thrust', 'ult'].includes(cmd)) {
       this.attack(cmd, other, aim)
+      this.jumpAfterShift = shiftHeld && ninjaShift(this.id)
       // Simultaneous takeoff and neutral attack in the Windows traces
       // went straight into the aerial pose without gaining altitude.
       if (

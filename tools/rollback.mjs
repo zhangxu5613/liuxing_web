@@ -35,10 +35,26 @@ class Pipe {
 for (let i = 0; i < 2; i++)
   clients.push(await createClient(i, 2, 'localhost', hosted, new Map(), Pipe))
 const [a, b] = clients
-const input = (i, n, feign, gear) => {
+const input = (i, n, feign, gear, flight) => {
   const f = n - 120
   const keys = [0, 0, 0, 0, 1, '', '']
   if (f < 0) return keys
+  if (flight) {
+    if (f === 2) keys[6] = 'jump'
+    if (f >= 2 && f < 14) keys[4] |= 4
+    for (let j = 0; j < 5; j++) {
+      const at = f - 30 - j * 60
+      if (i) {
+        if (at === 0) keys[6] = 'jump'
+        continue
+      }
+      const dash = j % 2 ? '!DD' : '!AA'
+      if (at >= (j ? -3 : 0) && at < 41) keys[4] |= 4
+      if (j && at === -3) keys[6] = 'jump'
+      if (!at) keys[6] = j ? dash : 'jump' + dash
+    }
+    return keys
+  }
   if (gear) {
     if (f === 4) keys[6] = 'drop'
     if (f === 90) keys[6] = i ? '!AA' : '!DD'
@@ -72,11 +88,12 @@ const input = (i, n, feign, gear) => {
 let total = 0,
   replays = 0,
   packets = 0
-for (let round = 0; round <= 10; round++) {
+for (let round = 0; round <= 11; round++) {
   // Add one delayed Alt / directional roll trial after the nine weapon trials.
   const feign = round === 9
   const gear = round === 10
-  const wi = gear ? 7 : feign ? 4 : round
+  const flight = round === 11
+  const wi = flight ? 8 : gear ? 7 : feign ? 4 : round
   sockets = []
   for (const [i, c] of clients.entries()) {
     c.el('online').onclick()
@@ -109,7 +126,7 @@ for (let round = 0; round <= 10; round++) {
       }
     }
     const next = net.next.bind(net)
-    net.next = () => next(() => input(i, count[i]++, feign, gear))
+    net.next = () => next(() => input(i, count[i]++, feign, gear, flight))
   }
   const delayed = wi % 2
   const quick = 1 - delayed
@@ -132,6 +149,11 @@ for (let round = 0; round <= 10; round++) {
   assert.equal(clients[quick].g.net.corrections, 0)
   const n = Math.min(...frames.map((x) => x.length))
   assert.ok(n >= 615)
+  if (flight) {
+    assert.ok(Math.max(...frames[0].map(([host]) => host[6])) > 240)
+    assert.ok(Math.max(...frames[0].map(([, guest]) => guest[6])) < 72)
+    assert.equal(frames[0].at(-1)[0][6], 0)
+  }
   if (gear) {
     assert.ok(frames[0].some(([x, y]) => x[9] === 2 && y[9] === 4 && x[1] === 7 && y[1] === 7))
     assert.ok(frames[0].some(([x, y]) => x[0] === 413 && y[0] === 412 && x[1] === 2 && y[1] === 4))

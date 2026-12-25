@@ -137,8 +137,10 @@ for (const [wi, book] of books.entries()) {
 {
   const { a, b, step, end } = duel(0, 0)
   step('jump')
+  const initialJumpSpeed = a.vz
   step('jump')
-  assert.equal(a.jumps, 2)
+  assert.equal(a.jumps, 1)
+  assert.ok(a.vz < initialJumpSpeed)
   for (let t = 0; t < 90; t++) step('')
   assert.equal(a.jump, 0)
   step('cycle')
@@ -1261,8 +1263,8 @@ for (let actor = 0; actor < 20; actor++) {
       }
     }
     assert.equal(take, Math.min(hold, 6))
-    assert.equal(land - take, high ? 50 : 38)
-    assert.ok(sawFall && Math.abs(peak - (high ? 75.63 : 42.43)) < 0.02)
+    assert.equal(land - take, high ? 49 : 36)
+    assert.ok(sawFall && Math.abs(peak - (high ? 70.84 : 38.87)) < 0.02)
     assert.equal(b.jump, 0)
     assert.equal(b.state, 'idle')
     end()

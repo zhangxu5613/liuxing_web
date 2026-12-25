@@ -10,15 +10,19 @@ const directions = [forward, new V(0, -1, 0), new V(1, 0, 0), new V(-1, 0, 0), i
 for (const wi of [0, 1, 2]) {
   const { a, b, end } = duel(0, wi, 450)
   for (const direction of directions) {
-    for (const kind of ['short', 'high', 'double']) {
+    for (const kind of ['short', 'high', 'retap']) {
       a.reset(0, 0, 0)
       const tick = (command = '', move = direction, jumpHeld = false) =>
         a.tick({ move, command, aim: 0, moveYaw: 0, jumpHeld }, b)
       for (let i = 0; i < 20; i++) tick()
       tick('jump', direction, kind === 'high')
       for (let i = 0; i < 10; i++) tick('', direction, kind === 'high')
-      if (kind === 'double') tick('jump')
-      assert.equal(a.jumps, kind === 'double' ? 2 : 1)
+      if (kind === 'retap') {
+        const velocity = a.vz
+        tick('jump')
+        assert.ok(a.vz < velocity)
+      }
+      assert.equal(a.jumps, 1)
       const last = a.p.clone()
       tick(press(wi, '', 0, true))
       assert.equal(a.id, wi ? 338 : 260)

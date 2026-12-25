@@ -23,7 +23,7 @@ for (const [w, sequence] of attacks.entries()) {
     for (const type of ['mousedown', 'mouseup'])
       window.dispatchEvent(Object.assign(new window.Event(type), { button: 0 }))
   }
-  for (const kind of ['short', 'high', 'double'])
+  for (const kind of ['short', 'high', 'retap'])
     for (const mouse of [true, false])
       for (const delay of [0, 26]) {
         press('KeyT')
@@ -36,11 +36,13 @@ for (const [w, sequence] of attacks.entries()) {
         else press('Space')
         while (!g.a.jumps) tick()
         if (kind === 'high') key('Space', false)
-        if (kind === 'double') {
-          for (let j = 0; j < 10; j++) tick()
+        if (kind === 'retap') {
+          for (let j = 0; j < 7; j++) tick()
+          const velocity = g.a.vz
           press('Space')
           tick()
-          assert.equal(g.a.jumps, 2)
+          assert.equal(g.a.jumps, 1)
+          assert.ok(g.a.vz < velocity)
         }
         for (let j = 0; j < delay; j++) tick()
         assert.ok(g.a.jumps)
@@ -59,4 +61,4 @@ for (const [w, sequence] of attacks.entries()) {
         tests++
       }
 }
-console.log('Mouse / J aerial chains including takeoff, short, high, double:', tests)
+console.log('Mouse / J aerial chains including takeoff, short, high, ignored air jump:', tests)
