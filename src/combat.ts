@@ -62,7 +62,8 @@ const launchPeaks: Record<number, number> = {
   471: 49,
 }
 const normalCut = (id: number) => id >= 295 && id <= 297
-const ninjaShift = (id: number) => id >= 530 && id <= 533
+export const ninjaShift = (id: number) => id >= 530 && id <= 533
+const shiftWindowTicks = 9
 // In 9.07 these travelling attacks can cross a standing opponent.
 // 240 and 306 take their full step from idle. Linked entries reach
 // contact during the incoming blend and keep pushing from that side.
@@ -1026,7 +1027,7 @@ export class Fighter {
     // dash does not renew it. Releasing before the exit cancels it.
     // 125 ms still worked. At 153 ms the native client only shifted.
     if (this.wi !== 8 || this.state !== 'air' || !input.jumpHeld) this.shiftWindow = 0
-    else if (cmd === 'jump' || input.jumpAttack) this.shiftWindow = 9
+    else if (cmd === 'jump' || input.jumpAttack) this.shiftWindow = shiftWindowTicks
     else if (this.shiftWindow) this.shiftWindow--
     const shiftHeld = this.shiftWindow > 0
     if (!input.jumpHeld) this.jumpAfterShift = false
@@ -1485,6 +1486,9 @@ export class Fighter {
           this.vz = rise ? rules.jump.high : rules.jump.fall - dt * rules.jump.gravity
           this.start('air', this.takeoff + Number(!rise))
           if (rise) {
+            // A new press on the handoff tick belongs to the next
+            // shift. The outgoing attack already consumed its own jump.
+            if (input.command === 'jump' && input.jumpHeld) this.shiftWindow = shiftWindowTicks
             this.emit('sound', 'qfhijump')
             if (!this.enemy) this.emit('tech', '忍刀飞天')
           }

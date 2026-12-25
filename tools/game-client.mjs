@@ -12,6 +12,7 @@ export async function createClient(
   hosted = false,
   storage = new Map(),
   socket,
+  clock = performance,
 ) {
   const protocol = hosted ? 'https:' : 'http:'
   const origin = protocol + '//' + host
@@ -42,7 +43,7 @@ export async function createClient(
           b.onLoad({ filter: /src[\\/]main\.ts$/ }, (e) => ({
             contents:
               file(e.path).split('main().catch')[0] +
-              `\nopt.id=${actor}; opt.weapon=${wi};opt.mute=true;events();home(); globalThis.game={tick,drops,view,hud,leaveRoom,control,telemetry,setClock:(n)=>{clock=n},eye:camera,get camera(){return [cameraYaw,cameraPitch]},get isLocked(){return locked},get a(){return player},get b(){return rival},get net(){return match},get time(){return clock},get mode(){return mode},get count(){return countdown},get panel(){return panel}}`,
+              `\nopt.id=${actor}; opt.weapon=${wi};opt.mute=true;events();home(); globalThis.game={tick,advanceCombat,drops,view,hud,leaveRoom,control,telemetry,setClock:(n)=>{clock=n},eye:camera,get camera(){return [cameraYaw,cameraPitch]},get isLocked(){return locked},get a(){return player},get b(){return rival},get net(){return match},get time(){return clock},get mode(){return mode},get count(){return countdown},get panel(){return panel}}`,
             loader: 'ts',
           }))
         },
@@ -52,7 +53,7 @@ export async function createClient(
   const ctx = {
     console,
     Math,
-    performance,
+    performance: clock,
     AbortController,
     fetch: (path, options) => fetch(new URL(path, origin), options),
     window,

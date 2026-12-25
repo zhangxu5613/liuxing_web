@@ -91,6 +91,23 @@ for (const shift of [530, 531, 532, 533]) {
 }
 assert.equal(single(3, 45, 478), 0)
 
+// At a fast cadence the release and new jump may straddle the last
+// rendered frame of 532. A hold or a press before that exit is not a
+// fresh jump for 531. A physical press on the exit frame is.
+for (const edge of [-1, 63, 64, 65]) {
+  const { a, b, end } = duel(0, 8, 230)
+  let rises = 0
+  for (let i = 0; i < 190; i++) {
+    const command = !i || i === 29 || i === edge ? 'jump' : i === 32 ? '@532' : i === 68 ? '@531' : ''
+    const last = a.id
+    a.tick({ ...idle, command, jumpHeld: i < 10 || (i >= 29 && i <= 110), aim: 0 }, b)
+    if ((last === 532 || last === 531) && a.id === 151 && a.vz > 0) rises++
+  }
+  assert.equal(rises, edge >= 64 ? 2 : 1, 'press at tick ' + edge)
+  assert.equal(a.jump, 0)
+  end()
+}
+
 // Actual browser handlers, with opposing inputs left untouched. Repeating
 // the command must renew the launch without resetting position mid-flight.
 const c = await createClient(0, 8)

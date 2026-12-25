@@ -43,6 +43,7 @@ import {
   diff,
   clamp,
   Fighter,
+  ninjaShift,
   PracticeGuard,
   separate,
   effects,
@@ -159,7 +160,9 @@ function pressOnce(command: string) {
 let lastCast = '',
   lastInput = '',
   castTime = 0
-function strike() {
+let attackAt = Infinity
+let jumpUpAt = -Infinity
+function strike(at: number) {
   if (player.wi < 0) return
   // A release and a click may both arrive before the next simulation
   // step. A click before release is a ground attack in the 9.07 client.
@@ -175,7 +178,7 @@ function strike() {
     .map((k) => k[3])
     .join('')
   const input = directions.take(
-    performance.now(),
+    at,
     held,
     player.wi,
     takeoff || player.jumps > 0,
@@ -183,7 +186,35 @@ function strike() {
     player.rig.form,
   )
   lastInput = (input.code ? sequence(input.code) + ' + ' : '') + '攻击'
+  if (!pressed) attackAt = at
   pressOnce((takeoff || shiftJump ? 'jump:' : '') + (match?.playing ? '!' + input.code : input.command))
+}
+// Store physical edges between simulation steps, never a list of future
+// moves. Multiple attacks in one step still go through pressOnce.
+const edges: { at: number; code: string; down: boolean }[] = []
+const timedButton = (code: string) => /^(Key[WASDJ]|Space|Mouse0)$/.test(code)
+function recordButton(code: string, down: boolean, stamp: number) {
+  const now = performance.now()
+  const at = stamp > 0 && stamp <= now ? stamp : now
+  edges.push({ code, down, at })
+}
+function readButtons(through: number) {
+  while (edges.length && edges[0].at <= through) {
+    const { code, down, at } = edges.shift()!
+    if (!down) {
+      if (code === 'Space' && keys.has(code)) jumpUpAt = at
+      if (keys.delete(code) && /^Key[WASD]$/.test(code)) directions.release(code[3])
+      continue
+    }
+    if (/^Key[WASD]$/.test(code) && !keys.has(code)) directions.push(code[3], at)
+    keys.add(code)
+    if (code === 'KeyJ' || code === 'Mouse0') strike(at)
+    else if (code === 'Space') {
+      lastInput = assigned(code)
+      if (!(player.wi === 8 && player.jumps)) directions.clear()
+      pressOnce('jump')
+    }
+  }
 }
 const sfxPool = {}
 function sound(key) {
@@ -963,6 +994,9 @@ function pointerChanged() {
   else pause()
 }
 function clearInput() {
+  edges.length = 0
+  attackAt = Infinity
+  jumpUpAt = -Infinity
   keys.clear()
   directions.clear()
   pressed = ''
@@ -1066,7 +1100,7 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   practiceGuard.reset()
   training = practice
   mode = 'play'
-  elapsed = dummyWait = shake = freeze = 0
+  elapsed = dummyWait = shake = freeze = accum = 0
   heldDuringStop = undefined
   locked = !solo() && (opt.lock === 2 ? !practice : !!opt.lock)
   const guest = opponent && !match.host
@@ -1153,7 +1187,8 @@ function acquire() {
   const delta = targetVector()
   if (rival.hp > 0 && canTarget(delta.length(), angle(delta) - yaw)) setTarget(true)
 }
-function control() {
+function control(through = Infinity) {
+  readButtons(through)
   if (locked) {
     const delta = targetVector()
     if (delta.length() > releaseRange || !rival.hp) setTarget(false)
@@ -1172,18 +1207,26 @@ function control() {
   const aim = yaw
   const guard = player.wi >= 0 && keys.has('Mouse2')
   const hop = directions.takeHop(player.free && !player.jumps && !guard)
-  return { move, moveYaw: yaw, command, aim, guard, hop, jumpAttack, jumpHeld: keys.has('Space') }
+  // A late render can start a shift a step behind the physical click.
+  // Credit an actual full-duration hold at the exit, without delaying
+  // key-up or sending local timestamps into the rollback simulation.
+  const heldToExit =
+    ninjaShift(player.id) &&
+    player.time + 3 * dt >= player.span - 1e-8 &&
+    jumpUpAt - attackAt >= 1000 * player.span
+  const jumpHeld = keys.has('Space') || heldToExit
+  return { move, moveYaw: yaw, command, aim, guard, hop, jumpAttack, jumpHeld }
 }
-function tick() {
+function tick(through = Infinity) {
   if (match?.playing) {
-    match.next(() => encodeInput(control(), locked))
+    match.next(() => encodeInput(control(through), locked))
     return
   }
   if (freeze > 0) {
     freeze -= dt
     return
   }
-  step()
+  step(undefined, 0, through)
 }
 type Pair = [Buttons, Buttons]
 let heldDuringStop: Pair | undefined
@@ -1237,7 +1280,7 @@ function onlineFrame(frame: number, local: Buttons, remote: Buttons, replay: boo
   const order = net.host ? [player, rival] : [rival, player]
   return { state: order.map(combatState), drops: drops.state, effects }
 }
-function step(pair?: Pair, frame = 0) {
+function step(pair?: Pair, frame = 0, through = Infinity) {
   const net = pair ? match : undefined
   if (countdown > 0) {
     countdown--
@@ -1250,7 +1293,7 @@ function step(pair?: Pair, frame = 0) {
   elapsed += dt
   if (!resimulating) notes -= dt
   if (!training) clock -= dt
-  const human = pair ? decodeInput(pair[0], player, rival) : control()
+  const human = pair ? decodeInput(pair[0], player, rival) : control(through)
   const ai = pair ? decodeInput(pair[1], rival, player) : rival.ai(player, training ? 0 : opt.level)
   const [first, second] = net && !net.host ? [rival, player] : [player, rival]
   if (net) {
@@ -1281,6 +1324,9 @@ function step(pair?: Pair, frame = 0) {
   if (
     !resimulating &&
     previousPose !== player.id &&
+    // The first tap of the next shift may already have arrived while
+    // 530–533 was finishing. Its attack consumed the old sequence.
+    !(ninjaShift(previousPose) && player.state === 'air' && player.jumps) &&
     (player.state === 'attack' || data.moves[previousPose]?.combat)
   )
     directions.clear()
@@ -1495,6 +1541,9 @@ function hud() {
         : ''),
   )
   const seq = directions.active(performance.now())
+  // An early direction for the next shift must not hide the previous
+  // relaunch, which is the player's cue to release the jump button.
+  const flightCue = castTime > elapsed && lastCast === '忍刀飞天' && player.jumps
   const next = player.link?.target
   const hints = player.prone
     ? displayKeys('倒地　方向键 W A S D 翻滚　攻击或防御起身')
@@ -1505,7 +1554,7 @@ function hud() {
   label(
     $('cast'),
     seq
-      ? sequence(seq) + displayKeys('  +  左键 / J')
+      ? (flightCue ? lastCast + '　' : '') + sequence(seq) + displayKeys('  +  左键 / J')
       : next
         ? '已接 · ' + names[next] + '  ' + next
         : castTime > elapsed
@@ -1721,9 +1770,9 @@ function events() {
     }
     if (mode !== 'play') return
     if (code) e.preventDefault()
-    gameDown(code)
+    gameDown(code, e.timeStamp)
   })
-  function gameDown(c: string) {
+  function gameDown(c: string, stamp: number) {
     if (!c || countdown) return
     if (c === 'KeyH') {
       if (!match?.playing) {
@@ -1732,17 +1781,14 @@ function events() {
       }
       return
     }
-    if (/^Key[WASD]$/.test(c) && !keys.has(c)) directions.push(c[3], performance.now())
+    if (timedButton(c)) return recordButton(c, true, stamp)
+    readButtons(Infinity)
     keys.add(c)
-    if (c === 'KeyJ' || c === 'Mouse0') {
-      strike()
-      return
-    }
     if (
-      ['KeyO', 'KeyK', 'KeyG', 'KeyI', 'KeyL', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight', 'AltLeft'].includes(c)
+      ['KeyO', 'KeyK', 'KeyG', 'KeyI', 'KeyL', 'KeyE', 'ShiftLeft', 'ShiftRight', 'AltLeft'].includes(c)
     ) {
       lastInput = assigned(c)
-      if (!(c === 'Space' && player.wi === 8 && player.jumps)) directions.clear()
+      directions.clear()
     }
     if (c === 'KeyV' && waitingHost) return toggleDummy()
     if (solo() && ['KeyB', 'KeyN', 'KeyQ'].includes(c)) return
@@ -1771,25 +1817,25 @@ function events() {
       }
     }
     const action = {
-      KeyJ: 'light',
       KeyI: 'thrust',
       KeyL: 'heavy',
       KeyK: 'cycle',
       KeyG: 'drop',
       KeyO: 'suicide',
       KeyE: 'switch',
-      Space: 'jump',
       AltLeft: 'feign',
       ShiftLeft: 'dodge',
       ShiftRight: 'dodge',
     }[c]
     if (action) pressOnce(action)
   }
-  function gameUp(physical: string) {
+  function gameUp(physical: string, stamp: number) {
     const code = logical(physical)
-    if (keys.delete(code) && /^Key[WASD]$/.test(code)) directions.release(code[3])
+    if (mode === 'play' && !panel && !countdown && timedButton(code))
+      recordButton(code, false, stamp)
+    else keys.delete(code)
   }
-  window.addEventListener('keyup', (e) => gameUp(e.code))
+  window.addEventListener('keyup', (e) => gameUp(e.code, e.timeStamp))
   window.addEventListener('mousedown', (e) => {
     if (editing?.capturing) {
       e.preventDefault()
@@ -1804,9 +1850,9 @@ function events() {
       if (renderer.domElement.requestPointerLock) return
     }
     e.preventDefault()
-    gameDown(logical('Mouse' + e.button))
+    gameDown(logical('Mouse' + e.button), e.timeStamp)
   })
-  window.addEventListener('mouseup', (e) => gameUp('Mouse' + e.button))
+  window.addEventListener('mouseup', (e) => gameUp('Mouse' + e.button, e.timeStamp))
   window.addEventListener('mousemove', (e) => {
     if (mode !== 'play' || panel) return
     if (mouseState !== 'captured' && mouseState !== 'fallback') return
@@ -1854,6 +1900,17 @@ function backgroundTick() {
     tick()
   }
 }
+function advanceCombat(t: number) {
+  accum += t
+  const steps = Math.floor((accum + 1e-9) / dt)
+  const now = performance.now()
+  for (let left = steps - 1; left >= 0 && !panel; left--) {
+    accum -= dt
+    // At 30 FPS two 60 Hz steps share a render. A release during the
+    // second step must not cancel the shift in the first one.
+    tick(left ? now - left * dt * 1000 : Infinity)
+  }
+}
 function loop(ms) {
   const t = Math.min(0.1, (ms - last) / 1000)
   last = ms
@@ -1868,11 +1925,7 @@ function loop(ms) {
       player.rig.group.rotation.z = -0.89 + 0.12 * Math.sin(time * 0.72)
       player.rig.pose(player.rig.idle, (time * 30) % player.length, t)
     } else if (mode === 'play') {
-      accum += t
-      while (accum >= dt && !panel) {
-        tick()
-        accum -= dt
-      }
+      advanceCombat(t)
       // A short render stall must not put this browser permanently behind.
       // Only catch up to input frames the peer has actually sent.
       for (let i = 0; i < 3 && match?.playing && match.behind > 2; i++) tick()
