@@ -155,7 +155,7 @@ try {
     assert.equal(entry.player, '长风')
     await practice()
     const old = process.env.METEOR_EDITION === '1.07'
-    assert.equal(entry.version, old ? '107-duel-15' : '907-duel-15')
+    assert.equal(entry.version, old ? '107-duel-16' : '907-duel-16')
     if (!hosted) {
       const other = await createClient(0, 2, host, hosted)
       other.el(old ? 'edition907' : 'edition107').onclick()
@@ -203,6 +203,9 @@ try {
   assert.equal(a.el('foe').querySelector('b').textContent, '邀月<剑>')
   assert.equal(b.el('foe').querySelector('b').textContent, '长风')
   assert.equal(a.g.a.wi, b.g.b.wi)
+  assert.equal(a.g.a.spare, b.g.b.spare)
+  assert.equal(b.g.a.spare, a.g.b.spare)
+  const reserve = b.g.a.spare
   assert.equal(a.g.b.wi, b.g.a.wi)
   assert.equal(a.g.a.actor, b.g.b.actor)
   assert.equal(a.g.b.actor, b.g.a.actor)
@@ -282,7 +285,7 @@ try {
   } else {
     assert.ok(didHit, 'guest must take damage from SW')
     assert.ok(b.g.a.rage > 0)
-    assert.equal(b.g.a.wi, added ? 0 : 2)
+    assert.equal(b.g.a.wi, reserve)
     assert.ok(
       kickPath.length > 10 && Math.hypot(...kickPath[0].map((v, i) => v - kickPath[10][i])) > 5,
       'moving air kick',

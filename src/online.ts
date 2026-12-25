@@ -9,10 +9,10 @@ import { V, weapons, protocol as version } from './assets'
 export const durations = [60, 120, 300, 600, 900, 1800, 3600]
 export const durationLabel = (seconds: number) =>
   seconds === 3600 ? '1 小时' : seconds / 60 + ' 分钟'
-export type Loadout = { actor: number; weapon: number; seconds: number; player: string }
-export type FrameResult = { state: number[][]; effects: (() => void)[]; ended: boolean }
+export type Loadout = { actor: number; weapon: number; spare: number; seconds: number; player: string }
+export type FrameResult = { state: number[][]; effects: (() => void)[] }
 export function combatState(f: Fighter) {
-  return [f.id, f.wi, f.hpUnits, f.rage, f.p.x, f.p.y, f.jump, f.face, f.strikes]
+  return [f.id, f.wi, f.hpUnits, f.rage, f.p.x, f.p.y, f.jump, f.face, f.strikes, f.spare, +f.secondHand]
 }
 type Events = Pick<Driver<FrameResult>, 'save' | 'simulate'> & {
   room: (id: string) => void
@@ -100,7 +100,7 @@ function valid(keys: unknown): keys is Buttons {
     typeof hop === 'string' &&
     /^[WASD]?$/.test(hop) &&
     typeof command === 'string' &&
-    /^(?:(?:jump)?![WASD]{0,4}|thrust|heavy|ult|jump|dodge|feign|switch)?$/.test(command)
+    /^(?:(?:jump)?![WASD]{0,4}|thrust|heavy|ult|jump|dodge|feign|switch|cycle|drop|suicide)?$/.test(command)
   )
 }
 export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input {
@@ -108,6 +108,7 @@ export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input
   self.locked = !!(flags & 1)
   const jumpAttack = button.startsWith('jump!')
   let command = jumpAttack ? button.slice(4) : button
+  if (command.startsWith('!') && self.wi < 0) command = ''
   if (command.startsWith('!')) {
     const dir = new Directions()
     for (const c of command.slice(1)) dir.push(c, 0)
@@ -303,6 +304,7 @@ export class Match {
         this.me.seconds,
         this.me.player,
         this.canUpgrade,
+        this.me.spare,
       ])
     }
   }
@@ -311,7 +313,7 @@ export class Match {
     this.lastPacket = performance.now()
     if (body[0] === 'bye') return this.fail('对方已离开房间。')
     if (!this.playing) {
-      const [tag, v, side, actor, weapon, seconds, player, willing] = body
+      const [tag, v, side, actor, weapon, seconds, player, willing, spare] = body
       if (
         tag !== 'hello' ||
         v !== version ||
@@ -322,6 +324,10 @@ export class Match {
         !Number.isInteger(weapon) ||
         weapon < 0 ||
         weapon >= weapons.length ||
+        !Number.isInteger(spare) ||
+        spare < 0 ||
+        spare >= weapons.length ||
+        spare === weapon ||
         !durations.includes(seconds) ||
         !validPlayerName(player)
       )
@@ -334,7 +340,7 @@ export class Match {
       )
       this.playing = true
       this.lastProgress = performance.now()
-      this.events.ready({ actor, weapon, seconds, player })
+      this.events.ready({ actor, weapon, spare, seconds, player })
       this.route.start(this.host)
       return
     }
@@ -432,14 +438,11 @@ export class Match {
   }
   private commit(frame: number, result: FrameResult) {
     if (this.finished) return
-    // A lethal frame can fall between two heartbeats. The winner must
-    // flush its last held input before it stops sampling new keys.
-    if (result.ended && frame > this.sent) this.transmit(frame - 1, this.lastSent!)
     for (const effect of result.effects) effect()
     // Check only frames for which both sides have supplied real inputs.
     if (frame % 60 || frame <= 120) return
     const state = result.state
-      .map(([id, wi, hp, rage, x, y, jump, face, strikes]) =>
+      .map(([id, wi, hp, rage, x, y, jump, face, strikes, spare, hand]) =>
         [
           id,
           wi,
@@ -450,6 +453,8 @@ export class Match {
           Math.round(jump * 10),
           Math.round(face * 1000),
           strikes,
+          spare,
+          hand,
         ].join(','),
       )
       .join('/')

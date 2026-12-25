@@ -476,13 +476,22 @@ for (let i = 0; i < 20; i++) {
         assert.equal(attr[attrName].array[j * width + k], Math.fround(expected[offset + k]))
     }
   }
-  if (i === 0)
+  if (i === 0) {
+    // Discard the reserve first so K can visit all nine models.
+    for (const command of ['switch', 'drop']) {
+      step(command, idle)
+      for (let t = 0; t < 60 && !a.free; t++) step('', idle)
+      assert.ok(a.free)
+    }
+    assert.equal(a.wi, 0)
+    assert.equal(a.spare, -1)
     for (let j = 1; j <= weapons.length; j++) {
-      step('switch', idle)
+      step('cycle', idle)
       assert.equal(a.wi, j % weapons.length)
       for (let t = 0; t < 60 && !a.free; t++) step('', idle)
       assert.ok(a.free)
     }
+  }
   end()
 }
 assert.equal(comparison.filter((row) => row.startsWith('| P')).length, Object.keys(spans).length)

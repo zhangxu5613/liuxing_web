@@ -67,7 +67,7 @@ d.press('Escape')
 d.el('train').onclick()
 assert.equal(d.el('own').querySelector('b').textContent, '秋风<剑>')
 assert.ok(d.el('own').querySelector('b').children.length === 0)
-assert.match(d.el('help').textContent, /X 前跑.*中键 连击.*Q 换兵器/)
+assert.match(d.el('help').textContent, /X 前跑.*中键 连击.*Q 主副手.*K 换兵器/)
 const before = d.g.camera
 mouse(d, 'mousemove', { movementX: 20, movementY: 25 })
 d.g.view(0)
@@ -116,6 +116,11 @@ console.log(
 // keep unrelated custom bindings, including mouse buttons.
 const legacy = JSON.parse(JSON.stringify(opt))
 delete legacy.bindings.AltLeft
+delete legacy.bindings.KeyO
+delete legacy.bindings.KeyN
+legacy.bindings.KeyR = 'KeyR'
+legacy.bindings.KeyL = 'KeyO'
+delete legacy.spare
 storage.set('meteor-web-1', JSON.stringify(legacy))
 const migrated = await load()
 migrated.el('config').onclick()
@@ -127,6 +132,10 @@ migrated.el('btn0').onclick()
 assert.equal(saved().bindings.KeyW, 'KeyX')
 assert.equal(saved().bindings.Mouse0, 'Mouse1')
 assert.equal(saved().bindings.AltLeft, 'KeyU')
+assert.equal(saved().bindings.KeyR, undefined)
+for (const code of ['KeyK', 'KeyG', 'KeyN', 'KeyO', 'KeyL'])
+  assert.equal(saved().bindings[code], code)
+assert.equal(saved().spare, 4)
 migrated.el('train').onclick()
 migrated.press('AltLeft')
 migrated.turn()

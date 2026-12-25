@@ -1,3 +1,4 @@
+import { dropWeapon, clearDroppedWeapons } from './drops'
 import type { Buttons } from './timeline'
 import { drawGrounded } from './grounding'
 import { canTarget, releaseRange, rimPitch, sideAngle } from './target'
@@ -26,6 +27,8 @@ import {
   V,
   ready,
   weapons,
+  defaultSpare,
+  nextWeapon,
   page,
   loadTextures,
   selectEdition,
@@ -43,14 +46,13 @@ import {
   PracticeGuard,
   separate,
   effects,
-  endingDuration,
-  tickEnding,
 } from './combat'
 const $ = (s: string) => document.getElementById(s)!
 const practiceGuard = new PracticeGuard()
 const defaults = {
   id: 0,
   weapon: 2,
+  spare: 4,
   weaponVersion: 2,
   edition,
   rival: 1,
@@ -68,6 +70,9 @@ try {
   if (saved.weaponVersion !== 2) delete saved.weapon
   Object.assign(opt, saved)
 } catch {}
+if (!Number.isInteger(opt.weapon) || !weapons[opt.weapon]) opt.weapon = 2
+if (!Number.isInteger(opt.spare) || !weapons[opt.spare] || opt.weapon === opt.spare)
+  opt.spare = defaultSpare(opt.weapon)
 opt.bindings = readBindings(opt.bindings)
 if (!validPlayerName(opt.nickname)) opt.nickname = ''
 if (!durations.includes(opt.seconds)) opt.seconds = 120
@@ -76,7 +81,7 @@ const logical = (code: string) =>
   actions.find(([id]) => opt.bindings[id] === normalizeKey(code))?.[0] || ''
 const assigned = (code: string) => keyName(opt.bindings[code] || code)
 const displayKeys = (text: string) =>
-  text.replace(/左键|右键|空格|Shift|Alt|[WASDJKEQLIRHTGBV](?![a-z])/g, (token) =>
+  text.replace(/左键|右键|空格|Shift|Alt|[WASDJKEQLIHTGBVNO](?![a-z])/g, (token) =>
     assigned(
       { 左键: 'Mouse0', 右键: 'Mouse2', 空格: 'Space', Shift: 'ShiftLeft', Alt: 'AltLeft' }[
         token
@@ -115,9 +120,7 @@ let yaw = 0,
   locked = true,
   debug = false,
   zoom = 96
-let death = 0,
-  win = '',
-  notes = 0,
+let notes = 0,
   noticeTimer,
   started = false,
   track = '',
@@ -157,6 +160,7 @@ let lastCast = '',
   lastInput = '',
   castTime = 0
 function strike() {
+  if (player.wi < 0) return
   // A release and a click may both arrive before the next simulation
   // step. A click before release is a ground attack in the 9.07 client.
   const takeoff =
@@ -232,6 +236,25 @@ function emit(type, x) {
   } else pendingEvents.push(() => present(type, x))
 }
 function present(type, x) {
+  if (type === 'drop') return dropWeapon(x)
+  if (type === 'result') {
+    if (x.lost) {
+      clearInput()
+      yaw = player.face
+      locked = false
+      lockBlend = 0
+      lastCast = lastInput = ''
+      castTime = 0
+    }
+    if (x.won) {
+      rivalStart.copy(rival.p)
+      trackingReaction = false
+      practiceGuard.reset()
+    }
+    if (x.won !== x.lost) tip(x.won ? '胜' : '败', 1500)
+    else tip('平', 1500)
+    return
+  }
   if (type === 'sound') return sound(x)
   if (type === 'tech') {
     lastCast = x
@@ -393,11 +416,12 @@ function lobby() {
       select('id', '侠客', data.names) +
       select(
         'weapon',
-        '兵器',
+        '主手',
         weapons.map((w) => w.name),
         undefined,
         'roomWeapon',
       ) +
+      select('spare', '副手', weapons.map((w) => w.name), undefined, 'roomSpare') +
       (hosted
         ? select('browserDirect', '对战连接', ['仅服务器中转', '优先浏览器直连'])
         : select('relayOnly', 'Tox 连接', ['自动', '仅 TCP 中继'])) +
@@ -437,12 +461,31 @@ function lobby() {
   playerLabel()
   $('editPlayer').onclick = () => openSettings(lobby)
   $('privateRoom').onclick = privateRoom
-  for (const id of ['id', 'weapon'])
-    $(id === 'weapon' ? 'roomWeapon' : id).oninput = (e) => {
-      opt[id] = Number((e.target as HTMLSelectElement).value)
-      preview()
-      playerLabel()
+  $('id').oninput = (e) => {
+    opt.id = Number((e.target as HTMLSelectElement).value)
+    preview()
+    playerLabel()
+  }
+  bindWeapons('roomWeapon', 'roomSpare', (weapon, spare) => {
+    opt.weapon = weapon
+    opt.spare = spare
+    preview()
+  })
+}
+// If a selector takes the other hand's weapon, exchange the two slots.
+function bindWeapons(a: string, b: string, update?: (main: number, spare: number) => void) {
+  const slots = [$(a), $(b)] as HTMLSelectElement[]
+  const ids = [opt.weapon, opt.spare]
+  slots.forEach((slot, i) => {
+    slot.oninput = (e) => {
+      const next = Number((e.target as HTMLSelectElement).value)
+      if (!Number.isInteger(next) || !weapons[next]) return
+      if (ids[1 - i] === next) ids[1 - i] = ids[i]
+      ids[i] = next
+      slots.forEach((el, j) => (el.options[ids[j]].selected = true))
+      update?.(ids[0], ids[1])
     }
+  })
 }
 const roomDuration = () => select('seconds', '对战时限', durations.map(durationLabel), durations)
 function createRoom() {
@@ -541,6 +584,7 @@ function connectRoom(request: RoomRequest) {
   const me = {
     actor: opt.id,
     weapon: opt.weapon,
+    spare: opt.spare,
     seconds: opt.seconds,
     player: myName(),
     relayOnly: !hosted && opt.relayOnly === 1,
@@ -551,7 +595,7 @@ function connectRoom(request: RoomRequest) {
     'waiting',
     host ? '创建房间' : '加入房间',
     (manual ? '' : '<div id="currentRoom" dir="auto"></div>') +
-      row('出战', data.names[me.actor] + '　·　' + weapons[me.weapon].name) +
+      row('出战', data.names[me.actor] + '　·　' + weapons[me.weapon].name + ' ／ ' + weapons[me.spare].name) +
       (host ? row('时限', durationLabel(me.seconds)) : '') +
       '<p id="roomStatus" role="status">正在连接…</p>' +
       (hosted ? '' : '<p>建立连接可能需要几十秒，请保持游戏窗口打开。</p>'),
@@ -588,7 +632,6 @@ function connectRoom(request: RoomRequest) {
       tip(host ? opponent.player + ' 加入了房间' : '已加入 ' + opponent.player + ' 的房间', 3500)
     },
     stop(message) {
-      if (death || mode === 'end') return
       const playing = !!match?.playing
       home()
       modal('network', '联机结束', '<p id="reason"></p>', [
@@ -646,7 +689,7 @@ function toggleDummy() {
   if (!waitingHost) return
   showDummy = !showDummy
   dummyGuard = reactOnHit = false
-  begin(true, player.wi)
+  begin(true)
 }
 function networkBack() {
   if (panel === 'waiting') {
@@ -661,7 +704,6 @@ function networkBack() {
   }
   if (!match?.playing) return
   release()
-  if (death) return
   if (performance.now() < confirmLeave) {
     home()
     return
@@ -674,7 +716,7 @@ function setup() {
   modal(
     'setup',
     '单机对战',
-    row('出战侠客', data.names[opt.id] + '　·　' + weapons[opt.weapon].name) +
+    row('出战侠客', data.names[opt.id] + '　·　' + weapons[opt.weapon].name + ' ／ ' + weapons[opt.spare].name) +
       select('rival', '对手', data.names) +
       select(
         'arm',
@@ -683,7 +725,7 @@ function setup() {
       ) +
       select('level', '难度', ['入门', '普通', '高手'], [1, 2, 3]) +
       roomDuration() +
-      '<p>四方阵　·　先将对手气血打空，或在结束时保有更多气血。</p>',
+      '<p>击倒后败方在场边复活，计时继续。时间到时按剩余气血判胜，再开始下一轮。</p>',
     [
       ['出阵', () => begin(false)],
       ['返回', hide],
@@ -709,35 +751,27 @@ function picker() {
         )
         .join('') +
       '</div>' +
-      select(
-        'weaponChoice',
-        '随身兵器',
-        weapons.map((w) => w.name),
-      ) +
-      '<p>选定侠客后，可在主菜单预览持械姿态。</p>',
+      select('weapon', '主手', weapons.map((w) => w.name), undefined, 'weaponChoice') +
+      select('spare', '副手', weapons.map((w) => w.name), undefined, 'spareChoice') +
+      '<p>主副手不能相同，选择相同兵器时会自动对调。</p>',
     [
-      [
-        '选定',
-        () => {
-          opt.weapon = Number(($('weaponChoice') as HTMLSelectElement).value)
-          hide()
-          preview()
-        },
-      ],
+      ['选定', choose],
       ['返回', hide],
     ],
   )
-  const sel = $('weaponChoice') as HTMLSelectElement
-  sel.value = String(opt.weapon)
-  data.names.forEach(
-    (_, i) =>
-      ($('c' + i).onclick = () => {
-        opt.id = i
-        opt.weapon = Number(sel.value)
-        hide()
-        preview()
-      }),
-  )
+  bindWeapons('weaponChoice', 'spareChoice')
+  function choose() {
+    opt.weapon = Number(($('weaponChoice') as HTMLSelectElement).value)
+    opt.spare = Number(($('spareChoice') as HTMLSelectElement).value)
+    hide()
+    preview()
+  }
+  data.names.forEach((_, i) => {
+    $('c' + i).onclick = () => {
+      opt.id = i
+      choose()
+    }
+  })
 }
 const back = () => (mode === 'play' ? pause() : hide())
 function linksFor(wi: number, id: number) {
@@ -768,6 +802,10 @@ function linksFor(wi: number, id: number) {
 }
 function book() {
   const i = mode === 'home' ? opt.weapon : player.wi
+  if (i < 0) {
+    modal('book', '空手', '<p>' + displayKeys('按 K 装备兵器，或按 E 切换主副手。') + '</p>', [['返回', resume]])
+    return
+  }
   const extra = [
     '在衔接窗口内点按普攻，依次使出乱草、巧篆、重隶。空中可接轻行、正楷，空中 S 攻击为刻铭。S 后再攻接风残草尽，重复 SW、WW 分别接孤雁回、忌秋风。',
     '在衔接窗口内点按普攻，依次使出刺、进、挑。空中攻击为空踢，空中 S 攻击为坠，再按攻击接跋扈飞扬。',
@@ -831,10 +869,12 @@ function guide() {
       ['短跳　／　高跳　／　二段跳', '点按空格　／　按住空格　／　空中再按'],
       ['轻击　／　三连击', '左键或 J　／　在可接时点按'],
       ['组合招式　／　招式表', '方向序列 + 左键或 J　／　H'],
-      ['防御　／　翻滚', '按住右键或 K　／　Shift'],
+      ['防御　／　翻滚', '按住右键　／　Shift'],
       ['假死　／　翻身', 'Alt 后按 W A S D　／　左键起身'],
       ['重击　／　突进', 'L　／　I'],
-      ['满怒必杀　／　切换兵器', 'R　／　E'],
+      ['主副手切换　／　更换手中兵器', 'E　／　K'],
+      ['丢弃兵器　／　自杀并复活', 'G　／　O'],
+      ['陪练格挡　／　受击转防', 'N　／　B'],
       ['自由视角转向　／　锁定或解锁对手', '移动鼠标　／　Q'],
       ['镜头远近　／　复位满怒（修炼）', '滚轮　／　T'],
       ['释放鼠标并暂停　／　全屏　／　声音', 'Esc 或 P　／　F　／　M'],
@@ -879,7 +919,7 @@ function captureFailed() {
   }
 }
 function captureMouse(fromClick = false) {
-  if (mode !== 'play' || panel || death || document.hidden) return
+  if (mode !== 'play' || panel || document.hidden) return
   if (mouseState !== 'free') return
   if (!renderer.domElement.requestPointerLock) {
     mouseState = 'fallback'
@@ -903,7 +943,7 @@ function pointerChanged() {
   if (mouseState !== 'captured') return
   if (match?.playing && !document.hidden && document.hasFocus()) networkBack()
   else if (waitingHost && !document.hidden && document.hasFocus()) pause()
-  else if (match || death) release()
+  else if (match) release()
   else pause()
 }
 function clearInput() {
@@ -922,13 +962,13 @@ function resume() {
   captureMouse()
 }
 function pause() {
-  if (mode !== 'play' || death) return
+  if (mode !== 'play') return
   release()
   if (waitingHost) return hostMenu()
   modal(
     'pause',
     '暂停',
-    row(training ? '武学修炼' : '四方阵', player.name + '　·　' + player.weapon.name) +
+    row(training ? '武学修炼' : '四方阵', player.name + '　·　' + player.loadout) +
       row('命中次数', player.strikes) +
       row('造成伤害', player.damage),
     [
@@ -959,10 +999,10 @@ function preview() {
     return
   }
   player?.dispose()
-  player = new Fighter(opt.id, opt.weapon, false, emit)
+  player = new Fighter(opt.id, opt.weapon, false, emit, opt.spare)
   player.reset(0, 435, Math.PI + 0.89)
   $('heroName').textContent = player.name
-  $('weapon').textContent = player.weapon.name
+  $('weapon').textContent = player.loadout
   camera.position.copy(player.p).add(new V(0, -70, 20))
   camera.lookAt(player.p.clone().add(new V(0, 0, 17)))
   save()
@@ -980,13 +1020,13 @@ function home() {
   leaveRoom()
   release()
   hide()
+  clearDroppedWeapons()
   effects(0, true)
   rival?.dispose()
   rival = null
   mode = 'home'
   chooseEdition(opt.edition === '1.07' ? '1.07' : '9.07')
   dummyGuard = reactOnHit = false
-  death = 0
   $('hud').hidden = true
   $('home').hidden = false
   $('swapKey').textContent = assigned('KeyE')
@@ -999,6 +1039,7 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   if (page?.wait(() => begin(practice, wi, opponent))) return
   clearInput()
   hide()
+  clearDroppedWeapons()
   effects(0, true)
   player?.dispose()
   rival?.dispose()
@@ -1009,14 +1050,14 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   practiceGuard.reset()
   training = practice
   mode = 'play'
-  elapsed = dummyWait = death = shake = freeze = 0
+  elapsed = dummyWait = shake = freeze = 0
   heldDuringStop = undefined
   locked = !solo() && (opt.lock === 2 ? !practice : !!opt.lock)
   const guest = opponent && !match.host
   countdown = opponent ? 120 : 0
   clock = matchDuration = guest ? opponent.seconds : opt.seconds
-  player = new Fighter(opt.id, wi, false, emit)
-  rival = new Fighter(opponent?.actor ?? opt.rival, opponent?.weapon ?? opt.arm, true, emit)
+  player = new Fighter(opt.id, wi, false, emit, wi === opt.spare ? opt.weapon : opt.spare)
+  rival = new Fighter(opponent?.actor ?? opt.rival, opponent?.weapon ?? opt.arm, true, emit, opponent?.spare)
   const [x, y] = data.waypoints[12]
   const offset = practice ? 18 : guest ? -48 : 48
   player.reset(x, y - offset, guest ? Math.PI : 0)
@@ -1055,32 +1096,17 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   view(0, true)
   hud()
 }
-function finish() {
-  const online = !!match
-  leaveRoom()
-  release()
-  mode = 'end'
-  if (win === '胜') sound('mmwinin')
-  modal(
-    'end',
-    win,
-    row('用时', Math.ceil(elapsed) + ' 秒') +
-      row('命中次数', player.strikes) +
-      row('造成伤害', player.damage) +
-      row('剩余气血', player.hp + '　／　' + rival.hp),
-    [
-      online
-        ? [
-            '联机大厅',
-            () => {
-              home()
-              lobby()
-            },
-          ]
-        : ['再来一局', () => begin(false)],
-      ['主菜单', home],
-    ],
-  )
+// Resolve health and placement in the simulation, including rollback.
+// Only the confirmed frame can post the result or reset the local view.
+function finish(lost: boolean, won: boolean) {
+  const first = match?.playing && !match.host ? rival : player
+  const second = first === player ? rival : player
+  for (const f of [first, second]) {
+    if (f === player ? lost : won) f.respawn(solo() ? undefined : f === player ? rival : player)
+  }
+  if (clock <= 0) clock = matchDuration
+  freeze = 0
+  emit('result', { lost, won })
 }
 function targetVector() {
   return rival.p.clone().sub(player.p).setZ(0)
@@ -1128,18 +1154,11 @@ function control() {
   const command = jumpAttack ? pressed.slice(5) : pressed
   pressed = ''
   const aim = yaw
-  const guard = keys.has('KeyK') || keys.has('Mouse2')
+  const guard = player.wi >= 0 && keys.has('Mouse2')
   const hop = directions.takeHop(player.free && !player.jumps && !guard)
   return { move, moveYaw: yaw, command, aim, guard, hop, jumpAttack, jumpHeld: keys.has('Space') }
 }
 function tick() {
-  if (death) {
-    notes -= dt
-    tickEnding(player, rival)
-    death -= dt
-    if (death <= 0) finish()
-    return
-  }
   if (match?.playing) {
     match.next(() => encodeInput(control(), locked))
     return
@@ -1198,7 +1217,7 @@ function onlineFrame(frame: number, local: Buttons, remote: Buttons, replay: boo
     resimulating = false
   }
   const order = net.host ? [player, rival] : [rival, player]
-  return { state: order.map(combatState), effects, ended: !player.hp || !rival.hp || clock <= 0 }
+  return { state: order.map(combatState), effects }
 }
 function step(pair?: Pair, frame = 0) {
   const net = pair ? match : undefined
@@ -1224,6 +1243,12 @@ function step(pair?: Pair, frame = 0) {
   if (training) {
     ai.guard = reactOnHit ? practiceGuard.tick() : dummyGuard
     if (!reactOnHit && rival.prone && player.state !== 'attack') ai.command = 'light'
+  }
+  const selfKO = human.command === 'suicide'
+  const otherKO = ai.command === 'suicide'
+  if (selfKO || otherKO) {
+    finish(selfKO, otherKO)
+    return
   }
   const before = player.wi
   if (!net) player.locked = locked
@@ -1268,13 +1293,9 @@ function step(pair?: Pair, frame = 0) {
     practiceGuard.reset()
     dummyWait = 0
   }
-  if (!training && (player.hp === 0 || rival.hp === 0 || clock <= 0)) {
-    const end = () => {
-      death = endingDuration(player, rival)
-      win = player.hp === rival.hp ? '平' : player.hp > rival.hp ? '胜' : '负'
-    }
-    if (pendingEvents) pendingEvents.push(end)
-    else end()
+  if (!training) {
+    if (!player.hp || !rival.hp) finish(!player.hp, !rival.hp)
+    else if (clock <= 0) finish(player.hp < rival.hp, player.hp > rival.hp)
   }
 }
 function view(t, instant = false) {
@@ -1354,7 +1375,32 @@ function view(t, instant = false) {
 function label(el, text) {
   if (el.textContent !== text) el.textContent = text
 }
-let fps = 60
+// Count actual browser frames. The simulation's capped timestep can mask
+// stalls and instantaneous 1/delta averages bias the result upwards.
+let fps = 0, sampleStart: number | undefined, samples = 0
+function telemetry(ms: number) {
+  if (document.hidden) {
+    sampleStart = undefined
+    return
+  }
+  if (sampleStart === undefined) {
+    sampleStart = ms
+    samples = 0
+    $('telemetry').hidden = false
+    label($('fps'), '— FPS')
+  } else samples++
+  if (ms - sampleStart >= 500) {
+    fps = Math.round((1000 * samples) / (ms - sampleStart))
+    samples = 0
+    sampleStart = ms
+    label($('fps'), fps + ' FPS')
+  }
+  const net = match?.playing ? match : undefined
+  const rtt = net?.rtt
+  const latency = !net ? '—' : rtt == null ? '测量中' : (rtt < 10 ? rtt.toFixed(1) : Math.round(rtt)) + ' ms'
+  const link = net ? (net.direct ? 'UDP 直连' : net.link) : match ? '等待对手' : '本地'
+  label($('latency'), link + ' · 延迟 ' + latency)
+}
 function hud() {
   $('foe').hidden = solo()
   $('roomBanner').hidden = !waitingHost
@@ -1376,7 +1422,8 @@ function hud() {
       node.querySelector('b'),
       f === player ? myName() : training ? f.name + ' · 陪练' : opposingName || f.name,
     )
-    label(node.querySelector('span'), f.label + '　气血 ' + f.hp + '　怒气 ' + f.rage)
+    label(node.querySelector('span'), '气血 ' + f.hp + '　怒气 ' + f.rage)
+    label($(f === player ? 'ownSlots' : 'foeSlots'), f.loadout)
     node.querySelector<HTMLElement>('.bar i')!.style.width = (100 * f.hp) / f.maxHp + '%'
     node.querySelector<HTMLElement>('.rage i')!.style.width =
       (100 * f.rage) / data.rules.rageLimit + '%'
@@ -1397,14 +1444,14 @@ function hud() {
   if (rival.marker.visible) place($('target'), rival.p.clone().add(new V(0, 0, rival.jump + 41)))
   else $('target').hidden = true
   label($('combo'), player.chain >= 2 ? player.chain + ' 连击' : '')
-  if (match?.playing && !death && match.waiting) $('announce').textContent = '等待对手同步…'
+  if (match?.playing && match.waiting) $('announce').textContent = '等待对手同步…'
   else if (countdown) $('announce').textContent = String(Math.ceil(countdown / 60))
   else if (notes <= 0 || $('announce').textContent === '等待对手同步…')
     $('announce').textContent = ''
   label(
     $('skill'),
-    (player.rage >= data.rules.ultimateCost
-      ? '满怒 · ' + assigned('KeyR') + ' ' + player.weapon.names[2] + '　'
+    (player.wi >= 0 && player.rage >= data.rules.ultimateCost
+      ? '满怒 · ' + player.weapon.names[2] + '　'
       : '') +
       (training
         ? displayKeys(
@@ -1412,7 +1459,7 @@ function hud() {
               ? 'T 复位满怒'
               : '累计伤害 ' +
                   player.damage +
-                  '　T 复位满怒　G ' +
+                  '　T 复位满怒　N ' +
                   (dummyGuard ? '解除格挡' : '陪练格挡') +
                   (reactOnHit ? '　B 取消受击转防' : '　B 受击转防'),
           )
@@ -1439,7 +1486,7 @@ function hud() {
             : '',
   )
   // An asynchronous match start may have no user activation left.
-  const needsClick = !death && mouseState === 'free' && !!renderer.domElement.requestPointerLock
+  const needsClick = mouseState === 'free' && !!renderer.domElement.requestPointerLock
   label(
     $('help'),
     (needsClick && '点击画面固定鼠标') ||
@@ -1447,7 +1494,7 @@ function hud() {
       displayKeys(
         'W 前跑　A S D 走步　左键 连击　右键 防御　' +
           (match?.playing ? '' : 'H 招式表　') +
-          'E 换兵器　' +
+          'E 主副手　K 换兵器　G 丢弃　O 自杀　' +
           (solo() ? '' : locked ? 'Q 解锁' : 'Q 锁定'),
       ) +
         (match?.playing
@@ -1539,8 +1586,9 @@ function change(n) {
   opt.id = (opt.id + n + 20) % 20
   preview()
 }
-function swap() {
-  opt.weapon = (opt.weapon + 1) % weapons.length
+function swap(cycle = false) {
+  if (cycle) opt.weapon = nextWeapon(opt.weapon, opt.spare)
+  else [opt.weapon, opt.spare] = [opt.spare, opt.weapon]
   preview()
   sound('changewp')
 }
@@ -1550,7 +1598,7 @@ function events() {
     edition107: () => chooseEdition('1.07'),
     prev: () => change(-1),
     next: () => change(1),
-    weapon: swap,
+    weapon: () => swap(true),
     fight: setup,
     online: lobby,
     train: () => begin(true),
@@ -1616,7 +1664,6 @@ function events() {
     }
     if (match?.playing && countdown > 0) return
     if (c === 'Escape' || c === 'KeyP') {
-      if (panel === 'end') return
       if (panel) ['pause', 'book'].includes(panel) ? resume() : back()
       else pause()
       return
@@ -1627,8 +1674,6 @@ function events() {
     if (
       code === 'KeyH' &&
       !match?.playing &&
-      !death &&
-      mode !== 'end' &&
       ((mode === 'home' && !panel) || panel === 'book')
     ) {
       if (panel) resume()
@@ -1641,11 +1686,11 @@ function events() {
     if (panel) return
     if (mode === 'home') {
       if (c === 'ArrowLeft' || c === 'ArrowRight') change(c === 'ArrowLeft' ? -1 : 1)
-      if (code === 'KeyE') swap()
+      if (code === 'KeyE' || code === 'KeyK') swap(code === 'KeyK')
       if (c === 'Enter' && document.activeElement === document.body) setup()
       return
     }
-    if (mode !== 'play' || death) return
+    if (mode !== 'play') return
     if (code) e.preventDefault()
     gameDown(code)
   })
@@ -1665,13 +1710,13 @@ function events() {
       return
     }
     if (
-      ['KeyR', 'KeyI', 'KeyL', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight', 'AltLeft'].includes(c)
+      ['KeyO', 'KeyK', 'KeyG', 'KeyI', 'KeyL', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight', 'AltLeft'].includes(c)
     ) {
       lastInput = assigned(c)
       directions.clear()
     }
     if (c === 'KeyV' && waitingHost) return toggleDummy()
-    if (solo() && ['KeyB', 'KeyG', 'KeyQ'].includes(c)) return
+    if (solo() && ['KeyB', 'KeyN', 'KeyQ'].includes(c)) return
     if (c === 'KeyB' && training) {
       dummyGuard = false
       reactOnHit = !reactOnHit
@@ -1679,14 +1724,14 @@ function events() {
       tip(reactOnHit ? '陪练受击后尝试格挡' : '已关闭受击转防')
       return
     }
-    if (c === 'KeyG' && training) {
+    if (c === 'KeyN' && training) {
       reactOnHit = false
       practiceGuard.reset()
       dummyGuard = !dummyGuard
       tip(dummyGuard ? '陪练开始格挡' : '陪练解除格挡')
       return
     }
-    if (c === 'KeyT' && training) return begin(true, player.wi)
+    if (c === 'KeyT' && training) return begin(true)
     if (c === 'KeyQ') {
       if (locked) {
         setTarget(false)
@@ -1700,7 +1745,9 @@ function events() {
       KeyJ: 'light',
       KeyI: 'thrust',
       KeyL: 'heavy',
-      KeyR: 'ult',
+      KeyK: 'cycle',
+      KeyG: 'drop',
+      KeyO: 'suicide',
       KeyE: 'switch',
       Space: 'jump',
       AltLeft: 'feign',
@@ -1720,7 +1767,7 @@ function events() {
       editing.input('Mouse' + e.button)
       return
     }
-    if (mode !== 'play' || panel || death) return
+    if (mode !== 'play' || panel) return
     if (e.target === renderer.domElement && mouseState === 'free') {
       confirmLeave = 0
       // A click to return to the game must not start an attack.
@@ -1732,7 +1779,7 @@ function events() {
   })
   window.addEventListener('mouseup', (e) => gameUp('Mouse' + e.button))
   window.addEventListener('mousemove', (e) => {
-    if (mode !== 'play' || panel || death) return
+    if (mode !== 'play' || panel) return
     if (mouseState !== 'captured' && mouseState !== 'fallback') return
     const scale = (opt.sens + 10) * 0.000057
     const dx = e.movementX * scale
@@ -1748,11 +1795,12 @@ function events() {
   })
   window.addEventListener('resize', fit)
   window.addEventListener('blur', () => {
-    if (match || death) release()
+    if (match) release()
     else if (!panel) pause()
   })
   window.addEventListener('pagehide', leaveRoom)
   document.addEventListener('visibilitychange', () => {
+    sampleStart = undefined
     audio()
     if (document.hidden && match?.playing) release()
     backgroundTime = performance.now()
@@ -1770,7 +1818,7 @@ function backgroundTick() {
   backgroundTime = Math.max(backgroundTime, now - 1000)
   for (
     let i = 0;
-    i < 6 && match?.playing && !death && match.behind > 0 && now - backgroundTime >= 1000 * dt;
+    i < 6 && match?.playing && match.behind > 0 && now - backgroundTime >= 1000 * dt;
     i++
   ) {
     backgroundTime += 1000 * dt
@@ -1780,8 +1828,8 @@ function backgroundTick() {
 function loop(ms) {
   const t = Math.min(0.1, (ms - last) / 1000)
   last = ms
-  fps += (1 / Math.max(t, 0.001) - fps) * 0.06
-  if (document.hidden && match?.playing && !death) {
+  telemetry(ms)
+  if (document.hidden && match?.playing) {
     requestAnimationFrame(loop)
     return
   }
@@ -1798,7 +1846,7 @@ function loop(ms) {
       }
       // A short render stall must not put this browser permanently behind.
       // Only catch up to input frames the peer has actually sent.
-      for (let i = 0; i < 3 && match?.playing && !death && match.behind > 2; i++) tick()
+      for (let i = 0; i < 3 && match?.playing && match.behind > 2; i++) tick()
       if (rival) {
         effects(t)
         view(t)

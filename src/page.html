@@ -29,12 +29,12 @@
  <button id="guide"><i></i>操作指南<small>05</small></button>
  </nav>
  <section id="hero"><button id="prev" aria-label="上一位">‹</button><div><strong id="heroName"></strong><button id="weapon"></button></div><button id="next" aria-label="下一位">›</button></section>
- <footer><span><kbd>←</kbd> <kbd>→</kbd> 切换侠客　 <kbd id="swapKey">E</kbd> 换兵器</span><div class="edition" role="group" aria-label="游戏版本"><span>版本</span><button id="edition907" aria-pressed="true">9.07</button><button id="edition107" aria-pressed="false">1.07</button></div></footer>
+ <footer><span><kbd>←</kbd> <kbd>→</kbd> 切换侠客　 <kbd id="swapKey">E</kbd> 主副手</span><div class="edition" role="group" aria-label="游戏版本"><span>版本</span><button id="edition907" aria-pressed="true">9.07</button><button id="edition107" aria-pressed="false">1.07</button></div></footer>
 </main>
 <section id="hud" hidden>
- <header><div class="fighter" id="own"><div><b></b><span></span></div><div class="bar"><i></i></div><div class="rage"><i></i></div></div>
+ <header><div class="fighter" id="own"><div><b></b><span></span></div><div class="bar"><i></i></div><div class="rage"><i></i></div><div class="slots" id="ownSlots"></div></div>
  <div id="clock"></div>
- <div class="fighter" id="foe"><div><b></b><span></span></div><div class="bar"><i></i></div><div class="rage"><i></i></div></div></header>
+ <div class="fighter" id="foe"><div><b></b><span></span></div><div class="bar"><i></i></div><div class="rage"><i></i></div><div class="slots" id="foeSlots"></div></div></header>
  <div id="roomBanner" hidden><b id="practiceName" dir="auto"></b><span id="practiceStatus"></span></div>
  <div id="target">◇</div><div id="announce"></div><div id="combo"></div><div id="float"></div><pre id="stats" hidden></pre>
  <div id="cast"></div><div id="help"></div><div id="skill"></div>
@@ -42,6 +42,7 @@
 <div id="flash"></div>
 <div id="overlay" hidden><section id="panel"></section></div>
 <div id="notice" role="status" hidden></div>
+<div id="telemetry" hidden><span id="fps"></span><span id="latency"></span></div>
 <script type="application/json" id="data">/*DATA*/</script>
 <script>window.onerror=(m,u,l)=>{document.querySelector('#load').hidden=false;document.querySelector('#load').textContent='载入异常，请使用开启 WebGL 2 的浏览器。 '+m+' @'+l}</script>
 <script>/*GAME*/</script>

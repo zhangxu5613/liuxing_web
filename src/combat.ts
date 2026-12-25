@@ -1,6 +1,6 @@
 import { airPose, formLight, costs, direct, follow, names, entry, chainTarget } from './commands'
 import * as T from 'three'
-import { data, clipFor, V, Rig, weapons, flat, tex } from './assets'
+import { data, clipFor, V, Rig, weapons, flat, tex, defaultSpare, nextWeapon } from './assets'
 import { sample } from './effect'
 import { reactionLoops, reactionTrack } from './reaction'
 import { BladeFinisher, landingWave } from './blade'
@@ -357,7 +357,13 @@ export class Fighter {
     return this.buffs.get(attribute)?.amount ?? 0
   }
   get label() {
+    if (this.wi < 0) return '空手'
     return this.weapon.name + (this.wi === 6 ? '·' + ['持刀', '持枪', '拔刀'][this.rig.form] : '')
+  }
+  secondHand = false
+  get loadout() {
+    const other = weapons[this.spare]?.name ?? '空手'
+    return this.secondHand ? '副 ' + this.label + ' ／ 主 ' + other : '主 ' + this.label + ' ／ 副 ' + other
   }
   private inContact = false
   private hadWeapon = false
@@ -388,6 +394,7 @@ export class Fighter {
     public wi: number,
     public enemy: boolean,
     public emit: Function,
+    public spare = defaultSpare(wi),
   ) {
     this.rig = new Rig(actor)
     this.rig.equip(wi)
@@ -531,6 +538,29 @@ export class Fighter {
     this.plan = ''
     this.start('idle', this.rig.idle)
     this.sync(true)
+  }
+  respawn(other?: Fighter) {
+    // The first twelve SN06 waypoints run around the arena rim. Avoid
+    // both the opponent and the spot where this fighter just fell.
+    let score = -Infinity
+    let spawn: number[] | undefined
+    for (const point of data.waypoints.slice(0, 12)) {
+      const [x, y] = point
+      if (!Number.isFinite(floor(x, y))) continue
+      const distance = Math.min(
+        other ? Math.hypot(x - other.p.x, y - other.p.y) : Infinity,
+        Math.hypot(x - this.p.x, y - this.p.y),
+      )
+      if (distance > score) {
+        score = distance
+        spawn = point
+      }
+    }
+    if (!spawn) throw Error('四方阵缺少可用的边缘出生点')
+    const [x, y] = spawn
+    const [cx, cy] = data.waypoints[12]
+    const target = other?.p ?? new V(cx, cy, 0)
+    this.reset(x, y, Math.atan2(target.x - x, target.y - y))
   }
   start(state, id, speed = 30, duration = 0, targetValue = 0, source = 0) {
     this.feignRoll = state === 'roll' && this.state === 'feign'
@@ -727,7 +757,7 @@ export class Fighter {
     // Use the animated feet for the shadow even on attacks whose base is flat.
     this.clearance = this.state === 'attack' ? lift + this.rig.soleHeight : this.jump
     if (this.bladeSpin) this.jump = this.clearance
-    if (this.rig.model.left) {
+    if (this.rig.model?.left) {
       this.oldLeftRotation.copy(this.leftRotation)
       this.oldLeftHilt.copy(this.leftHilt)
       this.leftRotation.setFromRotationMatrix(this.rig.leftBlade.matrixWorld)
@@ -771,9 +801,23 @@ export class Fighter {
     let z = floor(x, y)
     if (Number.isFinite(z) && Math.abs(z - this.p.z) < 15) this.p.set(x, y, z)
   }
-  equip() {
-    if (!this.free || this.jump > 0) return
-    this.wi = (this.wi + 1) % weapons.length
+  equip(action = 'switch') {
+    if (!this.free || this.jump > 0 || this.jumps) return
+    if (action === 'cycle') this.wi = nextWeapon(this.wi, this.spare)
+    else {
+      if (action === 'drop') {
+        if (this.wi < 0) return
+        this.emit('drop', { model: this.rig.model, point: this.p.clone(), face: this.face })
+        this.wi = -1
+      }
+      if (action === 'switch' || this.spare >= 0) {
+        const old = this.wi
+        this.wi = this.spare
+        this.spare = old
+        this.secondHand = !this.secondHand
+      }
+    }
+    this.chain = this.chainTime = 0
     this.rig.equip(this.wi)
     this.start('switch', this.rig.idle, 30, 0.22)
     this.emit('sound', 'changewp')
@@ -812,12 +856,13 @@ export class Fighter {
     return this.weapon[cmd] as number
   }
   attack(cmd, other, aim, linked?: number) {
+    if (this.wi < 0) return
     const w = this.weapon
     if (this.jumps && cmd === 'ult' && !linked) return
     const chosen = direct(cmd) ? Number(cmd.slice(1)) : 0
     const id = linked || chosen || (this.jumps ? w.air : this.request(cmd))
     if (!id) return
-    // Every entry point (directional command, R and AI) pays for the resolved pose once.
+    // Directional commands and AI pay for the resolved pose once.
     const cost = costs[entry(id)] || 0
     if (this.rage < cost) {
       if (!this.enemy) this.emit('tech', '需要 ' + cost + ' 怒气')
@@ -1435,8 +1480,8 @@ export class Fighter {
       this.start('feign', 117)
       return
     }
-    if (cmd === 'switch') {
-      this.equip()
+    if (cmd === 'switch' || cmd === 'cycle' || cmd === 'drop') {
+      this.equip(cmd)
       return
     }
     if (cmd === 'dodge' && this.cool <= 0 && !this.jump) {
@@ -1490,11 +1535,11 @@ export class Fighter {
       }
       return
     }
-    const guard = input.guard && !this.jumps
+    const guard = this.wi >= 0 && input.guard && !this.jumps
     const hop = input.hop ? 'WDAS'.indexOf(input.hop) : -1
     if (hop >= 0 && !cmd && !guard && !this.jumps) {
       this.face = aim
-      this.start('hop', rules.hops[this.wi][hop])
+      this.start('hop', rules.hops[this.wi < 0 ? 7 : this.wi][hop])
       return
     }
     const heading = guard || input.aim != null ? aim : dist ? angle(move) : this.face
@@ -1813,7 +1858,7 @@ export class Fighter {
     const blocked = guarding && !pierce
     const result = settleHit(
       w.stats.attack + this.bonus(3),
-      other.weapon.stats.defense + other.bonus(4),
+      (other.weapon?.stats.defense ?? 0) + other.bonus(4),
       this.clip.combat,
       other.hpUnits,
       other.rage,

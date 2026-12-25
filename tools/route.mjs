@@ -63,6 +63,14 @@ function pair(upgrade) {
 const warm = (peers) => {
   for (const c of peers) c.ch.onopen()
   for (let i = 0; i < 2; i++) for (const c of peers) c.flush(true)
+  // The previous relay probe may have expired during a retry. Deliver
+  // only echoes here so the reordered game packets stay outstanding.
+  for (let i = 0; i < 2; i++) for (const [side, c] of peers.entries()) {
+    for (const m of c.ws.slice()) if (m[0] === 'ping' || m[0] === 'pong') {
+      c.ws.splice(c.ws.indexOf(m), 1)
+      peers[1-side].route.receive(m)
+    }
+  }
   for (const c of peers)
     assert.ok(c.route.direct && Number.isFinite(c.route.rtt) && Number.isFinite(c.route.relayRtt))
 }
@@ -157,6 +165,27 @@ for (const fault of ['timeout', 'silent', 'buffered']) {
     ['input', 0],
     ['input', 1],
   ])
+}
+{
+  const [a,b] = pair(true)
+  warm([a,b])
+  // Three slow direct replies at startup used to kill a healthy path.
+  // Compare five co-timed samples and switch only on a sustained penalty.
+  for (const [i, penalty] of [80,80,80,0,0,0,80,80,80,80].entries()) {
+    now += 500
+    a.route.pulse(now)
+    a.flush(false)
+    a.flush(true)
+    now += 100
+    b.flush(false)
+    now += penalty
+    b.flush(true)
+    assert.equal(a.route.direct, i < 9)
+  }
+  assert.match(a.route.status, /中转延迟更低/)
+  b.ch.onclose()
+  a.flush(false)
+  assert.equal(b.route.status, a.route.status)
 }
 globalThis.RTCPeerConnection = class {
   constructor() {

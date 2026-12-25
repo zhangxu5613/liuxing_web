@@ -19,12 +19,13 @@ export const controls = [
       ['Mouse0', '攻击'],
       ['KeyJ', '攻击备用'],
       ['Mouse2', '防御'],
-      ['KeyK', '防御备用'],
-      ['KeyE', '换兵器'],
+      ['KeyE', '切换主副手'],
+      ['KeyK', '更换当前兵器'],
+      ['KeyG', '丢弃当前兵器'],
+      ['KeyO', '自杀并复活'],
       ['KeyQ', '锁定 / 解锁'],
       ['KeyL', '重击'],
       ['KeyI', '突进'],
-      ['KeyR', '必杀'],
       ['KeyH', '招式表'],
     ],
   ],
@@ -41,7 +42,7 @@ export const controls = [
     '练习',
     [
       ['KeyT', '复位'],
-      ['KeyG', '陪练防御'],
+      ['KeyN', '陪练防御'],
       ['KeyB', '受击转防'],
       ['KeyV', '房间陪练'],
     ],
@@ -96,8 +97,27 @@ export function defaultsMap(): Bindings {
 export function readBindings(input: unknown) {
   const valid = defaultsMap()
   if (!input || typeof input !== 'object') return valid
-  // Migrate pre-Alt profiles without losing custom bindings.
-  const saved = { AltLeft: 'AltLeft', ...(input as Bindings) }
+  // The old K and G actions changed meaning. Keep unrelated custom
+  // shortcuts, and make room for the new actions without duplicates.
+  const saved: Bindings = { AltLeft: 'AltLeft', ...(input as Bindings) }
+  if (!saved.KeyO && !saved.KeyN) {
+    const added = ['KeyK', 'KeyG', 'KeyN', 'KeyO']
+    for (const code of added) saved[code] = code
+    const taken = new Set(added)
+    const displaced: string[] = []
+    for (const key of Object.keys(valid)) {
+      if (added.includes(key)) continue
+      if (taken.has(saved[key])) displaced.push(key)
+      else taken.add(saved[key])
+    }
+    for (const key of displaced) {
+      if (taken.has(key)) continue
+      saved[key] = key
+      taken.add(key)
+    }
+    const free = Object.keys(valid).filter((key) => !taken.has(key))
+    for (const key of displaced) if (saved[key] !== key) saved[key] = free.shift()!
+  }
   const values = Object.keys(valid).map((k) => saved[k])
   if (
     !values.every((k) => typeof k === 'string' && allowed(k)) ||

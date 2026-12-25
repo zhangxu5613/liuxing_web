@@ -7,7 +7,9 @@ class Probe {
   private started = -Infinity
   private pending = false
   private samples: number[] = []
+  private received = -Infinity
   get latency() {
+    if (performance.now() - this.received > 4500) return undefined
     const sorted = this.samples.slice().sort((a, b) => a - b)
     return sorted[Math.floor(sorted.length / 2)]
   }
@@ -18,11 +20,12 @@ class Probe {
     send(['ping', ++this.id])
   }
   reply(now: number, id: unknown) {
-    if (!this.pending || id !== this.id) return false
+    if (!this.pending || id !== this.id) return
     this.pending = false
+    this.received = now
     this.samples.push(now - this.started)
     if (this.samples.length > 5) this.samples.shift()
-    return true
+    return { sent: this.started, elapsed: now - this.started }
   }
 }
 
@@ -40,8 +43,10 @@ export class DuelRoute {
   private retries = 0
   private retryAt = Infinity
   private started = performance.now()
+  private nextPair = 0
   private lastDirect = 0
-  private slower = 0
+  private paired = new Map<number, { direct: boolean; elapsed: number }>()
+  private slower: boolean[] = []
   private tx = 0
   private rx = 0
   private unacked = new Map<number, Message>()
@@ -80,7 +85,9 @@ export class DuelRoute {
   private connect() {
     const round = this.round
     this.started = performance.now()
-    this.slower = 0
+    this.nextPair = 0
+    this.slower = []
+    this.paired.clear()
     this.retryAt = Infinity
     this.directProbe = new Probe()
     try {
@@ -137,7 +144,7 @@ export class DuelRoute {
   }
   pulse(now: number) {
     if (this.closed) return
-    this.relayProbe.request(now, this.primary ? 3000 : 800, (msg) => this.safeRelay(msg))
+    if (!this.live) this.relayProbe.request(now, 800, (msg) => this.safeRelay(msg))
     if (!this.peer) {
       if (this.host && now >= this.retryAt) this.retry()
       return
@@ -149,25 +156,40 @@ export class DuelRoute {
     // Leave enough of the one-second prediction window to get a WSS
     // retransmission back even if ICE has not reported an outage yet.
     const grace = this.primary
-      ? Math.min(900, Math.max(450, 3 * this.directProbe.latency + 200))
+      ? Math.min(900, Math.max(550, 3 * (this.directProbe.latency ?? 200) + 200))
       : 1400
     if (now - this.lastDirect > grace) return this.fallback()
-    this.directProbe.request(now, 500, (msg) => {
+    if (now < this.nextPair) return
+    this.nextPair = now + 500
+    this.relayProbe.request(now, 0, (msg) => this.safeRelay(msg))
+    this.directProbe.request(now, 0, (msg) => {
       if (!this.peer?.send(msg)) this.fallback()
     })
   }
   private select() {
     // The first successful echo proves the channel works both ways.
-    // Don't flap between paths in response to a single slow sample.
-    if (this.relayRtt !== undefined && this.directProbe.latency > this.relayRtt + 30) {
-      if (++this.slower >= 3) this.fallback(true, '中转延迟更低')
-      return
-    }
-    this.slower = 0
     if (this.primary) return
     this.retries = 0
     this.primary = true
     for (const packet of this.unacked.values()) if (!this.peer?.send(packet)) return this.fallback()
+  }
+  private compare(direct: boolean, sent: number, elapsed: number) {
+    // Compare echoes sent on the same pulse. A single stale relay sample
+    // must not outvote several attempts on a newly negotiated channel.
+    const other = this.paired.get(sent)
+    if (!other) {
+      this.paired.set(sent, { direct, elapsed })
+      if (this.paired.size > 6) this.paired.delete(this.paired.keys().next().value)
+      return
+    }
+    this.paired.delete(sent)
+    if (other.direct === direct) return
+    const udp = direct ? elapsed : other.elapsed
+    const relay = direct ? other.elapsed : elapsed
+    this.slower.push(udp > relay + Math.max(30, relay * 0.2))
+    if (this.slower.length > 5) this.slower.shift()
+    if (this.slower.length === 5 && this.slower.filter(Boolean).length >= 4)
+      this.fallback(true, '中转延迟更低')
   }
   private fallback(notify = true, reason = '') {
     if (!this.peer || this.closed) return
@@ -206,9 +228,12 @@ export class DuelRoute {
       if (kind === 'ping') {
         if (!direct) this.relay(['pong', id])
         else if (!this.peer?.send(['pong', id])) this.fallback()
-      } else if (direct) {
-        if (this.directProbe.reply(now, id)) this.select()
-      } else this.relayProbe.reply(now, id)
+      } else {
+        const sample = (direct ? this.directProbe : this.relayProbe).reply(now, id)
+        if (!sample || !this.live) return
+        if (direct) this.select()
+        if (this.live) this.compare(direct, sample.sent, sample.elapsed)
+      }
       return
     }
     if (!this.upgrade) return this.deliver(packet)
@@ -224,7 +249,12 @@ export class DuelRoute {
       return
     }
     if (!direct && kind === 'relay') {
-      if (id === this.round) this.fallback(false, ack === true ? '中转延迟更低' : '')
+      if (id !== this.round) return
+      // A data-channel close can arrive before its explanation over WSS.
+      if (ack === true && !this.peer) {
+        this.reason = '中转延迟更低'
+        this.retryAt = Infinity
+      } else this.fallback(false, ack === true ? '中转延迟更低' : '')
       return
     }
     if (!direct && kind === 'signal') {

@@ -107,7 +107,7 @@ footer {
   letter-spacing: 0.12em;
 }
 .top {
-  top: 4.5%;
+  top: max(4.5%, 32px);
 }
 footer {
   bottom: 4%;
@@ -315,6 +315,7 @@ nav small {
   position: absolute;
   bottom: 10%;
   left: 71%;
+  width: max-content;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -338,8 +339,9 @@ nav small {
 #weapon {
   margin-top: 7px;
   color: #f4d59f;
-  font-size: 15px;
-  letter-spacing: 0.35em;
+  white-space: nowrap;
+  font-size: clamp(12px, 1.45vw, 15px);
+  letter-spacing: 0.08em;
 }
 #weapon:before,
 #weapon:after {
@@ -350,6 +352,18 @@ nav small {
   width: 33px;
   height: 1px;
   background: var(--line);
+}
+@media (max-width: 850px) {
+  #weapon:before,
+  #weapon:after {
+    display: none;
+  }
+  #hero {
+    gap: 0.8vw;
+  }
+  #hero > button {
+    padding-inline: 6px;
+  }
 }
 kbd {
   font: 12px system-ui;
@@ -474,7 +488,7 @@ header {
   display: grid;
   grid-template-columns: 1fr 13% 1fr;
   position: absolute;
-  top: 4%;
+  top: max(4%, 32px);
   left: 5%;
   right: 5%;
 }
@@ -482,6 +496,15 @@ header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+}
+.slots {
+  font: 12px/1.6 system-ui, sans-serif;
+  color: var(--gold);
+  direction: ltr;
+  white-space: nowrap;
+}
+#foe .slots {
+  text-align: right;
 }
 .fighter b {
   font: clamp(22px, 2.5vw, 42px) brush;
@@ -576,6 +599,29 @@ header {
   width: 100%;
   font: bold 14px system-ui;
   letter-spacing: 0.05em;
+}
+#telemetry {
+  position: fixed;
+  top: max(5px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  gap: 9px;
+  padding: 2px 9px;
+  border-left: 2px solid var(--gold);
+  background: #03101bce;
+  font: 12px/18px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#fps {
+  color: var(--gold);
+  min-width: 6ch;
+}
+#latency {
+  padding-left: 9px;
+  border-left: 1px solid var(--line);
 }
 #stats {
   position: absolute;
@@ -954,7 +1000,7 @@ header {
   display: flex;
   flex-direction: column;
   position: absolute;
-  top: 4%;
+  top: max(4%, 32px);
   right: 5%;
   text-align: right;
   max-width: 38%;

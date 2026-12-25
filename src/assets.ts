@@ -57,7 +57,7 @@ function extendTrack(track: Float32Array, [prefix, suffix]: string[]) {
 // starts in 1.07. The hosted menu can change selection while loading.
 export function selectEdition(next: Edition) {
   edition = next
-  protocol = next.replace('.', '') + '-duel-15'
+  protocol = next.replace('.', '') + '-duel-16'
   if (!data.editions) return
   if (!original) {
     original = data.moves
@@ -169,6 +169,11 @@ export const weapons = [
     guard: data.rules.guards[i + 3],
   })),
 ]
+export const defaultSpare = (weapon: number) => weapon === 4 ? 2 : 4
+export function nextWeapon(current: number, other: number) {
+  const next = (current + 1) % weapons.length
+  return next === other ? (next + 1) % weapons.length : next
+}
 const cache = new Map()
 export function geometry(m, skin = false, ground = false) {
   if (cache.has(m)) return cache.get(m)
@@ -290,7 +295,8 @@ export class Rig {
     this.equip(0)
   }
   get idle() {
-    return stances[this.weapon] + this.form
+    // Empty hands use the fist stance, with no weapon mesh or attack.
+    return stances[this.weapon < 0 ? 7 : this.weapon] + this.form
   }
   get model() {
     const m = data.weapons[this.weapon]
@@ -314,7 +320,7 @@ export class Rig {
       )
     }
     show(this.blade, this.tip, this.model)
-    show(this.leftBlade, this.leftTip, this.model.left)
+    show(this.leftBlade, this.leftTip, this.model?.left)
   }
   // Store the displayed pose once, including the two animated weapon transforms.
   // Restoring this snapshot keeps the blend independent of previous render samples.
@@ -352,7 +358,7 @@ export class Rig {
     turn(this.socket, 126)
     move(this.blade, 130)
     turn(this.blade, 133)
-    if (clip.left && this.model.left) {
+    if (clip.left && this.model?.left) {
       const l = clip.left,
         A = k * 14,
         B = Math.min(k + 1, clip.end - clip.start) * 14
