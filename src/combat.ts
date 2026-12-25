@@ -1253,10 +1253,11 @@ export class Fighter {
         // The spinning shaft needs room before that rush.
         const chasing = followsLaunch(this, other)
         if (!chasing && movement.dot(relative) > 0 && Math.abs(this.jump - other.jump) < 28) {
-          // Running pressure can close more tightly than a planted
-          // dagger cut or an extended Qian Kun stance.
+          // The opening dagger step (248) closes to body contact. Stopping
+          // it like a planted cut delays the earliest 249 until guard returns.
           const planted =
-            this.wi === 4 || (this.wi === 6 && this.rig.form !== 0 && !this.castingUltimate)
+            (this.wi === 4 && this.id !== 248) ||
+            (this.wi === 6 && this.rig.form !== 0 && !this.castingUltimate)
           const stop =
             this.id === 252 && !this.linkedEntry
               ? 21
