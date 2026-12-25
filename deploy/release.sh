@@ -215,7 +215,17 @@ trap recover EXIT
 trap 'exit 1' HUP INT TERM
 point current "$target"
 apply_config "$target"
-check_site "$target"
+# A successful graceful reload can return while old workers still accept
+# connections. Allow the new locations to become active before rollback.
+if (( nginx_changed )); then
+  for attempt in 1 2 3 4 5; do
+    if check_site "$target"; then break; fi
+    if (( attempt == 5 )); then echo '新站点健康检查失败' >&2; exit 1; fi
+    sleep 1
+  done
+else
+  check_site "$target"
+fi
 if [[ -n $old ]]; then
   point previous "$old"
 else
