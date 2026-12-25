@@ -17,6 +17,8 @@ fi
 site=https://$host/liuxing
 homepage=https://$host$entry
 resolve="$host:443:127.0.0.1"
+preview=0
+if [[ $host == lxmeng.top && ${LIUXING_HTTP_PREVIEW:-0} == 1 ]]; then preview=1; fi
 old=
 if [[ -L $root/current ]]; then
   old=$(readlink -e "$root/current")
@@ -52,6 +54,11 @@ check_site() {
   curl -fsS --max-time 15 --resolve "$resolve" \
     -H 'Accept-Encoding: gzip' "$homepage" -o response.gz || return 1
   cmp -s response.gz "$release/index.html.gz" || return 1
+  if [[ $host == lxmeng.top && -f $release/preview.html ]]; then
+    curl -fsS --max-time 15 --resolve "$host:80:127.0.0.1" --compressed \
+      "http://$host/" -o preview-check.html || return 1
+    cmp -s preview-check.html "$release/preview.html" || return 1
+  fi
   if grep -Fq 'location = /liuxing/rooms {' "$release/liuxing-locations.conf"; then
     curl -fsS --max-time 8 --resolve "$resolve" "$site/rooms" -o rooms.json || return 1
     node -e 'const {rooms}=require("./rooms.json"); if(!Array.isArray(rooms)||rooms.some(r=>r.toxId||r.ticket))process.exit(1)' || return 1
@@ -129,7 +136,9 @@ if [[ $action == rollback ]]; then
   verify_files "$target"
 else
   echo "发布提交  $commit"
-  if [[ -n $old && $action == deploy && -f $old/REVISION && $(<"$old/REVISION") == "$commit" ]]; then
+  old_preview=0
+  if [[ -n $old && -f $old/preview.html ]]; then old_preview=1; fi
+  if [[ -n $old && $action == deploy && -f $old/REVISION && $(<"$old/REVISION") == "$commit" && $old_preview == "$preview" ]]; then
     verify_files "$old"
     check_site "$old"
     echo '线上已经是此提交，跳过构建和重启'
@@ -163,6 +172,12 @@ else
   (cd "$stage/files" && sha256sum * > ../FILES)
   names=()
   for path in "${configs[@]}"; do names+=("${path##*/}"); done
+  if (( preview )); then
+    npm run build
+    node deploy/preview.mjs
+    gzip -9 -n -c "$stage/preview.html" > "$stage/preview.html.gz"
+    names+=(preview.html preview.html.gz)
+  fi
   (cd "$stage" && sha256sum index.html index.html.gz liuxing-tox "${names[@]}" REVISION BRIDGE_SOURCE FILES > SHA256SUMS)
   target="$root/releases/$(date -u +%Y%m%dT%H%M%SZ)-${commit:0:12}-$$"
   sudo -n mkdir -m 0755 "$target"

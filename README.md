@@ -24,6 +24,8 @@
 
 ### 通过 GitHub 发布到 lxmeng.top
 
+公网入口需要开放 TCP 80 和 443。若初次安装已签发证书但公网 443 尚未放通，可以临时执行 `LIUXING_HTTP_PREVIEW=1 ~/liuxing_web/deploy.sh`。此时 HTTP 根路径仅提供单机版，联机和房间接口仍要求 HTTPS。浏览器启动时检测到 HTTPS 可用会自动切换。放通后再次正常执行 `~/liuxing_web/deploy.sh` 即可恢复强制 HTTPS。
+
 新站从根路径进入，网页资源、房间和中转仍使用同源的 `/liuxing/` 接口。新站和原来的 `sbtool.cn/liuxing` 独立运行，联机双方应打开同一个站点。
 
 首次在专用的 Ubuntu 服务器上安装时，先准备下文所列依赖、两个资源文件、Nginx 及证书。证书路径为 `/etc/letsencrypt/live/lxmeng.top/`，使用 Certbot 的 webroot 模式和 `/var/www/html` 验证域名。克隆仓库后执行一次 `LIUXING_SITE=lxmeng.top ~/liuxing_web/deploy.sh`。脚本安装站点、续期钩子和仅监听回环地址的配对服务，设置开机启动。后续发布会自动识别站点。原站仍使用原来的子路径配置和发布命令。
