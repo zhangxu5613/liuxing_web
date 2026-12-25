@@ -28,7 +28,9 @@ for (const clip of [
   ...Object.values<any>(data.moves),
   ...data.people.flatMap((person) => Object.values(person.walk)),
 ]) {
-  if (!clip.frames) continue // The website loads non-idle tracks in the background.
+  if (clip.frames) decodeClip(clip)
+}
+function decodeClip(clip) {
   const buf = Uint8Array.from(atob(clip.frames), (c) => c.charCodeAt(0))
   clip.frames = new Float32Array(buf.buffer)
   if (clip.left)
@@ -55,9 +57,31 @@ function extendTrack(track: Float32Array, [prefix, suffix]: string[]) {
 // starts in 1.07. The hosted menu can change selection while loading.
 export function selectEdition(next: Edition) {
   edition = next
-  protocol = next.replace('.', '') + '-duel-14'
+  protocol = next.replace('.', '') + '-duel-15'
   if (!data.editions) return
-  original ??= data.moves
+  if (!original) {
+    original = data.moves
+    for (const [actor, raw] of Object.entries<any>(data.editions.feign ?? {})) {
+      const clip = { ...raw }
+      decodeClip(clip)
+      if (actor === '0') original[117] = clip
+      else data.people[actor].walk[117] = clip
+    }
+    // Personal POS 35 can reuse the last part of the face-down recovery.
+    data.editions.feignRise?.forEach(([, start, end], actor) => {
+      if (start === original[35].start) return
+      const clip = original[119]
+      const offset = start - clip.start
+      data.people[actor].walk[35] = {
+        ...clip,
+        start,
+        end,
+        speed: 1,
+        frames: clip.frames.subarray(offset * 140),
+        left: clip.left.subarray(offset * 14),
+      }
+    })
+  }
   const profile = data.editions[next]
   if (!profiles.has(next)) {
     const moves = { ...original }

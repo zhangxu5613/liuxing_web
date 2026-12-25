@@ -100,7 +100,7 @@ function valid(keys: unknown): keys is Buttons {
     typeof hop === 'string' &&
     /^[WASD]?$/.test(hop) &&
     typeof command === 'string' &&
-    /^(?:(?:jump)?![WASD]{0,4}|thrust|heavy|ult|jump|dodge|switch)?$/.test(command)
+    /^(?:(?:jump)?![WASD]{0,4}|thrust|heavy|ult|jump|dodge|feign|switch)?$/.test(command)
   )
 }
 export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input {
@@ -135,8 +135,8 @@ export function decodeInput(keys: Buttons, self: Fighter, other: Fighter): Input
   }
 }
 
-// Keep UDP confirmations timely. On the WSS fallback and native Tox,
-// batch unchanged held controls only, never key changes or commands.
+// Native Tox and earlier clients can combine up to three unchanged
+// frames. Keep decoding those runs even when we send every web tick.
 const maxRun = 3
 class SyncError extends Error {}
 export class Match {
@@ -401,11 +401,12 @@ export class Match {
     try {
       const advanced = this.timeline.advance(this.driver, (index) => {
         const keys = sample()
-        const same =
-          this.lastSent && !keys[5] && !keys[6] && keys.every((v, i) => v === this.lastSent[i])
+        // Both web routes carry an input and ACK on each new simulation
+        // tick. A delayed packet may cause a rollback, never a new sample.
+        const batchNative =
+          !hosted && this.lastSent && !keys[5] && !keys[6] && keys.every((v, i) => v === this.lastSent[i])
         if (
-          this.direct ||
-          !same ||
+          !batchNative ||
           index - this.sent >= maxRun - 1 ||
           index - this.confirmed >= maxPrediction - 1
         ) {

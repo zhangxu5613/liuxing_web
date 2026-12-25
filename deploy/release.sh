@@ -4,11 +4,35 @@ set -Eeuo pipefail
 action=$1
 commit=$2
 root=/srv/liuxing
-site=https://sbtool.cn/liuxing
+host=sbtool.cn
+entry=/liuxing
 service=liuxing-tox
 configs=(/etc/nginx/conf.d/liuxing-limits.conf /etc/nginx/snippets/liuxing-locations.conf /etc/systemd/system/liuxing-tox.service)
-old=$(readlink -e "$root/current")
-[[ $old == "$root"/releases/* && -x $old/liuxing-tox ]] || { echo '找不到既有站点' >&2; exit 1; }
+dedicated=/etc/nginx/sites-enabled/lxmeng.top.conf
+if [[ -f $dedicated || ${LIUXING_SITE:-} == lxmeng.top ]]; then
+  host=lxmeng.top
+  entry=/
+  configs+=("$dedicated" /etc/letsencrypt/renewal-hooks/deploy/liuxing-renew)
+fi
+site=https://$host/liuxing
+homepage=https://$host$entry
+resolve="$host:443:127.0.0.1"
+old=
+if [[ -L $root/current ]]; then
+  old=$(readlink -e "$root/current")
+  [[ $old == "$root"/releases/* && -x $old/liuxing-tox ]] || { echo '当前站点链接异常' >&2; exit 1; }
+elif [[ $action == deploy && ${LIUXING_SITE:-} == lxmeng.top && ! -e $root/current ]]; then
+  # A new host must not take ownership of a pre-existing installation.
+  for path in "${configs[@]}"; do
+    [[ ! -e $path && ! -L $path ]] || { echo "首次安装遇到既有配置 $path" >&2; exit 1; }
+  done
+  sudo -n test -s /etc/letsencrypt/live/lxmeng.top/fullchain.pem
+  sudo -n test -s /etc/letsencrypt/live/lxmeng.top/privkey.pem
+  sudo -n install -d -m 0755 "$root/releases"
+else
+  echo '找不到既有站点' >&2
+  exit 1
+fi
 
 show_release() {
   printf '%s' "${1##*/}"
@@ -25,11 +49,11 @@ check_site() {
   [[ $ready == meteor-tox-1 ]] || return 1
   systemctl is-active -q "$service" || return 1
   systemctl is-active -q nginx || return 1
-  curl -fsS --max-time 15 --resolve sbtool.cn:443:127.0.0.1 \
-    -H 'Accept-Encoding: gzip' "$site" -o response.gz || return 1
+  curl -fsS --max-time 15 --resolve "$resolve" \
+    -H 'Accept-Encoding: gzip' "$homepage" -o response.gz || return 1
   cmp -s response.gz "$release/index.html.gz" || return 1
   if grep -Fq 'location = /liuxing/rooms {' "$release/liuxing-locations.conf"; then
-    curl -fsS --max-time 8 --resolve sbtool.cn:443:127.0.0.1 "$site/rooms" -o rooms.json || return 1
+    curl -fsS --max-time 8 --resolve "$resolve" "$site/rooms" -o rooms.json || return 1
     node -e 'const {rooms}=require("./rooms.json"); if(!Array.isArray(rooms)||rooms.some(r=>r.toxId||r.ticket))process.exit(1)' || return 1
   fi
   if [[ -e "$release/FILES" ]]; then
@@ -37,7 +61,7 @@ check_site() {
     local script
     script=$(awk '$2 ~ /[.]js$/ {print $2; exit}' "$release/FILES")
     [[ $script =~ ^[0-9a-f]{64}\.js$ ]] || return 1
-    curl -fsS --max-time 15 --resolve sbtool.cn:443:127.0.0.1 --compressed \
+    curl -fsS --max-time 15 --resolve "$resolve" --compressed \
       "$site/files/$script" -o entry.js || return 1
     cmp -s entry.js "$root/files/$script" || return 1
   fi
@@ -55,10 +79,12 @@ point() {
   sudo -n mv -Tf -- "$temp" "$root/$1"
 }
 apply_config() {
-  local path
+  local path mode
   for path in "${configs[@]}"; do
     if ! cmp -s "$1/${path##*/}" "$path"; then
-      sudo -n install -m 0644 "$1/${path##*/}" "$path"
+      mode=0644
+      if [[ $path == */liuxing-renew ]]; then mode=0755; fi
+      sudo -n install -m "$mode" "$1/${path##*/}" "$path"
     fi
   done
   if (( nginx_changed )); then
@@ -70,6 +96,16 @@ apply_config() {
 }
 recover() {
   trap - EXIT HUP INT TERM
+  if [[ -z $old ]]; then
+    echo '首次发布失败，撤销本次新增的链接与配置' >&2
+    sudo -n systemctl disable --now "$service" || true
+    for path in "${configs[@]}" "$root/current"; do
+      if [[ -e $path || -L $path ]]; then sudo -n unlink "$path"; fi
+    done
+    sudo -n systemctl daemon-reload
+    sudo -n nginx -t && sudo -n systemctl reload nginx
+    exit 1
+  fi
   echo '切换未完成，正在恢复旧版本' >&2
   point current "$old"
   apply_config "$PWD/before"
@@ -78,12 +114,12 @@ recover() {
   exit 1
 }
 
-printf '当前版本  '; show_release "$old"
+if [[ -n $old ]]; then printf '当前版本  '; show_release "$old"; fi
 if [[ $action == status ]]; then
   if [[ -L $root/previous ]]; then printf '上个版本  '; show_release "$(readlink -e "$root/previous")"; fi
   if [[ -e $old/SHA256SUMS ]]; then verify_files "$old"; fi
   check_site "$old"
-  echo "站点及联机服务正常  $site"
+  echo "站点及联机服务正常  $homepage"
   exit 0
 fi
 sudo -n true
@@ -93,7 +129,7 @@ if [[ $action == rollback ]]; then
   verify_files "$target"
 else
   echo "发布提交  $commit"
-  if [[ $action == deploy && -f $old/REVISION && $(<"$old/REVISION") == "$commit" ]]; then
+  if [[ -n $old && $action == deploy && -f $old/REVISION && $(<"$old/REVISION") == "$commit" ]]; then
     verify_files "$old"
     check_site "$old"
     echo '线上已经是此提交，跳过构建和重启'
@@ -110,7 +146,7 @@ else
   grep -Fq '<meta name="meteor-tox" content="hosted">' "$stage/index.html"
   # A change under net/ includes dependencies, room handlers and the website build recipe.
   (cd net && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) | sha256sum | cut -d' ' -f1 > "$stage/BRIDGE_SOURCE"
-  if [[ $action != rebuild ]] && cmp -s "$old/BRIDGE_SOURCE" "$stage/BRIDGE_SOURCE"; then
+  if [[ -n $old && $action != rebuild ]] && cmp -s "$old/BRIDGE_SOURCE" "$stage/BRIDGE_SOURCE"; then
     verify_files "$old"
     cp "$old/liuxing-tox" "$stage/"
   else
@@ -119,11 +155,18 @@ else
   fi
   echo "$commit" > "$stage/REVISION"
   for path in "${configs[@]}"; do cp "deploy/${path##*/}" "$stage/"; done
+  # The browser keeps using same-origin /liuxing endpoints. Restrict
+  # both nginx and the Go WebSocket upgrader to the selected origin.
+  if [[ $host == lxmeng.top ]]; then
+    sed -i 's/sbtool[.]cn/lxmeng.top/g' "$stage/liuxing-locations.conf" "$stage/liuxing-tox.service"
+  fi
   (cd "$stage/files" && sha256sum * > ../FILES)
-  (cd "$stage" && sha256sum index.html index.html.gz liuxing-tox *.conf *.service REVISION BRIDGE_SOURCE FILES > SHA256SUMS)
+  names=()
+  for path in "${configs[@]}"; do names+=("${path##*/}"); done
+  (cd "$stage" && sha256sum index.html index.html.gz liuxing-tox "${names[@]}" REVISION BRIDGE_SOURCE FILES > SHA256SUMS)
   target="$root/releases/$(date -u +%Y%m%dT%H%M%SZ)-${commit:0:12}-$$"
   sudo -n mkdir -m 0755 "$target"
-  sudo -n install -m 0644 "$stage"/{index.html,index.html.gz,*.conf,*.service,REVISION,BRIDGE_SOURCE,FILES,SHA256SUMS} "$target/"
+  sudo -n install -m 0644 "$stage"/{index.html,index.html.gz,REVISION,BRIDGE_SOURCE,FILES,SHA256SUMS} "${names[@]/#/$stage/}" "$target/"
   # Rename complete files on one filesystem before switching the HTML.
   # Clients holding an old manifest can continue using its other hashes.
   sudo -n install -d -m 0755 "$root/files" "$target/publish"
@@ -136,8 +179,8 @@ fi
 
 # Snapshot the actual config before changing anything, including on the first migration.
 mkdir before
-cp "${configs[@]}" before/
-if [[ ! -e $old/SHA256SUMS ]]; then
+if [[ -n $old ]]; then cp "${configs[@]}" before/; fi
+if [[ -n $old && ! -e $old/SHA256SUMS ]]; then
   # The original manual installation has no revision or config in its directory.
   sudo -n install -m 0644 before/* "$old/"
   (cd "$old" && sha256sum index.html index.html.gz liuxing-tox *.conf *.service) > legacy.sums
@@ -158,6 +201,10 @@ trap 'exit 1' HUP INT TERM
 point current "$target"
 apply_config "$target"
 check_site "$target"
-point previous "$old"
+if [[ -n $old ]]; then
+  point previous "$old"
+else
+  sudo -n systemctl enable "$service"
+fi
 trap - EXIT HUP INT TERM
-echo "发布完成  $site  联机服务重启=$restart"
+echo "发布完成  $homepage  联机服务重启=$restart"

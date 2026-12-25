@@ -25,7 +25,15 @@ expectHits(299, 297, 0, [102, 76])
 expectHits(299, 297, 0, [102, 0], 36)
 expectHits(470, 471, 0, [50, 0])
 expectHits(470, 471, 0.8, [50, 40])
-expectHits(470, 540, 0.8, [50, 75])
+// When linked, 540 skips the opening Blend translation. The defender
+// is already moving away during these three frames. Check both paths,
+// including the zero-damage contact on 541 and both crossings of 543.
+expectHits(470, 540, { tick: 26 }, [50, 0])
+const short = expectHits(470, 540, 0.8, [50, 25])
+const late = expectHits(470, 540, { tick: 65 }, [50, 75])
+const sequence = (result) => result.hits.map(([, pose, , damage]) => [pose, damage])
+assert.deepEqual(sequence(short), [[470, 50], [541, 0], [543, 25]])
+assert.deepEqual(sequence(late), [[470, 50], [540, 25], [541, 0], [543, 25], [543, 25]])
 
 const blast = expectHits(466, 473, 0, [50, 120])
 const pulses = blast.hits.filter(([, id]) => id === 473)

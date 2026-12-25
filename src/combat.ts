@@ -366,6 +366,7 @@ export class Fighter {
   private sphereReadyAt = -Infinity
   private pulseAt = -Infinity
   private reactionLead = 0
+  feignRoll = false
   private clearContact() {
     this.sensor.reset()
     this.leftSensor.reset()
@@ -532,6 +533,7 @@ export class Fighter {
     this.sync(true)
   }
   start(state, id, speed = 30, duration = 0, targetValue = 0, source = 0) {
+    this.feignRoll = state === 'roll' && this.state === 'feign'
     this.targetValue = targetValue
     this.recoveryTrack = undefined
     if (state === 'attack' && this.wi === 6) {
@@ -656,7 +658,7 @@ export class Fighter {
       state === 'launch' || state === 'down' || state === 'hop' ? reactionBlend : 0
     // In the four 9.07 recovery rolls the root stays near the contact
     // for the opening blend (178 travels ~8.5 units after 150 ms).
-    if (state === 'roll') {
+    if (state === 'roll' || state === 'feign') {
       this.reactionLead = reactionBlend
       this.span += reactionBlend
     }
@@ -777,7 +779,7 @@ export class Fighter {
     this.emit('sound', 'changewp')
   }
   get prone() {
-    return this.state === 'down' && !!rules.rise[this.id]
+    return this.state === 'feign' || (this.state === 'down' && !!rules.rise[this.id])
   }
   get linkedEntry() {
     return !!this.blendSeconds
@@ -899,6 +901,15 @@ export class Fighter {
       // 112/113 start their own hold after flight. In the 9.07 recordings
       // the first rise or roll clusters around TargetValue + 150 ms.
       this.time += dt
+      const feigning = this.state === 'feign'
+      if (feigning) {
+        // 117 stays on its last key until an explicit recovery. It can
+        // roll early, even while the character is still falling.
+        const prev = this.f
+        this.f = clamp((this.time - reactionBlend) * this.speed, 0, this.length)
+        const travel = baseAt(this.clip, this.f).sub(baseAt(this.clip, prev)).setZ(0)
+        this.move(travel.applyAxisAngle(new V(0, 0, 1), Math.PI - this.face))
+      }
       if (this.time + 1e-8 < this.targetValue + reactionBlend + 1 / 30 + dt) return
       if (dist || cmd === 'dodge') {
         const bearing = dist ? diff(angle(move), aim) : Math.PI
@@ -910,10 +921,16 @@ export class Fighter {
               : bearing > 0
                 ? 177
                 : 178
-        this.face = aim
+        // In 117 the actor retains the heading of the fall. Turning
+        // back towards the displaced opponent would cancel the side slip.
+        if (!feigning) this.face = aim
         this.start('roll', roll)
         this.emit('sound', 'flip')
-      } else if (cmd || input.guard) {
+      } else if ((cmd && cmd !== 'feign') || input.guard) {
+        if (feigning) {
+          this.start('rise', 35)
+          return
+        }
         const rise = rules.rise[this.id]
         this.start('rise', rise, 30 * data.moves[rise].speed)
       }
@@ -1140,15 +1157,17 @@ export class Fighter {
     } else this.f += dt * this.speed
     if (tracked || ['launch', 'block', 'hurt', 'down'].includes(this.state)) {
       // Clip 60 begins with the preceding clip's terminal sample, then resets its base.
-      // The pullback in the opening Blend belongs to a standalone swing.
-      // In 9.07, 230 into either lateral cut stays planted through Blend,
-      // then travels sideways. Replaying it loses 17–18 units of reach.
-      const first =
-        this.id === 60
-          ? 1
-          : [237, 238, 297, 360].includes(this.id) && this.blendSeconds
-            ? trackedFrame(this.clip, this.clip.intro)
-            : 0
+      // NextPose blends to the first Action key. Its preceding Blend
+      // translates the root only on a standalone opener. Replaying the
+      // intro adds 15 units on 411 and loses 28 units on linked 255.
+      const intro =
+        this.state === 'attack' && this.linkedEntry
+          ? Math.round(trackedFrame(this.clip, this.clip.intro))
+          : 0
+      // One- and two-key blends have no interior sample to remove.
+      // The vault starts translating one key before Action. Preserve
+      // that last 10-unit takeoff step for the 292 → 284 chase.
+      const first = this.id === 60 ? 1 : intro <= 2 ? 0 : this.id === 292 ? intro - 1 : intro
       const movement = baseAt(this.clip, Math.max(first, this.f))
       movement.sub(baseAt(this.clip, Math.max(first, previous)))
       if (!tracked) movement.multiplyScalar(this.reactionScale)
@@ -1173,7 +1192,9 @@ export class Fighter {
       if (this.locked && this.id === 359) movement.multiplyScalar(0.9)
       // Approximate root-motion corrections from 9.07.16 source-to-link
       // median XY distances at a 24-unit spawn. The two lateral cuts
-      // travel 44–46 units from idle. 255 travels 62, linked 249 only 3.
+      // travel 44–46 units from idle. Keep the original track for 255.
+      // The 9.07 D+A pass backs up before crossing. Its path length
+      // is not its displacement (33 forward and 20 right at rest).
       if (this.locked) {
         if (this.lateralStep) movement.multiplyScalar(1.12)
         if (this.id === 240 && !this.linkedEntry) movement.multiplyScalar(1.18)
@@ -1192,10 +1213,21 @@ export class Fighter {
           if (this.f >= 12) movement.multiplyScalar(2.6)
         }
         if (this.id === 285 && this.driving) movement.multiplyScalar(1.2)
+        // 24 front-on VM runs of 472, median 34 units by the first
+        // exit instead of 49. Keep the linked attack's separate track.
+        if (this.id === 472 && !this.linkedEntry) movement.multiplyScalar(0.7)
         if (this.id === 464) movement.multiplyScalar(0.55)
-        if (this.id === 255) movement.multiplyScalar(1.56)
+        // Native locked D+A backs up by the same amount with or without
+        // the next command. Only the travelling cut diverges, from key
+        // ~14 until first contact. Integrate the extra stride prospectively
+        // so a late link cannot move the fighter retroactively.
+        if (this.id === 255 && !this.linkedEntry) {
+          const stride = (f: number) => clamp((f - 14) / 8, 0, 1)
+          const step = stride(this.f) - stride(previous)
+          movement.y -= step * (this.link ? 17 : 2)
+          movement.x -= step * (this.link ? 10 : 4)
+        }
         if (this.id === 467) movement.multiplyScalar(1.55)
-        if (this.id === 249 && this.linkedEntry) movement.multiplyScalar(0.3)
       }
       movement.z = 0
       // Limit each velocity sample, not the final distance. High pushes
@@ -1221,6 +1253,10 @@ export class Fighter {
         // The spinning shaft needs room before that rush.
         const chasing = followsLaunch(this, other)
         if (!chasing && movement.dot(relative) > 0 && Math.abs(this.jump - other.jump) < 28) {
+          // Running pressure can close more tightly than a planted
+          // dagger cut or an extended Qian Kun stance.
+          const planted =
+            this.wi === 4 || (this.wi === 6 && this.rig.form !== 0 && !this.castingUltimate)
           const stop =
             this.id === 252 && !this.linkedEntry
               ? 21
@@ -1235,7 +1271,9 @@ export class Fighter {
                       : spear
                         ? 21
                         : (this.wi >= 3 && this.id !== 253) || thrustStep
-                          ? bodyGap
+                          ? planted
+                            ? 16
+                            : bodyGap
                           : 19
           movement.clampLength(0, Math.max(0, relative.length() - stop))
         }
@@ -1391,6 +1429,11 @@ export class Fighter {
       if (recovering) return
     }
     if (!this.free) return
+    if (cmd === 'feign' && !this.jumps && data.moves[117]) {
+      this.face = aim
+      this.start('feign', 117)
+      return
+    }
     if (cmd === 'switch') {
       this.equip()
       return
@@ -1602,6 +1645,13 @@ export class Fighter {
       w = this.weapon
     const wave = landing ? landingWave(this.clipTime(), this.rig.group) : null
     const canCut = zones.includes('weapon') && !charging
+    // When POS explicitly includes both weapon and legs, the generic
+    // limb capsules would otherwise inflate the whole swept volume.
+    // In the 282 → 283 vault this can hit a target the foot clears.
+    const narrow =
+      other.state === 'down' ||
+      other.state === 'feign' ||
+      (canCut && (zones.includes(7) || zones.includes(3)))
     const cut = canCut ? sweep() : null
     if (!canCut) {
       this.sensor.reset()
@@ -1609,7 +1659,7 @@ export class Fighter {
     }
     // Downed and rising opponents still have a moving skinned surface.
     // Neither state makes a real weapon crossing disappear.
-    const prone = other.state === 'down' || other.state === 'rise'
+    const prone = other.state === 'down' || other.state === 'feign' || other.state === 'rise'
     let hit =
       prone && zones.includes('effect') ? this.poseFx?.boxContact(this.sensor, other.rig) : null
     if (!hit && zones.includes('effect') && this.lingering)
@@ -1657,7 +1707,7 @@ export class Fighter {
             const parent = new V().setFromMatrixPosition(bone.parent.matrixWorld)
             // Use the narrower limb envelope during a fall. Weapon
             // sweeps and effect boxes still test the moving skin.
-            if (segmentDistance(joint, parent, p) <= radius + (other.state === 'down' ? 2 : 5)) {
+            if (segmentDistance(joint, parent, p) <= radius + (narrow ? 2 : 5)) {
               hit = p
               break
             }
@@ -1712,7 +1762,9 @@ export class Fighter {
     const limbOnly = this.hits.has(active) && !effectHitbox && (!canCut || this.wi >= 2)
     // Each independently authored strike in the shadow cuts, thrusts and
     // hammer follow-through is allowed to make contact in its own window.
+    // 255 has two distinct stabs. The hand and blade share a stab.
     const windowHit =
+      this.id === 255 ||
       (!pairedSlash && this.id >= 350 && this.id <= 364) ||
       (this.id >= 451 && this.id <= 456) ||
       this.id === 487
@@ -2002,17 +2054,23 @@ export function separate(a: Fighter, b: Fighter, probe?: Probe) {
       axis.copy(forward)
     }
   }
-  const envelope = shadow
-    ? 14
-    : rush
-      ? 12
-      : pressing
-        ? 16
-        : sweep
-          ? 19
-          : drive
-            ? bodyGap + lean(a, axis, 1) + lean(b, axis, -1)
-            : bodyGap
+  // The falling body still displaces a nearby opponent. On a forward
+  // recovery keep tangential motion so the roll can pass down either side.
+  const slipping = a.feignRoll || b.feignRoll
+  const envelope =
+    a.state === 'feign' || b.state === 'feign' || slipping
+      ? 20
+      : shadow
+        ? 14
+        : rush
+          ? 12
+          : pressing
+            ? 16
+            : sweep
+              ? 19
+              : drive
+                ? bodyGap + lean(a, axis, 1) + lean(b, axis, -1)
+                : bodyGap
   const gap = clamp(previousGap, bodyGap, envelope)
   if (d >= gap) return
   // A pole vault and a travelling spin can cross the target. Keep the

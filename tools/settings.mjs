@@ -111,3 +111,27 @@ assert.equal(saved().invert, 0)
 console.log(
   'Settings persist, cancel, reset, keyboard swap, mouse remap, camera, SW and air attacks passed',
 )
+
+// Existing local profiles predate the feign action. Updating them must
+// keep unrelated custom bindings, including mouse buttons.
+const legacy = JSON.parse(JSON.stringify(opt))
+delete legacy.bindings.AltLeft
+storage.set('meteor-web-1', JSON.stringify(legacy))
+const migrated = await load()
+migrated.el('config').onclick()
+migrated.el('tab1').onclick()
+assert.equal(migrated.el('bindAltLeft').querySelector('kbd').textContent, 'Alt')
+migrated.el('bindAltLeft').onclick()
+migrated.press('KeyU')
+migrated.el('btn0').onclick()
+assert.equal(saved().bindings.KeyW, 'KeyX')
+assert.equal(saved().bindings.Mouse0, 'Mouse1')
+assert.equal(saved().bindings.AltLeft, 'KeyU')
+migrated.el('train').onclick()
+migrated.press('AltLeft')
+migrated.turn()
+assert.notEqual(migrated.g.a.id, 117)
+migrated.press('KeyU')
+migrated.turn()
+assert.equal(migrated.g.a.id, 117)
+console.log('Legacy controls and custom feign key passed')

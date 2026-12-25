@@ -10,7 +10,8 @@ const added = process.argv.includes('--added')
 const frameCount = spear ? 525 : 430
 const port = process.env.TEST_TOX_PORT || '15297'
 const hosted = process.argv.includes('--hosted')
-const host = hosted ? 'sbtool.cn' : '127.0.0.1:' + port
+const rootSite = process.argv.includes('--root-site')
+const host = hosted ? (rootSite ? 'lxmeng.top' : 'sbtool.cn') : '127.0.0.1:' + port
 const origin = (hosted ? 'https://' : 'http://') + host
 const binary = process.platform === 'win32' ? 'meteor-tox.exe' : 'meteor-tox'
 const manual = process.argv.includes('--private')
@@ -52,7 +53,7 @@ const list = async () => {
 let a, b
 try {
   if (hosted) {
-    assert.equal((await fetch(origin + '/liuxing', { method: 'HEAD' })).status, 200)
+    assert.equal((await fetch(origin + (rootSite ? '/' : '/liuxing'), { method: 'HEAD' })).status, 200)
     assert.equal((await fetch(origin + '/liuxing/bridge')).status, 403)
   } else {
     await wait(async () => {
@@ -154,7 +155,7 @@ try {
     assert.equal(entry.player, '长风')
     await practice()
     const old = process.env.METEOR_EDITION === '1.07'
-    assert.equal(entry.version, old ? '107-duel-14' : '907-duel-14')
+    assert.equal(entry.version, old ? '107-duel-15' : '907-duel-15')
     if (!hosted) {
       const other = await createClient(0, 2, host, hosted)
       other.el(old ? 'edition907' : 'edition107').onclick()

@@ -92,6 +92,26 @@ def build(tmp):
         for name in base['fx'].keys() - {'spearImpacts'}:
             assert pack['fx'][name] == base['fx'][name], name
         assert result.setdefault('impacts', pack['fx']['spearImpacts']) == pack['fx']['spearImpacts']
+        # Alt uses either the common track or the actor's own AMB.
+        feign = {}
+        rises = [convert.poses(i)[35][:3] for i in range(len(pack['people']))]
+        for src, lo, hi in rises:
+            parent = pack['moves']['35' if lo == pack['moves']['35']['start'] else '119']
+            assert not src and parent['start'] <= lo <= hi == parent['end']
+        assert result.setdefault('feignRise', rises) == rises
+        for i in range(len(pack['people'])):
+            src, lo, hi, *_ = convert.poses(i)[117]
+            if not src and i:
+                assert [src, lo, hi] == convert.poses(0)[117][:3]
+                continue
+            bones, sockets = convert.anim(f'pmodel/p{i}.amb') if src else convert.anim()
+            left = sockets[lo:hi+1, [3, 2]].astype('<f').tobytes()
+            feign[i] = dict(start=lo, end=hi, hits=[], zones=[], links=[], chain=[],
+                            frames=convert.encode_frames(bones, sockets, lo, hi),
+                            left=base64.b64encode(left).decode())
+        if 'feign' in result and result['feign'] != feign:
+            raise ValueError('Unexpected change to fake death across editions')
+        result['feign'] = feign
         result[edition] = difference(base['moves'], pack['moves'])
         print(edition, len(result[edition]['moves']), 'changed clips', result[edition]['blendEnds'])
     return result

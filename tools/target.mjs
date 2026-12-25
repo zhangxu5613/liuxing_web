@@ -163,3 +163,33 @@ for (const [id, locked] of [
   if (id === 291) assert.ok(down)
 }
 console.log('Free and locked hit reactions, knockdown and recovery passed')
+
+// Release offset decays in seconds. The cursor delta itself is never
+// filtered, even if Chrome coalesces several mouse events into one.
+const turnMouse = (movementX) =>
+  canvas.dispatchEvent(
+    Object.assign(new window.Event('mousemove', { bubbles: true }), { movementX, movementY: 0 }),
+  )
+function releaseAt(hz, pieces) {
+  spawn(36)
+  press('KeyQ')
+  run(90)
+  const before = g.camera[0]
+  press('KeyQ')
+  const aim = g.control().aim
+  for (let i = 0; i < pieces; i++) turnMouse(144 / pieces)
+  g.view(0)
+  const motion = g.control().aim - aim
+  assert.ok(Math.abs(motion) > 0.1)
+  assert.ok(Math.abs(g.camera[0] - before - motion) < 0.001)
+  for (let i = 0; i < hz * 0.3; i++) g.view(1 / hz)
+  assert.ok(Math.abs(g.camera[0] - g.control().aim) < 0.012)
+  key('KeyW')
+  run(8)
+  key('KeyW', false)
+  assert.ok(Math.abs(screen(g.a).x) < 0.003)
+  return motion
+}
+const single = releaseAt(30, 1)
+for (const hz of [60, 120]) assert.ok(Math.abs(releaseAt(hz, 6) - single) < 1e-6)
+console.log('Free camera follows coalesced mouse input during unlock at 30, 60 and 120 Hz')

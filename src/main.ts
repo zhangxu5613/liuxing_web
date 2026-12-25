@@ -76,9 +76,11 @@ const logical = (code: string) =>
   actions.find(([id]) => opt.bindings[id] === normalizeKey(code))?.[0] || ''
 const assigned = (code: string) => keyName(opt.bindings[code] || code)
 const displayKeys = (text: string) =>
-  text.replace(/左键|右键|空格|Shift|[WASDJKEQLIRHTGBV](?![a-z])/g, (token) =>
+  text.replace(/左键|右键|空格|Shift|Alt|[WASDJKEQLIRHTGBV](?![a-z])/g, (token) =>
     assigned(
-      { 左键: 'Mouse0', 右键: 'Mouse2', 空格: 'Space', Shift: 'ShiftLeft' }[token] || 'Key' + token,
+      { 左键: 'Mouse0', 右键: 'Mouse2', 空格: 'Space', Shift: 'ShiftLeft', Alt: 'AltLeft' }[
+        token
+      ] || 'Key' + token,
     ),
   )
 const sequence = (code: string, join = ' → ') => code.split('').map(displayKeys).join(join)
@@ -96,6 +98,8 @@ let mode = 'home',
   training = false
 let yaw = 0,
   followYaw = 0,
+  releaseYaw = 0,
+  releasePitch = 0,
   followSpeed = 0,
   viewSide = 1,
   lastBearing = 0,
@@ -130,6 +134,7 @@ const priorDistances: number[] = []
 const rivalStart = new V()
 let bodyPush = 0
 function reactionLabel(f: Fighter) {
+  if (f.state === 'feign') return '假死'
   if (f.prone) return '倒地'
   if (f.state === 'down') return '跌倒中'
   if (f.state === 'launch') return '击飞'
@@ -373,7 +378,7 @@ function lobby() {
       '联机对战',
       '<p>打开网站大厅即可选择房间对战。使用本机直连时，请双方先启动「联机对战.command」。</p>',
       [
-        ['网站大厅', () => location.assign('https://sbtool.cn/liuxing?online=1')],
+        ['网站大厅', () => location.assign('https://lxmeng.top/?online=1')],
         ['本机直连', () => location.assign('http://127.0.0.1:5197/?online=1')],
         ['返回', hide],
       ],
@@ -827,6 +832,7 @@ function guide() {
       ['轻击　／　三连击', '左键或 J　／　在可接时点按'],
       ['组合招式　／　招式表', '方向序列 + 左键或 J　／　H'],
       ['防御　／　翻滚', '按住右键或 K　／　Shift'],
+      ['假死　／　翻身', 'Alt 后按 W A S D　／　左键起身'],
       ['重击　／　突进', 'L　／　I'],
       ['满怒必杀　／　切换兵器', 'R　／　E'],
       ['自由视角转向　／　锁定或解锁对手', '移动鼠标　／　Q'],
@@ -1087,6 +1093,13 @@ function setTarget(track: boolean) {
     // Prefer the side the player was already looking from.
     viewSide = diff(bearing, yaw) > 0.001 ? -1 : 1
     lastBearing = bearing
+  } else {
+    // Carry only the offset visible at release. Mouse motion during the
+    // recenter must affect both the camera and movement on the same frame.
+    const forward = camera.getWorldDirection(new V())
+    releaseYaw = diff(angle(forward), bearing)
+    releasePitch = -Math.asin(clamp(forward.z, -1, 1)) - pitch
+    followSpeed = 0
   }
   // Leaving lock returns to the character's heading, never to the
   // sideline camera. Only the camera eases through this transition.
@@ -1278,10 +1291,15 @@ function view(t, instant = false) {
       0.65,
     )
   }
-  const mix = instant ? 1 : 1 - Math.exp(-t * 8)
+  const mix = instant ? 1 : 1 - Math.exp(-t * (locked ? 8 : 16))
   lockBlend += (Number(locked) - lockBlend) * mix
   const desired = locked ? bearing + viewSide * sideAngle(dist) : yaw
-  if (instant || (!locked && lockBlend < 0.001)) {
+  if (!locked) {
+    const decay = instant ? 0 : Math.exp(-t * 16)
+    releaseYaw *= decay
+    releasePitch *= decay
+    followYaw = yaw + releaseYaw
+  } else if (instant) {
     followYaw = desired
     followSpeed = 0
   } else if (t > 0) {
@@ -1291,16 +1309,19 @@ function view(t, instant = false) {
     followYaw += followSpeed * t
   }
   const a = player.p.clone()
-  const showRival = locked && dist < releaseRange
+  const showRival = lockBlend > 0.001 && dist < releaseRange
   const ownLift = player.bladeSpin ? 0 : player.jump
-  const theirLift = showRival && !rival.bladeSpin ? rival.jump : 0
-  const bladeHeight = Math.max(player.bladeViewHeight, showRival ? rival.bladeViewHeight : 0)
+  const theirLift = showRival && !rival.bladeSpin ? rival.jump * lockBlend : 0
+  const bladeHeight = Math.max(
+    player.bladeViewHeight,
+    showRival ? rival.bladeViewHeight * lockBlend : 0,
+  )
   const share = lockBlend * Math.min(0.36, 50 / Math.max(1, dist))
   a.addScaledVector(delta, share)
   a.z +=
     24 + ownLift * (0.65 - 0.14 * lockBlend) + theirLift * 0.36 + (rival.p.z - player.p.z) * share
   cameraYaw = followYaw
-  cameraPitch = pitch + (0.245 - pitch) * lockBlend
+  cameraPitch = pitch + (locked ? (0.245 - pitch) * lockBlend : releasePitch)
   const dir = direction(cameraYaw)
   const height = Math.abs(ownLift - theirLift)
   // Allow enough width for both actors even on a portrait viewport.
@@ -1311,7 +1332,7 @@ function view(t, instant = false) {
     Math.min(225, (width * lockBlend * 1.22) / Math.max(0.5, camera.aspect)),
     (height + 57) * lockBlend * 1.24,
   )
-  if (lockBlend > 0.001) {
+  if (locked && lockBlend > 0.001) {
     const tilt = rimPitch(cameraPitch, radius, (distance) =>
       Number.isFinite(floor(a.x - dir.x * distance, a.y - dir.y * distance)),
     )
@@ -1321,7 +1342,7 @@ function view(t, instant = false) {
   here.z += radius * Math.sin(cameraPitch)
   const z = floor(here.x, here.y)
   here.z = Math.max(here.z, z + 6)
-  camera.position.lerp(here, instant ? 1 : 1 - Math.exp(-t * 17))
+  camera.position.lerp(here, instant || !locked ? 1 : 1 - Math.exp(-t * 17))
   if (shake > 0) {
     a.x += shake * (Math.random() - 0.5)
     a.z += shake * (Math.random() - 0.5)
@@ -1570,7 +1591,9 @@ function events() {
     }
     if (
       e.metaKey ||
-      e.altKey ||
+      (e.altKey &&
+        !c.startsWith('Alt') &&
+        !(mode === 'play' && !panel && keys.has(logical('AltLeft')) && logical(c))) ||
       (e.ctrlKey &&
         !c.startsWith('Control') &&
         !keys.has(logical('ControlLeft')) &&
@@ -1641,7 +1664,9 @@ function events() {
       strike()
       return
     }
-    if (['KeyR', 'KeyI', 'KeyL', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight'].includes(c)) {
+    if (
+      ['KeyR', 'KeyI', 'KeyL', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight', 'AltLeft'].includes(c)
+    ) {
       lastInput = assigned(c)
       directions.clear()
     }
@@ -1678,6 +1703,7 @@ function events() {
       KeyR: 'ult',
       KeyE: 'switch',
       Space: 'jump',
+      AltLeft: 'feign',
       ShiftLeft: 'dodge',
       ShiftRight: 'dodge',
     }[c]
@@ -1709,10 +1735,10 @@ function events() {
     if (mode !== 'play' || panel || death) return
     if (mouseState !== 'captured' && mouseState !== 'fallback') return
     const scale = (opt.sens + 10) * 0.000057
-    const dx = clamp(e.movementX, -80, 80) * scale
+    const dx = e.movementX * scale
     if (locked) return
     yaw += dx
-    pitch = clamp(pitch + clamp(e.movementY, -80, 80) * scale * (opt.invert ? -1 : 1), -0.04, 0.65)
+    pitch = clamp(pitch + e.movementY * scale * (opt.invert ? -1 : 1), -0.04, 0.65)
   })
   window.addEventListener('wheel', (e) => {
     if (!panel && mode === 'play') zoom = clamp(zoom + e.deltaY * 0.09, 70, 165)

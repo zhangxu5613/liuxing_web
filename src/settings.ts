@@ -14,7 +14,8 @@ export const preferences = {
 const $ = (id: string) => document.getElementById(id)!
 type Preferences = typeof preferences
 type Field = 'sens' | 'music' | 'sfx' | 'lock' | 'invert' | 'quality'
-export const normalizeKey = (key: string) => (key === 'ShiftRight' ? 'ShiftLeft' : key)
+export const normalizeKey = (key: string) =>
+  key === 'ShiftRight' ? 'ShiftLeft' : key === 'AltRight' ? 'AltLeft' : key
 
 export function settingsPage(
   opt: Preferences,

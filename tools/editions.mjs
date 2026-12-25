@@ -71,7 +71,7 @@ for (const [before, after] of [
   el('edition' + after.replace('.', '')).onclick()
   check(after)
   el('online').onclick()
-  assert.ok(el('panel').textContent.includes(after + ' · 联机 v14'))
+  assert.ok(el('panel').textContent.includes(after + ' · 联机 v15'))
   el('edition' + before.replace('.', '')).onclick()
   check(after)
   assert.ok(g.panel)

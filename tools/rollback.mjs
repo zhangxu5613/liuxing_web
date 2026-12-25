@@ -4,6 +4,8 @@ import { createClient } from './game-client.mjs'
 // Unthrottled delivery to one client, ordered bursts to the other. Use
 // the same real fighter, collision, pose, codec and verification code as
 // the browser. Only the transport and renderer are test doubles.
+const hosted = process.argv.includes('--hosted')
+const invite = hosted ? 'MW1-' + 'a'.repeat(32) : 'MJ1-' + 'A'.repeat(67)
 const clients = []
 let sockets = []
 class Pipe {
@@ -31,12 +33,17 @@ class Pipe {
   }
 }
 for (let i = 0; i < 2; i++)
-  clients.push(await createClient(i, 2, 'localhost', false, new Map(), Pipe))
+  clients.push(await createClient(i, 2, 'localhost', hosted, new Map(), Pipe))
 const [a, b] = clients
-const input = (i, n) => {
+const input = (i, n, feign) => {
   const f = n - 120
   const keys = [0, 0, 0, 0, 1, '', '']
   if (f < 0) return keys
+  if (feign) {
+    if (f === 2) keys[6] = 'feign'
+    if (f === 87) keys[1] = i ? -10000 : 10000
+    return keys
+  }
   if (f < 25) keys[1] = 10000
   if (i === 0) {
     if (f === 34) keys[6] = 'ult'
@@ -59,13 +66,16 @@ const input = (i, n) => {
 let total = 0,
   replays = 0,
   packets = 0
-for (let wi = 0; wi < 9; wi++) {
+for (let round = 0; round <= 9; round++) {
+  // Add one delayed Alt / directional roll trial after the nine weapon trials.
+  const feign = round === 9
+  const wi = feign ? 4 : round
   sockets = []
   for (const [i, c] of clients.entries()) {
     c.el('online').onclick()
     c.el('roomWeapon').oninput({ target: { value: wi } })
     c.el('privateRoom').onclick()
-    if (i) c.el('roomInput').value = 'MJ1-' + 'A'.repeat(67)
+    if (i) c.el('roomInput').value = invite
     c.el('btn' + i).onclick()
   }
   for (const s of sockets) {
@@ -85,7 +95,7 @@ for (let wi = 0; wi < 9; wi++) {
       commit(n, result)
     }
     const next = net.next.bind(net)
-    net.next = () => next(() => input(i, count[i]++))
+    net.next = () => next(() => input(i, count[i]++, feign))
   }
   const delayed = wi % 2
   const quick = 1 - delayed
@@ -101,9 +111,17 @@ for (let wi = 0; wi < 9; wi++) {
     if (clients[delayed].g.net?.frame !== tick + 1) pauses++
   }
   assert.equal(pauses, 0)
+  for (const s of sockets) {
+    if (hosted) assert.equal(s.sent, 630, 'one input per new frame including held and idle frames')
+    else assert.ok(s.sent >= 210 && s.sent < 630)
+  }
   assert.equal(clients[quick].g.net.corrections, 0)
   const n = Math.min(...frames.map((x) => x.length))
   assert.ok(n >= 615)
+  if (feign) {
+    assert.ok(frames[0].some(([x, y]) => x[0] === 117 && y[0] === 117))
+    assert.ok(frames[0].some(([x, y]) => x[0] === 176 && y[0] === 179))
+  }
   for (let j = 0; j < n; j++)
     assert.deepEqual(frames[0][j], frames[1][j], 'weapon ' + wi + ' frame ' + (j + 1))
   const net = clients[delayed].g.net
@@ -117,6 +135,7 @@ for (let wi = 0; wi < 9; wi++) {
     for (let j = 0; j < 90; j++) clients[delayed].g.tick()
     assert.equal(net.frame - net.confirmed, 60)
     assert.equal(count[delayed], net.frame)
+    if (hosted) assert.equal(sockets[delayed].sent, net.frame)
     const at = net.frame
     sockets[delayed].flush()
     clients[delayed].g.tick()
@@ -136,7 +155,7 @@ for (const [i, c] of clients.entries()) {
   c.el('online').onclick()
   c.el('roomWeapon').oninput({ target: { value: 2 } })
   c.el('privateRoom').onclick()
-  if (i) c.el('roomInput').value = 'MJ1-' + 'A'.repeat(67)
+  if (i) c.el('roomInput').value = invite
   c.el('btn' + i).onclick()
 }
 for (const s of sockets) {

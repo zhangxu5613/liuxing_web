@@ -10,6 +10,7 @@ export const controls = [
       ['KeyD', '右移'],
       ['Space', '跳跃'],
       ['ShiftLeft', '翻滚'],
+      ['AltLeft', '假死'],
     ],
   ],
   [
@@ -62,6 +63,7 @@ const special: Record<string, string> = {
   ArrowUp: '↑',
   ArrowDown: '↓',
   ShiftLeft: 'Shift',
+  AltLeft: 'Alt',
   ControlLeft: '左 Ctrl',
   ControlRight: '右 Ctrl',
   Backquote: '~',
@@ -94,13 +96,15 @@ export function defaultsMap(): Bindings {
 export function readBindings(input: unknown) {
   const valid = defaultsMap()
   if (!input || typeof input !== 'object') return valid
-  const values = Object.keys(valid).map((k) => (input as Bindings)[k])
+  // Migrate pre-Alt profiles without losing custom bindings.
+  const saved = { AltLeft: 'AltLeft', ...(input as Bindings) }
+  const values = Object.keys(valid).map((k) => saved[k])
   if (
     !values.every((k) => typeof k === 'string' && allowed(k)) ||
     new Set(values).size !== values.length
   )
     return valid
-  for (const key of Object.keys(valid)) valid[key] = (input as Bindings)[key]
+  for (const key of Object.keys(valid)) valid[key] = saved[key]
   return valid
 }
 export function validPlayerName(name: unknown): name is string {

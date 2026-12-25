@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run as ubuntu on sbtool.cn. Build only snapshots fetched by this server.
+# Run as the unprivileged deployment user on the target server. Build only snapshots fetched by this server.
 set -Eeuo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 action=${1:-deploy}
