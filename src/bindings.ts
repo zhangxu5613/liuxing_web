@@ -21,7 +21,7 @@ export const controls = [
       ['Mouse2', '防御'],
       ['KeyE', '切换主副手'],
       ['KeyK', '更换当前兵器'],
-      ['KeyG', '丢弃当前兵器'],
+      ['KeyG', '丢弃备用兵器'],
       ['KeyO', '自杀并复活'],
       ['KeyQ', '锁定 / 解锁'],
       ['KeyL', '重击'],

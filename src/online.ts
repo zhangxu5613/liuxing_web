@@ -10,7 +10,7 @@ export const durations = [60, 120, 300, 600, 900, 1800, 3600]
 export const durationLabel = (seconds: number) =>
   seconds === 3600 ? '1 小时' : seconds / 60 + ' 分钟'
 export type Loadout = { actor: number; weapon: number; spare: number; seconds: number; player: string }
-export type FrameResult = { state: number[][]; effects: (() => void)[] }
+export type FrameResult = { state: number[][]; drops: string; effects: (() => void)[] }
 export function combatState(f: Fighter) {
   return [f.id, f.wi, f.hpUnits, f.rage, f.p.x, f.p.y, f.jump, f.face, f.strikes, f.spare, +f.secondHand]
 }
@@ -441,7 +441,7 @@ export class Match {
     for (const effect of result.effects) effect()
     // Check only frames for which both sides have supplied real inputs.
     if (frame % 60 || frame <= 120) return
-    const state = result.state
+    const fighters = result.state
       .map(([id, wi, hp, rage, x, y, jump, face, strikes, spare, hand]) =>
         [
           id,
@@ -458,6 +458,7 @@ export class Match {
         ].join(','),
       )
       .join('/')
+    const state = fighters + '|' + result.drops
     this.send(['check', frame, state])
     this.compare(frame, state)
     if (this.checks.size > 3) throw new SyncError('对方停止同步，对战已中止。')

@@ -92,6 +92,17 @@ def build(tmp):
         for name in base['fx'].keys() - {'spearImpacts'}:
             assert pack['fx'][name] == base['fx'][name], name
         assert result.setdefault('impacts', pack['fx']['spearImpacts']) == pack['fx']['spearImpacts']
+        # Ground and airborne weapon changes both use shared AMB tracks.
+        bones, sockets = convert.anim()
+        for pose in (24, 36):
+            src, lo, hi, swap, end, *_ = convert.poses(0)[pose]
+            assert not src and swap == end and lo < swap <= hi
+            assert all(convert.poses(i)[pose][:5] == [src, lo, hi, swap, end]
+                       for i in range(len(pack['people'])))
+            switch = dict(start=lo, end=hi, swap=swap, hits=[], zones=[], links=[], chain=[],
+                          frames=convert.encode_frames(bones, sockets, lo, hi),
+                          left=base64.b64encode(sockets[lo:hi+1, [3, 2]].astype('<f').tobytes()).decode())
+            assert result.setdefault('switches', {}).setdefault(pose, switch) == switch
         # Alt uses either the common track or the actor's own AMB.
         feign = {}
         rises = [convert.poses(i)[35][:3] for i in range(len(pack['people']))]

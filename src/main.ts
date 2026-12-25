@@ -1,4 +1,4 @@
-import { dropWeapon, clearDroppedWeapons } from './drops'
+import { DroppedWeapons } from './drops'
 import type { Buttons } from './timeline'
 import { drawGrounded } from './grounding'
 import { canTarget, releaseRange, rimPitch, sideAngle } from './target'
@@ -228,7 +228,9 @@ function place(el, point) {
 // a prediction that the next packet could invalidate.
 let pendingEvents: FrameResult['effects'] | undefined
 let resimulating = false
+const drops = new DroppedWeapons()
 function emit(type, x) {
+  if (type === 'drop') return drops.throw(x)
   if (!pendingEvents) return present(type, x)
   if (type === 'hit') freeze = x.blocked ? 3 * dt : 0
   if (type === 'tech') {
@@ -236,7 +238,10 @@ function emit(type, x) {
   } else pendingEvents.push(() => present(type, x))
 }
 function present(type, x) {
-  if (type === 'drop') return dropWeapon(x)
+  if (type === 'pickup') {
+    tip((x.fighter === player ? '拾取' : '对手拾取') + ' · ' + weapons[x.wi].name, 950)
+    return
+  }
   if (type === 'result') {
     if (x.lost) {
       clearInput()
@@ -814,7 +819,7 @@ function book() {
     '平攻两段，连续 W 接旱魃。空中平攻三段。',
     '大锤平攻为金刚洞月。',
     '持刀平攻三段，连续 S 接土龙。持枪平攻为劈。拔刀平攻依次为破喉击、贪噬、弧月。',
-    '平攻三段。空中平攻依次为跃虎脚、飞虎脚。',
+    '平攻三段。空中平攻依次为跃虎脚、飞虎脚。A A 或 D D 接攻击，打虎时换出备用兵器，可接新兵器的招式。',
     '平攻或空中平攻各两段。重复 WS 接忍刀后拉，重复 SWW 接环杀。',
   ][i]
   const rows =
@@ -873,7 +878,8 @@ function guide() {
       ['假死　／　翻身', 'Alt 后按 W A S D　／　左键起身'],
       ['重击　／　突进', 'L　／　I'],
       ['主副手切换　／　更换手中兵器', 'E　／　K'],
-      ['丢弃兵器　／　自杀并复活', 'G　／　O'],
+      ['丢弃备用兵器　／　自杀并复活', 'G　／　O'],
+      ['拾取兵器', '备用槽空时靠近地面上不同的兵器'],
       ['陪练格挡　／　受击转防', 'N　／　B'],
       ['自由视角转向　／　锁定或解锁对手', '移动鼠标　／　Q'],
       ['镜头远近　／　复位满怒（修炼）', '滚轮　／　T'],
@@ -1020,7 +1026,7 @@ function home() {
   leaveRoom()
   release()
   hide()
-  clearDroppedWeapons()
+  drops.clear()
   effects(0, true)
   rival?.dispose()
   rival = null
@@ -1039,7 +1045,7 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   if (page?.wait(() => begin(practice, wi, opponent))) return
   clearInput()
   hide()
-  clearDroppedWeapons()
+  drops.clear()
   effects(0, true)
   player?.dispose()
   rival?.dispose()
@@ -1173,7 +1179,8 @@ type Pair = [Buttons, Buttons]
 let heldDuringStop: Pair | undefined
 function saveFrame() {
   const restoreA = player.checkpoint(),
-    restoreB = rival.checkpoint()
+    restoreB = rival.checkpoint(),
+    restoreDrops = drops.checkpoint()
   const at = elapsed,
     left = clock,
     start = countdown,
@@ -1182,6 +1189,7 @@ function saveFrame() {
   return () => {
     restoreA()
     restoreB()
+    restoreDrops()
     elapsed = at
     clock = left
     countdown = start
@@ -1217,7 +1225,7 @@ function onlineFrame(frame: number, local: Buttons, remote: Buttons, replay: boo
     resimulating = false
   }
   const order = net.host ? [player, rival] : [rival, player]
-  return { state: order.map(combatState), effects }
+  return { state: order.map(combatState), drops: drops.state, effects }
 }
 function step(pair?: Pair, frame = 0) {
   const net = pair ? match : undefined
@@ -1273,6 +1281,7 @@ function step(pair?: Pair, frame = 0) {
   }
   if (solo()) {
     player.sync()
+    drops.step(player)
     return
   }
   const { x, y } = rival.p
@@ -1287,6 +1296,7 @@ function step(pair?: Pair, frame = 0) {
   rival.sync()
   first.check(second, undefined, resimulating, pendingEvents)
   second.check(first, undefined, resimulating, pendingEvents)
+  drops.step(first, second)
   if (training && rival.hp === 0 && (dummyWait += dt) >= 1.5) {
     rival.reset(rival.p.x, rival.p.y, rival.face)
     rival.rage = 0
@@ -1402,6 +1412,7 @@ function telemetry(ms: number) {
   label($('latency'), link + ' · 延迟 ' + latency)
 }
 function hud() {
+  drops.draw()
   $('foe').hidden = solo()
   $('roomBanner').hidden = !waitingHost
   if (waitingHost) {
@@ -1494,7 +1505,7 @@ function hud() {
       displayKeys(
         'W 前跑　A S D 走步　左键 连击　右键 防御　' +
           (match?.playing ? '' : 'H 招式表　') +
-          'E 主副手　K 换兵器　G 丢弃　O 自杀　' +
+          'E 主副手　K 换兵器　G 丢备用　O 自杀　' +
           (solo() ? '' : locked ? 'Q 解锁' : 'Q 锁定'),
       ) +
         (match?.playing

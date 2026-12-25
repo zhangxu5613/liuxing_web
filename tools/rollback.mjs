@@ -35,10 +35,16 @@ class Pipe {
 for (let i = 0; i < 2; i++)
   clients.push(await createClient(i, 2, 'localhost', hosted, new Map(), Pipe))
 const [a, b] = clients
-const input = (i, n, feign) => {
+const input = (i, n, feign, gear) => {
   const f = n - 120
   const keys = [0, 0, 0, 0, 1, '', '']
   if (f < 0) return keys
+  if (gear) {
+    if (f === 4) keys[6] = 'drop'
+    if (f === 90) keys[6] = i ? '!AA' : '!DD'
+    if (f === 102) keys[6] = '!'
+    return keys
+  }
   if (feign) {
     if (f === 2) keys[6] = 'feign'
     if (f === 87) keys[1] = i ? -10000 : 10000
@@ -66,14 +72,16 @@ const input = (i, n, feign) => {
 let total = 0,
   replays = 0,
   packets = 0
-for (let round = 0; round <= 9; round++) {
+for (let round = 0; round <= 10; round++) {
   // Add one delayed Alt / directional roll trial after the nine weapon trials.
   const feign = round === 9
-  const wi = feign ? 4 : round
+  const gear = round === 10
+  const wi = gear ? 7 : feign ? 4 : round
   sockets = []
   for (const [i, c] of clients.entries()) {
     c.el('online').onclick()
     c.el('roomWeapon').oninput({ target: { value: wi } })
+    if (gear) c.el('roomSpare').oninput({ target: { value: i ? 2 : 4 } })
     c.el('privateRoom').onclick()
     if (i) c.el('roomInput').value = invite
     c.el('btn' + i).onclick()
@@ -91,11 +99,13 @@ for (let round = 0; round <= 9; round++) {
     c.g.a.rage = c.g.b.rage = 100
     const commit = net.commit.bind(net)
     net.commit = (n, result) => {
+      if (gear && n === 138) assert.equal(result.drops.split('/').length, 2)
+      if (gear && n === 196) assert.equal(result.drops, '')
       frames[i].push(Array.from(result.state, (row) => Array.from(row)))
       commit(n, result)
     }
     const next = net.next.bind(net)
-    net.next = () => next(() => input(i, count[i]++, feign))
+    net.next = () => next(() => input(i, count[i]++, feign, gear))
   }
   const delayed = wi % 2
   const quick = 1 - delayed
@@ -118,6 +128,11 @@ for (let round = 0; round <= 9; round++) {
   assert.equal(clients[quick].g.net.corrections, 0)
   const n = Math.min(...frames.map((x) => x.length))
   assert.ok(n >= 615)
+  if (gear) {
+    assert.ok(frames[0].some(([x, y]) => x[9] === 2 && y[9] === 4 && x[1] === 7 && y[1] === 7))
+    assert.ok(frames[0].some(([x, y]) => x[0] === 413 && y[0] === 412 && x[1] === 2 && y[1] === 4))
+    assert.ok(frames[0].some(([x, y]) => x[0] === 295 && y[0] === 248))
+  }
   if (feign) {
     assert.ok(frames[0].some(([x, y]) => x[0] === 117 && y[0] === 117))
     assert.ok(frames[0].some(([x, y]) => x[0] === 176 && y[0] === 179))
@@ -200,8 +215,8 @@ assert.deepEqual([...a.g.b.p.toArray()], [...b.g.a.p.toArray()])
 const old = b.g.a.p.clone()
 for (let i = 0; i < 180; i++) {
   if (i === 1) b.press('KeyE')
-  if (i === 24) b.press('KeyK')
-  if (i === 50) b.press('KeyG')
+  if (i === 45) b.press('KeyK')
+  if (i === 65) b.press('KeyG')
   if (i === 87) b.press('KeyO')
   if (i === 113) a.press('KeyO')
   if (i === 145) a.press('KeyJ')

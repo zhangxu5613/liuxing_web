@@ -478,11 +478,8 @@ for (let i = 0; i < 20; i++) {
   }
   if (i === 0) {
     // Discard the reserve first so K can visit all nine models.
-    for (const command of ['switch', 'drop']) {
-      step(command, idle)
-      for (let t = 0; t < 60 && !a.free; t++) step('', idle)
-      assert.ok(a.free)
-    }
+    step('drop', idle)
+    assert.ok(a.free)
     assert.equal(a.wi, 0)
     assert.equal(a.spare, -1)
     for (let j = 1; j <= weapons.length; j++) {

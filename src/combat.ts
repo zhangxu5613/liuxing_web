@@ -406,6 +406,12 @@ export class Fighter {
   get weapon() {
     return weapons[this.wi]
   }
+  // 412/413 draw the reserve on entry. The blow itself is still a
+  // knuckle strike, even though the next input uses the drawn weapon.
+  private get tigerDraw() {
+    return this.id === 412 || this.id === 413
+  }
+  private tigerKick = false
   get clip() {
     return clipFor(this.actor, this.id)
   }
@@ -563,6 +569,9 @@ export class Fighter {
     this.reset(x, y, Math.atan2(target.x - x, target.y - y))
   }
   start(state, id, speed = 30, duration = 0, targetValue = 0, source = 0) {
+    // The immediate hanging kick off either draw did 20 internal HP
+    // against a spear in 9.07. An independent ninja 461 did 25.
+    this.tigerKick = this.tigerDraw && id === 461 && state === 'attack'
     this.feignRoll = state === 'roll' && this.state === 'feign'
     this.targetValue = targetValue
     this.recoveryTrack = undefined
@@ -801,26 +810,41 @@ export class Fighter {
     let z = floor(x, y)
     if (Number.isFinite(z) && Math.abs(z - this.p.z) < 15) this.p.set(x, y, z)
   }
-  equip(action = 'switch') {
-    if (!this.free || this.jump > 0 || this.jumps) return
-    if (action === 'cycle') this.wi = nextWeapon(this.wi, this.spare)
-    else {
-      if (action === 'drop') {
-        if (this.wi < 0) return
-        this.emit('drop', { model: this.rig.model, point: this.p.clone(), face: this.face })
-        this.wi = -1
-      }
-      if (action === 'switch' || this.spare >= 0) {
-        const old = this.wi
-        this.wi = this.spare
-        this.spare = old
-        this.secondHand = !this.secondHand
-      }
-    }
-    this.chain = this.chainTime = 0
+  private drawReserve() {
+    if (this.spare < 0) return
+    const old = this.wi
+    this.wi = this.spare
+    this.spare = old
+    this.secondHand = !this.secondHand
     this.rig.equip(this.wi)
-    this.start('switch', this.rig.idle, 30, 0.22)
+    this.clearContact()
     this.emit('sound', 'changewp')
+  }
+  canPickUp(wi: number) {
+    return this.hp > 0 && this.spare < 0 && this.wi !== wi
+  }
+  equip(action = 'switch') {
+    if (action === 'drop') {
+      if (this.spare < 0 || !this.hp) return
+      const wi = this.spare
+      this.spare = -1
+      this.emit('drop', { wi, point: this.p.clone(), face: this.face, height: this.jump })
+      return
+    }
+    if (!this.free) return
+    const airborne = !!this.jumps || this.jump > 0
+    if (airborne && action === 'cycle') return
+    this.chain = this.chainTime = 0
+    if (action === 'cycle') {
+      this.wi = nextWeapon(this.wi, this.spare)
+      this.rig.equip(this.wi)
+      this.start('switch', this.rig.idle, 30, 0.22)
+      this.emit('sound', 'changewp')
+    } else {
+      // POS 24 has a one-key loop at the handover, even with no reserve.
+      if (airborne) this.start('switch', 36, 30, 0.38)
+      else this.start('switch', 24, 60, 0.7)
+    }
   }
   get prone() {
     return this.state === 'feign' || (this.state === 'down' && !!rules.rise[this.id])
@@ -891,6 +915,7 @@ export class Fighter {
     if (!this.enemy) this.emit('tech', (names[id] || w.name) + '  ·  ' + id)
     const transition = linked ? this.clip.transition : 0
     this.start('attack', id)
+    if (this.tigerDraw && this.wi === 7) this.drawReserve()
     const distance = Math.hypot(delta.x, delta.y)
     // A zero-duration NextPose (e.g. 354) is still a link. At 24 units
     // 309 travels past the opponent, while 300 drives both bodies.
@@ -938,6 +963,11 @@ export class Fighter {
       dist = move.length(),
       aim = input.aim ?? this.face
     let cmd = input.command
+    // G does not interrupt a running step, attack or draw animation.
+    if (cmd === 'drop') {
+      this.equip(cmd)
+      cmd = ''
+    }
     this.cool -= dt
     this.chainTime -= dt
     // Single-frame 112/113 are held until a recovery input. Do not
@@ -1096,7 +1126,7 @@ export class Fighter {
       this.vz *= damping
       // Aerial attacks, links and knockback (571 → 103) carry the jump's
       // original heading. The clip's own translation is applied below.
-      if (this.state === 'air' || this.state === 'attack' || this.airborneLaunch)
+      if (this.state === 'air' || this.state === 'attack' || this.airborneLaunch || this.id === 36)
         this.move(this.drift.clone().multiplyScalar(dt))
       this.jump += dt * this.vz
       if (this.jump <= 0) {
@@ -1196,6 +1226,10 @@ export class Fighter {
           this.emit('sound', key)
         }
       }
+    } else if (this.state === 'switch' && (this.id === 24 || this.id === 36)) {
+      const swapTime = this.id === 36 ? 0.3 : 0.1 + (this.clip.swap - this.clip.start) / this.speed
+      this.f = clamp((this.time - 0.1) * this.speed, 0, this.length)
+      if (this.time - dt + 1e-8 < swapTime && this.time + 1e-8 >= swapTime) this.drawReserve()
     } else if (this.reactionLead || this.recoveryTrack) {
       const elapsed = Math.max(0, this.time - this.reactionLead)
       this.f = this.recoveryTrack ? this.recoveryTrack.frame(elapsed) : elapsed * this.speed
@@ -1219,6 +1253,10 @@ export class Fighter {
       // On an early link 407 exits halfway through its forward step.
       // VM traces give 9 and 20 units for the two linked punches.
       if (this.id === 407 && this.link) movement.multiplyScalar(1.8)
+      // In a 24-unit frontal draw the fist checks its forward stride on
+      // impact. Pursuing the entire displacement carries the sword through
+      // the opponent before its first swing. A missed draw travels ~25.
+      if (this.locked && this.tigerDraw) movement.multiplyScalar(this.hits.size ? 0.32 : 25 / 30)
       if (this.id === 408 && this.blendSeconds) movement.multiplyScalar(1.25)
       // Fast chained stabs in 9.07 continue to advance after the last
       // translating key. Integrate the residual step to the Action exit.
@@ -1301,7 +1339,7 @@ export class Fighter {
           // The opening dagger step (248) closes to body contact. Stopping
           // it like a planted cut delays the earliest 249 until guard returns.
           const planted =
-            (this.wi === 4 && this.id !== 248) ||
+            (this.wi === 4 && this.id !== 248 && !this.tigerDraw) ||
             (this.wi === 6 && this.rig.form !== 0 && !this.castingUltimate)
           const stop =
             this.id === 252 && !this.linkedEntry
@@ -1316,7 +1354,7 @@ export class Fighter {
                       ? bodyGap
                       : spear
                         ? 21
-                        : (this.wi >= 3 && this.id !== 253) || thrustStep
+                        : (this.wi >= 3 && this.id !== 253) || this.tigerDraw || thrustStep
                           ? planted
                             ? 16
                             : bodyGap
@@ -1480,7 +1518,7 @@ export class Fighter {
       this.start('feign', 117)
       return
     }
-    if (cmd === 'switch' || cmd === 'cycle' || cmd === 'drop') {
+    if (cmd === 'switch' || cmd === 'cycle') {
       this.equip(cmd)
       return
     }
@@ -1688,7 +1726,7 @@ export class Fighter {
     const charging = this.id === 310,
       landing = this.id === 331
     const delta = other.p.clone().sub(this.p),
-      w = this.weapon
+      w = this.tigerDraw || this.tigerKick ? weapons[7] : this.weapon
     const wave = landing ? landingWave(this.clipTime(), this.rig.group) : null
     const canCut = zones.includes('weapon') && !charging
     // When POS explicitly includes both weapon and legs, the generic
@@ -1802,7 +1840,7 @@ export class Fighter {
       zones.includes('effect') &&
       // 301 lists effect in POS but its EF has no attack volume. The
       // trailing forearm is part of the same swing as the blade.
-      ((this.wi < 3 && this.id !== 301) ||
+      ((this.wi < 3 && !this.tigerDraw && this.id !== 301) ||
         this.poseFx?.volumes.length ||
         this.lingering?.volumes.length)
     const limbOnly = this.hits.has(active) && !effectHitbox && (!canCut || this.wi >= 2)
@@ -1952,7 +1990,7 @@ export class Fighter {
         // Only delay the start of the push. Its recovery timer stays on
         // the original POS clock, even when another hit interrupts it.
         if (motion >= 90 && motion <= 94) {
-          if (this.wi === 0) other.reactionLead = 0
+          if (this.wi === 0 && !this.tigerDraw) other.reactionLead = 0
           if (this.id === 276) other.reactionLead = 1 / 6
           if (this.id === 407 || this.id === 408) other.reactionLead = 0.15
         }
@@ -1962,7 +2000,7 @@ export class Fighter {
     }
     // POS090 etc. describe the victim's flash and particles. W07BL
     // chooses a different impact sound for staggers, falls and launches.
-    const impact = this.wi === 1 && !blocked ? data.fx.spearImpacts[pose] : undefined
+    const impact = w === weapons[1] && !blocked ? data.fx.spearImpacts[pose] : undefined
     if (impact && other.id === pose && !other.castingUltimate) {
       other.poseFx = new PoseFx(other.rig, impact)
       other.poseFx.update(0)

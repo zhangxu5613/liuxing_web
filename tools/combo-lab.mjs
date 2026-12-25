@@ -121,6 +121,9 @@ const failed = []
 function run(row, d, phase, defend, delay = 27, approach = false, trace = false, take = null) {
   const { w, id, next, limited } = row
   const { a, b, step, end } = duel(0, w, d)
+  // The same-weapon VM trials started with no reserve for the knuckles.
+  // tools/gear.mjs covers draws into the other eight weapon tables.
+  if (w === 7) a.spare = -1
   const description = resolveLabel(row) + ' d=' + d + ' phase=' + phase
   const npc = take?.practiceGuard && defend ? new PracticeGuard() : null
   const defenderAim = take ? (take.spawn[4] * Math.PI) / 180 : Math.PI

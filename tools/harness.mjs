@@ -13,7 +13,7 @@ globalThis.testEdition = process.env.METEOR_EDITION
 const bundle = await esbuild.build({
   stdin: {
     contents:
-      'export * from "./src/commands";export * from "./src/combat";export * from "./src/terrain"; export * from "./src/grounding"; export * from "./src/assets"',
+      'export * from "./src/commands";export * from "./src/combat";export * from "./src/terrain"; export * from "./src/grounding"; export * from "./src/assets"; export * from "./src/drops"',
     resolveDir: process.cwd(),
   },
   platform: 'node',
@@ -40,6 +40,7 @@ export const {
   listFor,
   formLight,
   Directions,
+  DroppedWeapons,
   data,
   Fighter,
   PracticeGuard,
