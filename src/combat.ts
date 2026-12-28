@@ -76,6 +76,25 @@ const launchPeaks: Record<number, number> = {
   417: 25,
   471: 49,
 }
+// 9.07.16, 24-unit trials. On uninterrupted whiffs, linked attacks
+// lasted a median 76 ms longer than the nominal POS span. Four ticks
+// also keep the observed early clicks within the authored POS windows.
+// Leave aerial, automatic, effect and already timed blade tracks alone.
+function linkDelay(from: number, to: number) {
+  if (
+    edition !== '9.07' || airPose(from) || airPose(to) || !data.moves[to].hits.length ||
+    from >= 550 || to >= 550 || normalCut(to)
+  ) return 0
+  // Light pairs already at 483 / 500 / 450 ms (MRC 474 / 503 / 456).
+  if ((from === 279 && to === 280) || (from === 432 && to === 433) ||
+      (from === 461 && to === 462)) return 0
+  // Time from the first linked attack key to HP loss was 30 ms for
+  // 276 (23 runs) and 47 for 305 (11). On 309 keep
+  // the early contact on a rolling target and the late sidestep.
+  if (to === 276 || to === 309) return 2 * dt
+  if (to === 305 || (from === 231 && to === 232)) return 3 * dt
+  return 4 * dt
+}
 const normalCut = (id: number) => id >= 295 && id <= 297
 const landingPoses = new Set([
   332, 333, 334, 336, 339, 340, 341, 342, 344, 345, 346, 347, 427, 428, 429, 459, 483, 484,
@@ -810,6 +829,13 @@ export class Fighter {
     if (state === 'roll' || state === 'feign') {
       this.reactionLead = reactionBlend
       this.span += reactionBlend
+      // The 9.07 get-up roll starts moving one tick later than a fall.
+      // First different pose at 634/688/684/689 ms (176 through 179).
+      // Do not extend a feigned-death roll or the double-tap dodge.
+      if (state === 'roll' && edition === '9.07' && !this.feignRoll) {
+        this.reactionLead = 7 * dt
+        this.span = (id === 176 ? 38 : 41) * dt
+      }
     }
     if (state === 'hurt' && reactionLoops[id]) {
       this.recoveryTrack = reactionTrack(id, this.length, targetValue)
@@ -1051,13 +1077,7 @@ export class Fighter {
     if (linked && edition === '9.07') this.applyStatus()
     if (!this.enemy) this.emit('tech', (names[id] || w.name) + '  ·  ' + id)
     let transition = linked ? this.clip.transition : 0
-    if (linked && edition === '9.07') {
-      // From pose entry to the next linked strike the 9.07 medians
-      // were 478 and 542 ms. Keep the original NextPose keys and let
-      // the entry blend advance movement, sounds and input together.
-      if (this.id === 230 && id === 231) transition += 2 / 30
-      if (this.id === 231 && id === 232) transition += 3 * dt
-    }
+    if (transition && !this.jumps) transition += linkDelay(this.id, id)
     // The left pass after the short jab keeps the entry heading.
     // In the 36-unit trials the opponent slips clear of the sweep.
     const lateralLink = edition === '9.07' && this.id === 230 && id === 238
@@ -1086,7 +1106,10 @@ export class Fighter {
       (this.verticalJumpAttack || (edition === '9.07' && this.guidedAscent))
     this.plantedKick = edition === '9.07' && id === 249 && linked && distance >= 27
     this.closePass = !linked && id === 309 && distance < 28
-    this.closeWhirlwind = edition === '9.07' && id === 374 && distance < 28
+    // A prone opponent can roll through the spin. In the 304 → 374
+    // trace the original holds the entry heading until the closing cut.
+    this.closeWhirlwind = edition === '9.07' && id === 374 &&
+      (distance < 28 || (!!linked && other.prone))
     this.driving =
       (!linked && id === 300 && distance < 31) || id === 466 || (id === 285 && distance < 25)
     if (transition) {
@@ -1512,6 +1535,9 @@ export class Fighter {
         toKey += clamp((toKey - 26) / 3, 0, 1)
       }
       const movement = baseAt(this.clip, toKey).sub(baseAt(this.clip, fromKey))
+      // Median final travel 59/63/64/65, versus AMB 65/67/69/70.
+      if (this.state === 'roll' && edition === '9.07' && !this.feignRoll)
+        movement.multiplyScalar(this.id === 176 ? 0.91 : 0.94)
       if (hammerStep) movement.multiplyScalar(1.15)
       if (!tracked) movement.multiplyScalar(this.reactionScale)
       // 109/110 have a stationary base. During the first 200 ms the
@@ -1591,6 +1617,8 @@ export class Fighter {
           // around 61 units. Never rescale distance already travelled.
           movement.multiplyScalar(edition === '9.07' && !this.link && previous >= 13 ? 0.4 : 1.18)
         }
+        // Linked retreat on 251 travels 32 units before handoff (17 traces).
+        if (edition === '9.07' && this.id === 251 && this.linkedEntry) movement.multiplyScalar(1.3)
         if (this.id === 275) movement.multiplyScalar(0.53)
         // The extra stride on 306 occurs after its first active key.
         if (this.id === 306 && !this.linkedEntry && this.f >= 31) movement.multiplyScalar(1.22)

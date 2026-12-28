@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { records, run, label } from './combo-lab.mjs'
+import { blendMs, sameEntry } from './replay-blend.mjs'
 import { data, weapons, scene } from './harness.mjs'
 const { pairs, files } = JSON.parse(readFileSync(new URL('replay_chains.json', import.meta.url)))
 const ms = (n) => Math.round((n * 1000) / 60)
@@ -10,8 +11,6 @@ const blocked = new Set(
 // These 9.07 wall-clock references are independent of the combat runtime.
 // POS data keeps the authored blend even when handoff takes extra ticks.
 const taiChi = [50, 72, 114, 157, 203, 236, 264, 294, 326, 383, 427, 475, 522, 561, 611]
-const blendMs = (from, to, authored) =>
-  authored + (from === 230 && to === 231 ? 1000 / 15 : from === 231 && to === 232 ? 50 : 0)
 // Invert the native POS intervals independently of Fighter.f and linkWindow.
 // Sum through End, then exclude its upper time boundary. An exact multiple
 // of the fixed step must never admit the first tick of the following action.
@@ -60,7 +59,7 @@ for (const row of records.filter((r) => !r.limited)) {
     assert.ok(min <= max, key)
     const [entries = []] = pairs[key] ?? []
     const intro = Math.round(early.sourceBlend * 1000)
-    const sample = entries.find((x) => x[0] === intro)
+    const sample = sameEntry(row, early.sourceBlend, entries)
     const n = entries.reduce((s, x) => s + x[1], 0)
     const blend = Math.round(early.nextBlend * 1000)
     let delta, observed
@@ -75,7 +74,7 @@ for (const row of records.filter((r) => !r.limited)) {
     // Repeat with each other observed incoming blend, using a legal
     // prefix with the correct weapon, form and affordable total cost.
     for (const [entry, count, recorded, transition] of entries) {
-      if (entry === intro) continue
+      if (entry === sample?.[0]) continue
       const prior = records.find(
         (r) =>
           r.w === row.w &&

@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
+import { blendMs, sameEntry } from './replay-blend.mjs'
 import { data, settleHit, weapons, scene } from './harness.mjs'
 import { records, run, label } from './combo-lab.mjs'
 
@@ -134,8 +135,7 @@ for (const row of selected) {
     }
   }
   const { sourceFrame, changeFrame, nextBlend, firstActive, sourceBlend } = standard
-  const intro = Math.round(sourceBlend * 1000)
-  const recorded = reference.times.find(([i]) => i === intro)
+  const recorded = sameEntry(row, sourceBlend, reference.times)
   const starter = firstActive != null ? ms(firstActive - changeFrame) : null
   const example = reference.both[0]
   const index = tests.findIndex(uninterrupted)
@@ -213,8 +213,12 @@ console.log(totals)
 const missed = rows.filter((r) => r.ref.both.length && r.exampleHit === '—').map((r) => r.key)
 assert.deepEqual(missed, [], 'no playable route for a pair with HP evidence')
 for (const row of rows) {
-  if (row.recorded)
-    assert.equal(row.recorded[3], Math.round(row.standard.nextBlend * 1000), row.key)
+  if (row.recorded) {
+    const [from, to] = row.key.split('-').map(Number)
+    assert.equal(Math.round(data.moves[from].transition * 1000), row.recorded[3], row.key)
+    assert.equal(Math.round(blendMs(from, to, row.recorded[3])),
+      Math.round(row.standard.nextBlend * 1000), row.key)
+  }
 }
 console.log('paired HP evidence but no double across unguarded tests', missed)
 console.log(
@@ -258,7 +262,7 @@ if (process.argv.includes('--report')) {
       totals.clips +
       ' 段。' +
       totals.sameIntro +
-      ' 组有相同前招过渡时长可比较。其余项目保留缺失标记。',
+      ' 组有相同的前招过渡参数可比较。原始过渡参数和网页实测过渡时间分别列出。其余项目保留缺失标记。',
     '',
     totals.both +
       ' 组有两次受击和扣血匹配的片段，' +
