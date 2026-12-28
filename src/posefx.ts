@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { data, Rig, tex, V } from './assets'
+import { data, edition, Rig, tex, V } from './assets'
 import type { WeaponSensor } from './contact'
 import { sample } from './effect'
 
@@ -121,7 +121,7 @@ class Layer {
   }
   // Use the same sampled EF transform for drawing and collision. Invisible
   // attack boxes have no material. Their lifetime is independent of alpha.
-  touches(point: T.Vector3, r: number) {
+  touches(point: T.Vector3, r: number, groundWave = false) {
     if (!this.active) return false
     const p = point.clone().applyMatrix4(this.anchor.matrixWorld.clone().invert())
     const {
@@ -151,6 +151,13 @@ class Layer {
       return (p.x / (radius * x + r)) ** 2 + (p.y / (radius * y + r)) ** 2 <= 1
     }
     const dx = Math.max(0, Math.abs(p.x) - (a * x) / 2)
+    // The original waves also catch fallen targets below the horizontal
+    // sheet. Test the vertical leading edge in the same EF transform.
+    // It moves with the wave and never outlives its POS strike interval.
+    if (groundWave && kind === 'PLANE') {
+      const edge = Math.max(0, Math.abs(p.y) - (b * y) / 2)
+      if (dx * dx + edge * edge + p.z * p.z <= r * r) return true
+    }
     const dy = Math.max(0, Math.abs(p.y) - (kind === 'BOX' ? (b * y) / 2 : 0))
     const dz = Math.max(0, Math.abs(p.z) - (kind === 'BOX' ? (c * z) / 2 : (b * y) / 2))
     return dx * dx + dy * dy + dz * dz <= r * r
@@ -195,8 +202,12 @@ export class PoseFx {
     }
     this.volumes = this.layers.filter((l) => /^attack/i.test(l.track.name))
   }
-  update(t: number, visuals = true) {
-    for (const layer of this.layers) layer.update(t)
+  update(t: number, visuals = true, lift = 0) {
+    for (const layer of this.layers) {
+      layer.update(t)
+      // The 244 sphere stays over the takeoff point as its owner rises.
+      if (lift && layer.track.name === 'AttackBall') layer.anchor.position.z -= lift
+    }
     for (const layer of this.layers)
       if (
         layer.anchor.parent === this.rig.group ||
@@ -228,8 +239,9 @@ export class PoseFx {
     return null
   }
   contact(p: T.Vector3, r: number, skipBoxes = false) {
+    const groundWave = skipBoxes && edition === '9.07' && this.clip.start === data.moves[560]?.start
     return this.volumes.some(
-      (layer) => (!skipBoxes || layer.track.kind !== 'BOX') && layer.touches(p, r),
+      (layer) => (!skipBoxes || layer.track.kind !== 'BOX') && layer.touches(p, r, groundWave),
     )
   }
   dispose() {

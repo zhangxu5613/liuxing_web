@@ -257,6 +257,9 @@ function autoBlendSeconds(id: number) {
     return data.moves[352].intro + data.moves[id].transition + dt
   // 374 → 375 also uses NextPose.Time. Without its 100 ms transfer,
   // the last ADW clicks observed during the downswing arrive after key 6850.
+  // The median 569 exit is near 1.30 s in 9.07. Include the transfer
+  // and four ticks of entry blend with the 1.13 s action.
+  if (edition === '9.07' && id === 568) return data.moves[id].transition + 4 * dt
   const useTransfer = id === 293 || (id >= 352 && id <= 363) || (edition === '9.07' && id === 374)
   const transfer = useTransfer ? data.moves[id].transition : 0
   return transfer ? transfer + dt : 0
@@ -312,6 +315,7 @@ export class Fighter {
   private lateralStep = false
   private closeWhirlwind = false
   private verticalJumpAttack = false
+  private plantedKick = false
   private recoil = 0
   groundedAirAttack = false
   private closePlant = false
@@ -735,6 +739,7 @@ export class Fighter {
     this.groundedAirAttack = false
     this.verticalJumpAttack = state === 'attack' && this.jumps > 0 && this.drift.lengthSq() < 1
     this.closePlant = false
+    this.plantedKick = false
     this.recoil = 0
     this.closeWhirlwind = false
     this.chaseLift = this.closePass = this.driving = this.lateralStep = false
@@ -831,7 +836,8 @@ export class Fighter {
     // During rollback, hit volumes need their transforms. The display-only
     // particle emitters can be sampled directly on the next presented tick.
     this.lingering?.update(this.lingeringAge + this.clipTime(), visuals)
-    this.poseFx?.update(this.clipTime(), visuals)
+    const sphereLift = edition === '9.07' && this.id === 244 ? this.jump : 0
+    this.poseFx?.update(this.clipTime(), visuals, sphereLift)
     this.bladeFinish?.update(this.id, this.clipTime(), visuals)
     // Use the animated feet for the shadow even on attacks whose base is flat.
     this.clearance = this.state === 'attack' ? lift + this.rig.soleHeight : this.jump
@@ -1017,6 +1023,7 @@ export class Fighter {
     this.chaseLift = id === 292 && (other.id === 100 || other.id === 118)
     this.lateralStep = lateralLink || (!linked && (id === 237 || id === 238) && distance >= 22)
     this.closePlant = id === 282 && !linked && this.verticalJumpAttack && distance < 31
+    this.plantedKick = edition === '9.07' && id === 249 && linked && distance >= 27
     this.closePass = !linked && id === 309 && distance < 28
     this.closeWhirlwind = edition === '9.07' && id === 374 && distance < 28
     this.driving =
@@ -1381,17 +1388,52 @@ export class Fighter {
       // One- and two-key blends have no interior sample to remove.
       // The vault starts translating one key before Action. Preserve
       // that last 10-unit takeoff step for the 292 → 284 chase.
-      const first = this.id === 60 ? 1 : intro <= 2 ? 0 : this.id === 292 ? intro - 1 : intro
+      // 244 shares its first base sample with the preceding clip. At
+      // the very next key it resets from -30 to zero. The 9.07 opener
+      // stays planted through that reset and attacks before the first dash.
+      const reset = this.id === 60 || (edition === '9.07' && this.locked && this.id === 244)
+      const first = reset ? 1 : intro <= 2 ? 0 : this.id === 292 ? intro - 1 : intro
       const movement = baseAt(this.clip, Math.max(first, this.f))
       movement.sub(baseAt(this.clip, Math.max(first, previous)))
       if (!tracked) movement.multiplyScalar(this.reactionScale)
+      // 109/110 have a stationary base. During the first 200 ms the
+      // victim nevertheless slides in the 233, 250 and 352 recordings.
+      if (this.state === 'hurt' && this.recoil && (this.id === 109 || this.id === 110)) {
+        const settle = (t: number) => clamp(t / 0.2, 0, 1)
+        movement.y += this.recoil * (settle(this.time) - settle(this.time - dt))
+      }
+      if (edition === '9.07' && this.locked) {
+        // 9.07 practice measurements at 24 units. Scale root deltas
+        // during the active motion, preserving collisions with walls.
+        if (this.id === 350) movement.y *= 0.6
+        if (this.id === 231 && this.linkedEntry) movement.y *= 0.62
+        // A late 248 → 249 kicks from ~38 units. The early input
+        // carries through the opening stride before the foot settles.
+        if (this.id === 248 && this.hits.size && !this.link)
+          movement.y *= movement.y < 0 ? 0 : 0.25
+        if (this.plantedKick && this.f <= 7) movement.y *= 0.15
+        if (this.id === 569) movement.y *= 0.6
+        if (this.id === 238 && this.lateralStep && !this.linkedEntry) {
+          if (movement.y > 0) movement.y *= 0.48
+          movement.x *= 0.9
+        }
+        if (this.id === 255 && !this.linkedEntry) movement.x *= 0.79
+      }
       // On an early link 407 exits halfway through its forward step.
       // VM traces give 9 and 20 units for the two linked punches.
       if (this.id === 407 && this.link) movement.multiplyScalar(1.8)
       // In a 24-unit frontal draw the fist checks its forward stride on
       // impact. Pursuing the entire displacement carries the sword through
       // the opponent before its first swing. A missed draw travels ~25.
-      if (this.locked && this.tigerDraw) movement.multiplyScalar(this.hits.size ? 0.32 : 25 / 30)
+      if (this.locked && this.tigerDraw) {
+        movement.multiplyScalar(this.hits.size ? 0.32 : 25 / 30)
+        if (edition === '9.07' && this.hits.size) {
+          // Early draws at 209–237 ms carry the initial stride. The
+          // later captures settle ~12 units ahead after key seven.
+          const settle = (f: number) => clamp((f - 7) / 3, 0, 1)
+          movement.y += 3 * (settle(this.f) - settle(previous))
+        }
+      }
       if (this.id === 408 && this.blendSeconds) movement.multiplyScalar(1.25)
       // Fast chained stabs in 9.07 continue to advance after the last
       // translating key. Integrate the residual step to the Action exit.
@@ -1491,25 +1533,25 @@ export class Fighter {
           const planted =
             (this.wi === 4 && this.id !== 248 && !this.tigerDraw) ||
             (this.wi === 6 && this.rig.form !== 0 && !this.castingUltimate)
-          const stop =
-            this.id === 252 && !this.linkedEntry
-              ? 21
-              : this.id === 359
-                ? 27
-                : this.id >= 352 && this.id <= 354
-                  ? 18
-                  : normalCut(this.id)
-                    ? bodyGap - 2 * pushSpeed * dt
-                    : this.id === 294
-                      ? bodyGap
-                      : spear
-                        ? 21
-                        : (this.wi >= 3 && this.id !== 253) || this.tigerDraw || thrustStep
-                          ? planted
-                            ? 16
-                            : bodyGap
-                          : 19
-          movement.clampLength(0, Math.max(0, relative.length() - stop))
+          let stop = 19
+          if (edition === '9.07' && this.id === 269 && !this.linkedEntry) stop = 13
+          else if (this.id === 252 && !this.linkedEntry) stop = 21
+          else if (this.id === 359) stop = 27
+          else if (this.id >= 352 && this.id <= 354)
+            stop = edition === '9.07' && this.id !== 354 ? 30 : 18
+          else if (normalCut(this.id)) stop = bodyGap - 2 * pushSpeed * dt
+          else if (this.id === 294) stop = bodyGap
+          else if (spear) stop = 21
+          else if ((this.wi >= 3 && this.id !== 253) || this.tigerDraw || thrustStep)
+            stop = planted ? 16 : bodyGap
+          const room = Math.max(0, relative.length() - stop)
+          if (edition === '9.07' && this.id === 353) {
+            // At the stop radius the native sweep still travels ~25 units
+            // around the opponent. Clamp only the inward component.
+            const axis = relative.normalize()
+            const forward = movement.dot(axis)
+            if (forward > room) movement.addScaledVector(axis, room - forward)
+          } else movement.clampLength(0, room)
         }
       }
       // On the return from the last whirlwind pass the authored root
@@ -1920,6 +1962,7 @@ export class Fighter {
     // limb capsules would otherwise inflate the whole swept volume.
     // In the 282 → 283 vault this can hit a target the foot clears.
     const narrow =
+      (this.plantedKick && other.state !== 'guard') ||
       other.state === 'down' ||
       other.state === 'feign' ||
       (canCut && (zones.includes(7) || zones.includes(3)))
@@ -2156,6 +2199,13 @@ export class Fighter {
         }
         // The opening pass crosses the opponent before the flight
         // settles. 36 frontal 415 launches travelled a median 31 units.
+        // 318 reaches ~10 units of knockback 200 ms after contact
+        // and ~64 total. Delay the launch without cutting the last keys.
+        if (this.id === 318) {
+          other.reactionScale *= 0.94
+          other.reactionLead += 3 * dt
+          other.span += 3 * dt
+        }
         if (this.id === 415 && !this.linkedEntry) other.reactionScale *= 0.5
       }
     } else if (!other.hp && !dummy) {
@@ -2209,6 +2259,17 @@ export class Fighter {
       }
       // The stance change displaces the receiver by ~36, not 30.
       other.reactionScale = dummy ? 0 : this.id === 431 ? push * 1.2 : push
+      if (edition === '9.07') {
+        if (!dummy && (pose === 109 || pose === 110)) {
+          if (this.id === 233) other.recoil = 6
+          if (this.id === 250) other.recoil = 4
+          if (this.id === 352) other.recoil = -5
+        }
+        if (this.id === 244) other.reactionScale *= 0.84
+        if (this.id === 275) other.reactionScale *= 1.14
+        if (this.id === 430 && !this.linkedEntry) other.reactionScale *= 1.1
+        if (this.tigerDraw) other.reactionScale *= 1.23
+      }
     }
     // POS090 etc. describe the victim's flash and particles. W07BL
     // chooses a different impact sound for staggers, falls and launches.
@@ -2381,7 +2442,11 @@ export function separate(a: Fighter, b: Fighter, probe?: Probe) {
   // passes the target as the launch begins in the second POS window.
   const rush = a.id === 556 || b.id === 556
   const shadow = a.id === 355 || a.id === 356 || b.id === 355 || b.id === 356
-  const pressing = a.driving || b.driving || shadow || rush || swordDrive(a.id) || swordDrive(b.id)
+  // In 27 frontal 566 routes the hammer and target end the step
+  // about 24 units apart. Resolve the advance on both bodies before
+  // the second blow. Keeping the ordinary 7-unit gap overshoots 316.
+  const slam = edition === '9.07' && (a.id === 566 || b.id === 566)
+  const pressing = slam || a.driving || b.driving || shadow || rush || swordDrive(a.id) || swordDrive(b.id)
   // 271 closes to about 16 units. During the alternating cuts of 276
   // the sideways recoil crosses the attack axis. Resolve pressure along
   // the attacker's heading so a lateral stagger cannot turn into a shove.
@@ -2405,7 +2470,7 @@ export function separate(a: Fighter, b: Fighter, probe?: Probe) {
         : rush
           ? 12
           : pressing
-            ? 16
+            ? (slam ? 21 : 16)
             : sweep
               ? 19
               : drive
