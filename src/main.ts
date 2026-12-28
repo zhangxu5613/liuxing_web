@@ -169,13 +169,12 @@ let attackAt = Infinity
 let jumpUpAt = -Infinity
 function strike(at: number) {
   if (player.wi < 0) return
-  // A release and a click may both arrive before the next simulation
-  // step. A click before release is a ground attack in the 9.07 client.
-  const takeoff =
-    (pressed === 'jump' || player.chargingJump) &&
-    !keys.has('Space') &&
-    player.free &&
-    !player.jumps
+  // A directional aerial command entered during jump wind-up commits
+  // the short jump immediately. A neutral click before release retains
+  // the native grounded attack. Held movement alone is not a fresh chord.
+  const pending = (pressed === 'jump' || player.chargingJump) && player.free && !player.jumps
+  const takeoff = pending && (!keys.has('Space') ||
+    skies[player.wi].some(([seq]) => seq && directions.active(at).endsWith(seq)))
   const shiftJump = pressed === 'jump' && player.wi === 8 && player.jumps && keys.has('Space')
   if (pressed === 'jump') pressed = ''
   const held = [...keys]
@@ -216,7 +215,7 @@ function readButtons(through: number) {
     if (code === 'KeyJ' || code === 'Mouse0') strike(at)
     else if (code === 'Space') {
       lastInput = assigned(code)
-      if (!(player.wi === 8 && player.jumps)) directions.clear()
+      if (!(player.wi === 8 && player.jumps)) directions.beginJump(at, player.wi)
       pressOnce('jump')
     }
   }
@@ -926,6 +925,7 @@ function guide() {
       ['前跑　／　走步', '按住 W　／　A、S、D'],
       ['跳步', '双击同一方向键'],
       ['短跳　／　高跳', '点按空格　／　按住空格'],
+      ['低跳出招', '点按空格后立即输入　大刀 S + 左键　／　匕首 W S + 左键'],
       ['忍刀飞天', '空中双击同方向，按住空格立即左键，再次升起后松开空格'],
       ['轻击　／　三连击', '左键或 J　／　在可接时点按'],
       ['组合招式　／　招式表', '方向序列 + 左键或 J　／　H'],
@@ -1072,6 +1072,31 @@ function fit() {
   } else camera.fov = 51
   camera.updateProjectionMatrix()
 }
+// Menu drag never changes the fighter's aim or the combat camera.
+let previewYaw: number | undefined
+function previewDrag() {
+  const area = $('turntable')
+  let drag: { pointer: number; x: number; yaw: number } | undefined
+  const stop = () => {
+    if (drag && area.hasPointerCapture?.(drag.pointer)) area.releasePointerCapture(drag.pointer)
+    drag = undefined
+  }
+  area.onpointerdown = (event) => {
+    if (mode !== 'home' || panel || drag || event.button !== 0) return
+    event.preventDefault()
+    area.setPointerCapture(event.pointerId)
+    drag = { pointer: event.pointerId, x: event.clientX, yaw: player.rig.group.rotation.z }
+  }
+  area.onpointermove = (event) => {
+    if (!drag || drag.pointer !== event.pointerId) return
+    if (mode !== 'home' || panel) return stop()
+    previewYaw = drag.yaw + (event.clientX - drag.x) * Math.PI / Math.max(120, area.clientWidth * 0.8)
+  }
+  area.onpointercancel = area.onpointerup = area.onlostpointercapture = (event) => {
+    if (drag?.pointer === event.pointerId) stop()
+  }
+  window.addEventListener('blur', stop)
+}
 function preview() {
   if (page && !data.people[opt.id]) {
     const id = opt.id
@@ -1108,6 +1133,7 @@ function home() {
   rival?.dispose()
   rival = null
   mode = 'home'
+  previewYaw = undefined
   chooseEdition(opt.edition === '1.07' ? '1.07' : '9.07')
   dummyGuard = reactOnHit = false
   $('hud').hidden = true
@@ -1239,7 +1265,10 @@ function control(through = Infinity) {
   pressed = ''
   const aim = yaw
   const guard = player.wi >= 0 && keys.has('Mouse2')
-  const hop = directions.takeHop(player.free && !player.jumps && !guard)
+  // Double taps during jump wind-up belong to the air command, not a ground hop.
+  const hop = directions.takeHop(
+    player.free && !player.jumps && !guard && !player.chargingJump && !jumpAttack && command !== 'jump',
+  )
   // A late render can start a shift a step behind the physical click.
   // Credit an actual full-duration hold at the exit, without delaying
   // key-up or sending local timestamps into the rollback simulation.
@@ -1286,6 +1315,7 @@ function saveFrame() {
 function carry(from: Buttons, to: Buttons): Buttons {
   let command = from[6] || to[6]
   if (from[6] === 'jump' && to[6].startsWith('!')) command = (to[4] & 4 ? '' : 'jump') + to[6]
+  if (from[6] === 'jump' && to[6].startsWith('jump!')) command = to[6]
   return [to[0], to[1], to[2], to[3], to[4], from[5] || to[5], command]
 }
 function onlineFrame(frame: number, local: Buttons, remote: Buttons, replay: boolean): FrameResult {
@@ -1718,6 +1748,7 @@ function swap(cycle = false) {
   sound('changewp')
 }
 function events() {
+  previewDrag()
   const buttons = {
     edition907: () => chooseEdition('9.07'),
     edition107: () => chooseEdition('1.07'),
@@ -1968,7 +1999,7 @@ function loop(ms) {
   if (!panel || mode === 'home') {
     time += t
     if (mode === 'home') {
-      player.rig.group.rotation.z = -0.89 + 0.12 * Math.sin(time * 0.72)
+      player.rig.group.rotation.z = previewYaw ?? (-0.89 + 0.12 * Math.sin(time * 0.72))
       player.rig.pose(player.rig.idle, (time * 30) % player.length, t)
     } else if (mode === 'play') {
       advanceCombat(t)
@@ -1981,13 +2012,15 @@ function loop(ms) {
         hud()
       }
     }
-    drawGrounded(rival ? [player.rig, rival.rig] : [player.rig], () =>
-      render(
+    drawGrounded(
+      rival ? [player.rig, rival.rig] : [player.rig],
+      () => render(
         time,
         mode === 'home' ? 0 : cameraYaw,
         mode === 'home' ? 0.044 : cameraPitch,
         mode === 'home',
       ),
+      t,
     )
   }
   requestAnimationFrame(loop)

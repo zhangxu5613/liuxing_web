@@ -294,6 +294,18 @@ export class Directions {
     this.first = this.hop = this.step = ''
     this.released = false
   }
+  beginJump(t: number, weapon: number) {
+    // W and Space can straddle a tick on a dagger WS input. Carry only
+    // a recent, unspent prefix of a multi-key air move, never the hop.
+    const first = this.seq.slice(-1)
+    const at = this.last
+    this.clear()
+    if (first && t - at <= doubleTapMs &&
+        skies[weapon]?.some(([seq]) => seq.length > 1 && seq.startsWith(first))) {
+      this.seq = first
+      this.last = at
+    }
+  }
   push(c: string, t: number) {
     const pair = c === this.first && this.released && t - this.last <= doubleTapMs
     this.first = pair ? '' : c

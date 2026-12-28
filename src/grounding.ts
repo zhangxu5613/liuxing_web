@@ -1,3 +1,4 @@
+import { costumeScale } from './costume'
 import {
   MathUtils,
   Quaternion,
@@ -107,26 +108,36 @@ function alignProne(r: Rig) {
 
 // Move body, attachments and held weapons together for this draw only.
 // Animation snapshots, hits and rollback retain the simulation transforms.
-export function drawGrounded(rigs: Rig[], draw: () => void) {
-  const changes: { rig: Rig; z: number; rotation?: Euler }[] = []
+export function drawGrounded(rigs: Rig[], draw: () => void, elapsed = 0) {
+  const changes: { rig: Rig; z: number; scale: number; rotation?: Euler }[] = []
   try {
     for (const rig of rigs) {
       if (!rig.mesh.visible) continue
       const group = rig.group
-      const rotation = alignProne(rig)
+      const scale = rig.mesh.scale.x
+      const previous = { rig, z: group.position.z, scale, rotation: undefined as Euler | undefined }
+      if (rig.costume) {
+        changes.push(previous)
+        rig.mesh.scale.setScalar(scale * costumeScale)
+        group.updateMatrixWorld(true)
+      }
+      previous.rotation = alignProne(rig)
+      if (elapsed > 0) rig.motion?.advance(elapsed)
       const dz = groundLift(rig.costume ?? rig.mesh)
-      if (!rotation && !dz) continue
-      changes.push({ rig, z: group.position.z, rotation })
+      if (!previous.rotation && !dz) continue
+      if (!rig.costume) changes.push(previous)
       group.position.z += dz
       group.updateMatrixWorld(true)
     }
     draw()
   } finally {
-    for (const { rig, z, rotation } of changes) {
+    for (const { rig, z, rotation, scale } of changes) {
+      if (rig.costume) rig.mesh.scale.setScalar(scale)
       rig.group.position.z = z
       if (rotation) rig.group.rotation.copy(rotation)
       rig.group.updateMatrixWorld(true)
       rig.mesh.skeleton.update()
+      rig.motion?.skeleton.update()
     }
   }
 }

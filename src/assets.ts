@@ -1,3 +1,4 @@
+import { CostumeMotion } from './costume'
 import { refineSkin, curvedSkin } from './refine'
 import * as T from 'three'
 const headless = typeof document === 'undefined'
@@ -58,7 +59,7 @@ function extendTrack(track: Float32Array, [prefix, suffix]: string[]) {
 // starts in 1.07. The hosted menu can change selection while loading.
 export function selectEdition(next: Edition) {
   edition = next
-  protocol = next.replace('.', '') + '-duel-23'
+  protocol = next.replace('.', '') + '-duel-24'
   if (!data.editions) return
   if (!original) {
     original = data.moves
@@ -285,6 +286,7 @@ function costumeSkin(pack) {
 }
 export class Rig {
   costume?: T.SkinnedMesh
+  motion?: CostumeMotion
   group = new T.Group()
   bones: T.Bone[] = []
   mesh: T.SkinnedMesh
@@ -335,7 +337,9 @@ export class Rig {
         .setUsage(T.DynamicDrawUsage))
       this.costume = new T.SkinnedMesh(skin, material)
       this.costume.frustumCulled = false
-      this.costume.bind(this.mesh.skeleton, this.mesh.bindMatrix)
+      if (m.costume.springs)
+        this.motion = new CostumeMotion(this.bones, m.costume.springs)
+      this.costume.bind(this.motion?.skeleton ?? this.mesh.skeleton, this.mesh.bindMatrix)
       this.mesh.add(this.costume)
     }
     this.bones[17].add(this.leftSocket)
@@ -444,6 +448,7 @@ export class Rig {
   }
   dispose() {
     this.group.removeFromParent()
+    this.motion?.skeleton.dispose()
     this.costume?.geometry.dispose()
     this.mesh.skeleton.dispose()
   }

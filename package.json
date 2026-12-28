@@ -11,6 +11,8 @@
     "check": "tsc --noEmit",
     "test:editions": "node tools/editions.mjs",
     "test:107": "METEOR_EDITION=1.07 node tools/ninja-input.mjs && METEOR_EDITION=1.07 node tools/jumps.mjs && METEOR_EDITION=1.07 node tools/arsenal.mjs && METEOR_EDITION=1.07 node tools/quick-air.mjs && METEOR_EDITION=1.07 node tools/combo-input.mjs && METEOR_EDITION=1.07 node tools/all-combos.mjs && METEOR_EDITION=1.07 node tools/rollback.mjs",
+    "test:takeoff": "node tools/takeoff.mjs && METEOR_EDITION=1.07 node tools/takeoff.mjs",
+    "test:costume": "node tools/costume.mjs",
     "test:quick-air": "node tools/quick-air.mjs",
     "test:pace": "node tools/pace.mjs",
     "test:keys": "node tools/vm907/keys.mjs",

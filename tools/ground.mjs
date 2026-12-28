@@ -32,8 +32,11 @@ for (let actor = 0; actor < rows.length; actor++) {
       if (b.prone) {
         assert(b.rig.group.position.z > before[5].elements[14])
         // Even this landing point has a slight cross slope. Compare
-        // against the full rigid transform, including the tilt.
-        const delta = b.rig.group.matrixWorld.clone().multiply(before[5].clone().invert())
+        // against the tilt and the uniform, render-only costume scale.
+        const model = b.rig.mesh
+        const scale = b.rig.costume ? 32.87 / 42 : 1
+        assert.deepEqual(model.scale.toArray(), [scale, scale, scale])
+        const delta = model.matrixWorld.clone().multiply(before[5].clone().invert())
         for (let i = 6; i < nodes.length; i++) {
           const expected = before[i].clone().premultiply(delta)
           assert(

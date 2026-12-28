@@ -70,7 +70,24 @@ for i in range(len(rig)):
     if i in markers: attach[i]=i
     if i not in attach: attach[i]=attach[rig[i][0]]
 bind = np.zeros_like(xyz)
-weight = np.zeros((n,30))
+# Keep the spring chains in the user's upgraded viewer separate from the
+# thirty animated gameplay bones. Children inherit their nearest live joint.
+chains = [(6,6),(95,3),(150,8),(104,4),(83,3),(20,2),(36,2)]
+active = {99,101,103,161} | {i+j for i,count in chains for j in range(count)}
+index = {joint:30+i for i,joint in enumerate(sorted(active))}
+springs = []
+owner = {}
+for i in range(len(rig)):
+    parent = rig[i][0]
+    if i in active:
+        p = attach[i]
+        # Retarget base and free end with the same basis as the cloth.
+        basis_i = basis.get(p,.16*np.eye(3))
+        pivot = target[markers[p]] + basis_i @ (source[i]-source[p])
+        axis = basis_i @ (source[i+1]-source[i]) if i < 161 else np.zeros(3)
+        springs.append([i,index.get(parent,markers[p]),*pivot,*axis])
+    owner[i] = index.get(i,owner.get(parent)) if i not in markers else None
+weight = np.zeros((n,30+len(springs)))
 for i in range(len(rig)):
     rows, slots = np.nonzero((joints[:,:4]==i)&(joints[:,4:]>0))
     if not len(rows):continue
@@ -78,7 +95,7 @@ for i in range(len(rig)):
     dest=markers[p]
     f=joints[rows,slots+4]/255
     bind[rows]+=f[:,None]*((xyz[rows]-source[p])@basis.get(p,.16*np.eye(3)).T+target[dest])
-    weight[rows,digits.get(i,dest)]+=f
+    weight[rows,owner[i] if owner[i] is not None else digits.get(i,dest)]+=f
 assert np.allclose(weight.sum(axis=1),1,atol=.01)
 bind/=weight.sum(axis=1)[:,None]
 bones=np.argsort(-weight,axis=1)[:,:4]
@@ -90,7 +107,7 @@ def packed(a,dtype):
 # contact surface when the actor lies on the back.
 loose = np.isin(joints[:,0], [*range(95,99),*range(113,117),*range(149,162)])
 loose |= ((joints[:,0]==47)|(joints[:,0]==51)|(joints[:,0]==109)) & (xyz[:,1]>11)
-out=dict(position=packed(bind,'<f'),uv=packed(uv,'<f'),index=packed(tri,'<u4'),
+out=dict(springs=springs,position=packed(bind,'<f'),uv=packed(uv,'<f'),index=packed(tri,'<u4'),
          loose=packed(loose, 'u1'),
          bones=packed(bones,'u1'),weights=packed(np.round(weights*255),'u1'))
 (assets/'nezha.json').write_text(json.dumps(dict(mesh=out,texture='data:image/webp;base64,'+

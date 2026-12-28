@@ -311,6 +311,19 @@ nav small {
   letter-spacing: 1px;
   color: var(--gold);
 }
+#turntable {
+  position: absolute;
+  left: 71%;
+  top: 16%;
+  height: 65%;
+  width: min(53vh, 51vw);
+  transform: translateX(-50%);
+  touch-action: none;
+  cursor: grab;
+}
+#turntable:active {
+  cursor: grabbing;
+}
 #hero {
   position: absolute;
   bottom: 10%;

@@ -315,6 +315,7 @@ export class Fighter {
   private lateralStep = false
   private closeWhirlwind = false
   private verticalJumpAttack = false
+  private guidedAscent = false
   private plantedKick = false
   private recoil = 0
   groundedAirAttack = false
@@ -737,6 +738,12 @@ export class Fighter {
     if (!this.free) this.hold = 0
     this.id = id
     this.groundedAirAttack = false
+    // Brief direction taps can produce horizontal drift even when the
+    // jump starts from rest. Keep that momentum, without applying the
+    // full free-jump ascent a second time over a tracked vertical move.
+    this.guidedAscent = state === 'attack' && !this.liftChain &&
+      this.jumps > 0 && this.vz >= 0 && this.drift.lengthSq() <= 88 ** 2 &&
+      [228, 235, 282, 298, 318, 410, 446, 465].includes(id)
     this.verticalJumpAttack = state === 'attack' && this.jumps > 0 && this.drift.lengthSq() < 1
     this.closePlant = false
     this.plantedKick = false
@@ -1223,9 +1230,17 @@ export class Fighter {
       // All four shifts translate on AMB keys 4–11. The VM shows
       // gravity during this travel, with a pause on either side.
       const shiftPause = shifting && (this.f < 4 - 1e-6 || this.f >= 11 - 1e-6)
+      // 298 dips for the first seven keys, then turns upward. A low
+      // takeoff clips that dip at the floor without losing the rise.
+      const windup = this.guidedAscent &&
+        ((this.id === 298 && this.f < 7) || (this.id === 228 && this.f < 11))
       if (aerial) {
         const next = trackedFrame(this.clip, this.clipTime(this.time + dt))
-        this.jump += baseAt(this.clip, next).z - baseAt(this.clip, this.f).z
+        const dz = baseAt(this.clip, next).z - baseAt(this.clip, this.f).z
+        // The 9.07.16 launch-frame 298 peaks 10–12 units above the
+        // ground. Its authored trough-to-crest is about 15 units.
+        this.jump += this.guidedAscent && this.id === 298 && dz > 0 ? dz * 0.8 : dz
+        if (windup) this.jump = Math.max(0, this.jump)
       }
       const air = rules.jump
       // Vertical-jump traces keep the captured arc during these swings.
@@ -1241,7 +1256,7 @@ export class Fighter {
           ? this.clip.start + this.f < this.clip.hits[0][0]
           : this.id === 260 || this.id === 405)
       const suspended =
-        ((this.liftChain &&
+        (this.guidedAscent || (this.liftChain &&
           [245, 246, 247, 465, 479].includes(this.id) &&
           this.time + 1e-8 >= this.blendSeconds) ||
           (aerial &&
@@ -1264,9 +1279,11 @@ export class Fighter {
         this.move(this.drift.clone().multiplyScalar(dt))
       // The 60 Hz integrator overshoots both 9.07 jump peaks. Fit the
       // free-flight displacement to the measured 39 / 71 unit arcs.
-      const freeFlight = this.state === 'air' || this.id === 36
+      // Dagger dives keep the same arc until the downward motion starts.
+      const diving = aerial && (this.id === 252 || this.id === 256 || this.id === 559)
+      const freeFlight = this.state === 'air' || this.id === 36 || diving
       this.jump += dt * (this.vz - (freeFlight ? 11.8 : 0))
-      if (this.jump <= 0) {
+      if (this.jump <= 0 && !windup) {
         this.vz = this.jump = this.jumps = 0
         landed = this.state === 'air'
         this.drift.set(0, 0, 0)
@@ -1788,7 +1805,7 @@ export class Fighter {
     }
     const guard = this.wi >= 0 && input.guard && !this.jumps
     const hop = input.hop ? 'WDAS'.indexOf(input.hop) : -1
-    if (hop >= 0 && !cmd && !guard && !this.jumps) {
+    if (hop >= 0 && !cmd && !guard && !this.jumps && !this.hold) {
       this.face = aim
       this.start('hop', rules.hops[this.wi < 0 ? 7 : this.wi][hop])
       return
