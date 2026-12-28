@@ -44,6 +44,7 @@ const pushSpeed = 23
 // Fractional horizontal speed loss per second during jump attacks, estimated
 // from the first four airborne snapshots of each pose in tools/motion907.py.
 const airAttackDrag = 0.2
+const airKick = (id: number) => id === 338 || id === 458
 // Median peak of the grounded 100 reaction in 9.07 snapshots, by attacker
 // pose. See tools/replay_chains.py. Compound spins without enough samples
 // retain their own AMB lift. 118 is the recovery, not the start of gravity.
@@ -232,6 +233,15 @@ function baseAt(clip, t: number) {
     .fromArray(clip.frames, i * 140 + 137)
     .lerp(new V().fromArray(clip.frames, j * 140 + 137), k - i)
 }
+// 465 has a -60 floor marker at key 14. It cannot be used as a
+// vertical translation. The standing-jump traces rise for 0.2–0.25 s,
+// then descend at the rate of keys 9–12 and accelerate into landing.
+function ninjaDiveHeight(clip, t: number) {
+  const rise = (baseAt(clip, 9).z - baseAt(clip, 0).z) / 0.3
+  const fall = (baseAt(clip, 9).z - baseAt(clip, 12).z) / 0.1
+  const down = Math.max(0, t - 0.22)
+  return Math.min(t, 0.22) * rise - down * (fall + Math.max(0, down - 0.1) * 240)
+}
 // The 471 → 479 handoff is 46 units above takeoff in 720 MRC tracks.
 // Apply the same scale throughout the ascent, even when no follow-up is queued.
 function riseHeight(id: number, frame: number) {
@@ -368,6 +378,7 @@ export class Fighter {
   span = 0
   roll = new V()
   runSpeed = 0
+  runContact = false
   cool = 0
   hits = new Set()
   // A single confirmed transition belongs only to this pose and this window.
@@ -595,6 +606,7 @@ export class Fighter {
   reset(x, y, face) {
     this.p.set(x, y, floor(x, y))
     this.previousPosition.copy(this.p)
+    this.runContact = false
     this.face = face
     this.buffs.clear()
     this.rig.mesh.visible = this.rig.blade.visible = this.rig.leftBlade.visible = true
@@ -1029,7 +1041,8 @@ export class Fighter {
     // rising or falling from an uppercut, keep pushing on the near side.
     this.chaseLift = id === 292 && (other.id === 100 || other.id === 118)
     this.lateralStep = lateralLink || (!linked && (id === 237 || id === 238) && distance >= 22)
-    this.closePlant = id === 282 && !linked && this.verticalJumpAttack && distance < 31
+    this.closePlant = id === 282 && !linked && distance < 31 &&
+      (this.verticalJumpAttack || (edition === '9.07' && this.guidedAscent))
     this.plantedKick = edition === '9.07' && id === 249 && linked && distance >= 27
     this.closePass = !linked && id === 309 && distance < 28
     this.closeWhirlwind = edition === '9.07' && id === 374 && distance < 28
@@ -1144,6 +1157,7 @@ export class Fighter {
     const shiftHeld = this.shiftWindow > 0
     if (!input.jumpHeld) this.jumpAfterShift = false
     if (input.jumpAttack && !this.jumps) cmd = takeoffStrike ? 'jump' : ''
+    if (this.hold && input.hop && !cmd && !input.guard) this.hold = 0
     let high = false
     let chargeTime = 0
     // The key-up handler launches a short jump. A sustained press
@@ -1236,7 +1250,21 @@ export class Fighter {
         ((this.id === 298 && this.f < 7) || (this.id === 228 && this.f < 11))
       if (aerial) {
         const next = trackedFrame(this.clip, this.clipTime(this.time + dt))
-        const dz = baseAt(this.clip, next).z - baseAt(this.clip, this.f).z
+        let dz = baseAt(this.clip, next).z - baseAt(this.clip, this.f).z
+        if (edition === '9.07' && !this.linkedEntry) {
+          // The kick animation runs at 2x. In 9.07 the root only
+          // gains about 1.3 units by the first active key.
+          if (airKick(this.id)) dz *= 0.5
+          if (this.id === 465 && this.guidedAscent)
+            dz = ninjaDiveHeight(this.clip, this.time + dt) - ninjaDiveHeight(this.clip, this.time)
+        }
+        if (edition === '9.07' && windup && this.id === 228) dz = Math.max(0, dz)
+        // The actor is already descending during the three stationary
+        // blend keys of 虎出栅. Sample the descending AMB track from key 3.
+        if (edition === '9.07' && this.id === 410 && this.guidedAscent) {
+          const root = 3 + this.time * 30
+          dz = baseAt(this.clip, root + dt * 30).z - baseAt(this.clip, root).z
+        }
         // The 9.07.16 launch-frame 298 peaks 10–12 units above the
         // ground. Its authored trough-to-crest is about 15 units.
         this.jump += this.guidedAscent && this.id === 298 && dz > 0 ? dz * 0.8 : dz
@@ -1249,7 +1277,7 @@ export class Fighter {
       // Never hold a dive (252/256/559) or extend a finished contact window.
       // Standing jump attacks in the original stop rising at the
       // strike. The kick resumes falling at its first active key.
-      const kick = this.id === 338 || this.id === 458
+      const kick = airKick(this.id)
       const stopAscent =
         this.vz >= 0 &&
         (kick
@@ -1553,6 +1581,8 @@ export class Fighter {
           let stop = 19
           if (edition === '9.07' && this.id === 269 && !this.linkedEntry) stop = 13
           else if (this.id === 252 && !this.linkedEntry) stop = 21
+          else if (edition === '9.07' && !this.linkedEntry &&
+            (this.id === 446 || (this.id === 465 && this.guidedAscent))) stop = 16
           else if (this.id === 359) stop = 27
           else if (this.id >= 352 && this.id <= 354)
             stop = edition === '9.07' && this.id !== 354 ? 30 : 18
@@ -1919,6 +1949,9 @@ export class Fighter {
             )
         }
       }
+    // A separate launcher or combo can have its own contact envelope.
+    const airStrike = edition === '9.07' && !this.liftChain && !this.linkedEntry &&
+      (airPose(this.id) || this.id === 342)
     // A change of POS interval is not an exit. Keep observing an
     // existing overlap until the weapon actually clears the target.
     const touching = () => this.sensor.touching || this.leftSensor.touching
@@ -1929,9 +1962,11 @@ export class Fighter {
       // target. The recorded contacts are single impacts on these paths.
       // 560/561 also sweep across adjacent triangles without clearing
       // the body. Require a separating plane before another entry.
-      const grazingCut = [299, 523, 560, 561].includes(this.id) ||
+      const grazingCut = airStrike || [299, 523, 560, 561].includes(this.id) ||
         (edition === '9.07' && (this.id === 234 || this.id === 418))
-      // Use the visible shaft for a plant and the linked backstroke.
+      // During a plunge the padded attack box can extend beyond the
+      // visible blade or fist. Use the model bounds on both hands.
+      const visibleOnly = airStrike && [342, 410, 478].includes(this.id)
       // The second 287 interval is the forward thrust (reaction 98).
       const shaftOnly = this.id === 282 || (this.id === 287 && this.linkedEntry && active === 0)
       const right = this.sensor.sweep(
@@ -1941,7 +1976,7 @@ export class Fighter {
         this.hilt,
         this.oldRotation,
         this.bladeRotation,
-        activeStrike && !shaftOnly,
+        activeStrike && !shaftOnly && !visibleOnly,
         grazingCut,
       )
       if (!this.rig.model.left) return right
@@ -1952,7 +1987,7 @@ export class Fighter {
         this.leftHilt,
         this.oldLeftRotation,
         this.leftRotation,
-        activeStrike,
+        activeStrike && !visibleOnly,
         grazingCut,
       )
       return {
@@ -1979,11 +2014,19 @@ export class Fighter {
     // limb capsules would otherwise inflate the whole swept volume.
     // In the 282 → 283 vault this can hit a target the foot clears.
     const narrow =
+      (airStrike && !airKick(this.id)) ||
       (this.plantedKick && other.state !== 'guard') ||
       other.state === 'down' ||
       other.state === 'feign' ||
       (canCut && (zones.includes(7) || zones.includes(3)))
-    const cut = canCut ? sweep() : null
+    let cut = canCut ? sweep() : null
+    // The 9.07 airborne gauntlet dive passes over an extended shin
+    // without connecting. Require the fist to reach the body column on
+    // a standing target. Keep the moving surface for fallen opponents.
+    if (airStrike && this.id === 410 && cut && other.free && !other.jumps) {
+      const p = cut.point ?? cut.overlap
+      if (p && Math.hypot(p.x - other.p.x, p.y - other.p.y) > bodyGap) cut = null
+    }
     if (!canCut) {
       this.sensor.reset()
       this.leftSensor.reset()
@@ -2033,12 +2076,18 @@ export class Fighter {
         if (!hit)
           for (const zone of zones) {
             if (typeof zone !== 'number') continue
-            const bone = this.rig.bones[zone]
-            const joint = new V().setFromMatrixPosition(bone.matrixWorld)
-            const parent = new V().setFromMatrixPosition(bone.parent.matrixWorld)
+            // A weapon and its gripping arm share the same striking surface.
+            if (airStrike && canCut && zone >= 15) continue
+            const sourceBone = this.rig.bones[zone]
+            const joint = new V().setFromMatrixPosition(sourceBone.matrixWorld)
+            const parent = new V().setFromMatrixPosition(sourceBone.parent.matrixWorld)
             // Use the narrower limb envelope during a fall. Weapon
             // sweeps and effect boxes still test the moving skin.
-            if (segmentDistance(joint, parent, p) <= radius + (narrow ? 2 : 5)) {
+            // The leading knee in a long stance protrudes well beyond
+            // the torso. Use its lower-leg radius for a landing cut.
+            const leg = bone === 4 || bone === 8
+            const targetRadius = airStrike && this.id === 342 && leg ? 3 : radius
+            if (segmentDistance(joint, parent, p) <= targetRadius + (narrow ? 2 : 5)) {
               hit = p
               break
             }
@@ -2438,6 +2487,15 @@ export function separate(a: Fighter, b: Fighter, probe?: Probe) {
   const fixed = probe === 'stationary-test-target'
   const axis = b.p.clone().sub(a.p).setZ(0)
   let d = axis.length()
+  // A forward run compresses the pair. In 24 stop-and-jump trials
+  // both fighters eased apart for ~0.7 s after W was released. Only
+  // restore spacing after an actual push, never on spawn or a hit.
+  const resting = (f: Fighter) => f.state === 'idle'
+  const running = a.state === 'run' || b.state === 'run'
+  const canRecover = !fixed && edition === '9.07' &&
+    (resting(a) || a.state === 'run') && (resting(b) || b.state === 'run')
+  const restoring = canRecover && !running && a.runContact && b.runContact && d < 23.95
+  if (!canRecover || (!restoring && !running)) a.runContact = b.runContact = false
   if (
     (Math.abs(a.jump - b.jump) >= 28 && a.id !== 356 && b.id !== 356) ||
     followsLaunch(a, b) ||
@@ -2493,8 +2551,11 @@ export function separate(a: Fighter, b: Fighter, probe?: Probe) {
               : drive
                 ? bodyGap + lean(a, axis, 1) + lean(b, axis, -1)
                 : bodyGap
-  const gap = clamp(previousGap, bodyGap, envelope)
+  const gap = restoring
+    ? Math.max(bodyGap, d + (24 - d) * (1 - Math.exp(-4 * dt)))
+    : clamp(previousGap, bodyGap, envelope)
   if (d >= gap) return
+  if (running && canRecover) a.runContact = b.runContact = true
   // A pole vault and a travelling spin can cross the target. Keep the
   // weapon collision active even when skipping horizontal body separation.
   if (

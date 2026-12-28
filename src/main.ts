@@ -169,18 +169,25 @@ let attackAt = Infinity
 let jumpUpAt = -Infinity
 function strike(at: number) {
   if (player.wi < 0) return
-  // A directional aerial command entered during jump wind-up commits
-  // the short jump immediately. A neutral click before release retains
-  // the native grounded attack. Held movement alone is not a fresh chord.
+  // 9.07 resolves a strike while Space is still down on the ground.
+  // Read the held state at the click, even when key-up shares its tick.
   const pending = (pressed === 'jump' || player.chargingJump) && player.free && !player.jumps
-  const takeoff = pending && (!keys.has('Space') ||
-    skies[player.wi].some(([seq]) => seq && directions.active(at).endsWith(seq)))
   const shiftJump = pressed === 'jump' && player.wi === 8 && player.jumps && keys.has('Space')
   if (pressed === 'jump') pressed = ''
   const held = [...keys]
     .filter((k) => /^Key[WASD]$/.test(k))
     .map((k) => k[3])
     .join('')
+  // When direction taps have ended and release and click have the
+  // same timestamp, the 9.07 ground command wins. A held direction,
+  // a neutral click or an ordered release then strike still lifts off.
+  const seq = directions.active(at)
+  const simultaneous = edition === '9.07' && !held && seq.length > 0 &&
+    directions.last < jumpUpAt && jumpUpAt === at
+  const earlyAir = edition === '1.07' && skies[player.wi].some(
+    ([pattern]) => pattern && seq.endsWith(pattern),
+  )
+  const takeoff = pending && (keys.has('Space') ? earlyAir : !simultaneous)
   const input = directions.take(
     at,
     held,
@@ -1265,9 +1272,13 @@ function control(through = Infinity) {
   pressed = ''
   const aim = yaw
   const guard = player.wi >= 0 && keys.has('Mouse2')
-  // Double taps during jump wind-up belong to the air command, not a ground hop.
+  // Dagger and ninja have matching ground and air double taps. In 9.07
+  // completing both presses before lift-off commits the ground step.
+  const charging = player.chargingJump || command === 'jump'
+  const groundStep = edition === '9.07' && (player.wi === 4 || player.wi === 8) &&
+    (keys.has('Space') || directions.last < jumpUpAt)
   const hop = directions.takeHop(
-    player.free && !player.jumps && !guard && !player.chargingJump && !jumpAttack && command !== 'jump',
+    player.free && !player.jumps && !guard && !jumpAttack && (!charging || groundStep),
   )
   // A late render can start a shift a step behind the physical click.
   // Credit an actual full-duration hold at the exit, without delaying
