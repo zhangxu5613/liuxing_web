@@ -4,26 +4,33 @@ import { data, names, weapons, duel, idle, scene } from './harness.mjs'
 import { owner, poses } from './inputs.mjs'
 
 const fixture = JSON.parse(readFileSync('tools/guard907.json'))
+const impact = JSON.parse(readFileSync('tools/impact907.json'))
 const { a, b, end } = duel(0, 0, 200)
 const pressed = { ...idle, guard: true, aim: Math.PI }
 const ms = (n) => Math.round((n * 1000) / 60)
 const stance = (id) => (id >= 103 && id <= 106 ? 'launch' : id >= 95 && id <= 99 ? 'down' : 'hurt')
 // This is a timing unit test, independent of contact geometry. Actual
 // hit, displacement, rage and transition tests run in all-combos.mjs.
-function duration(pose, value) {
+function duration(pose, value, window) {
   b.reset(0, 200, Math.PI)
-  b.start(stance(pose), pose, 30, 0, value)
-  let prone, land, rise
+  if (window == null) b.start(stance(pose), pose, 30, 0, value)
+  else a.applyHitReaction(b, window, pose, 1)
+  let prone, land, rise, suspended
   for (let t = 1; t < 600; t++) {
     b.tick(pressed, a)
     assert.ok(Number.isFinite(b.f + b.p.y + b.jump))
-    if (b.prone) prone ??= t
+    if (b.prone && !prone) {
+      prone = t
+      suspended = b.time
+    }
     if (b.id === 118) land ??= t
     if (b.state === 'rise') rise ??= t
     if (b.state === 'guard') {
       if (prone) {
         assert.ok(rise && rise > prone)
-        assert.equal(rise - prone, Math.round(value * 60) + 9)
+        // A launch may have spent part of the hold suspended in the air.
+        const remaining = Math.ceil((value - suspended) * 60 - 1e-6) + 9
+        assert.equal(rise - prone, Math.max(1, remaining))
       }
       assert.ok(!b.jumps)
       return { ticks: t, prone, land, rise }
@@ -33,12 +40,21 @@ function duration(pose, value) {
   assert.fail('No guard after ' + pose + ' ' + value)
 }
 const details = [],
+  rows = [],
+  lights = [],
   compare = [],
   observed = new Set()
 let windows = 0,
   directions = 0
 for (const pose of poses) {
   const c = data.moves[pose]
+  if (!c.hits.length) continue
+  if (a.wi !== owner(pose)) {
+    a.wi = owner(pose)
+    a.rig.equip(a.wi)
+  }
+  a.reset(0, 0, 0)
+  a.start('attack', pose)
   for (const [i, hit] of c.hits.entries()) {
     const value = hit[5]
     const row = [
@@ -46,23 +62,29 @@ for (const pose of poses) {
       (names[pose] || c.combat.sourceName || '动作') + ' ' + pose,
       hit[0] + '–' + hit[1],
       value,
+      hit[11],
     ]
+    const record = [...row]
     windows++
-    for (const id of hit.slice(6, 10)) {
-      const { ticks, prone, land, rise } = duration(id, value)
+    for (const raw of hit.slice(6, 10)) {
+      const id = raw || hit[2]
+      const { ticks, prone, land, rise } = duration(id, value, i)
       if (land) assert.ok(ticks > land)
       if (prone) assert.ok(ticks > rise)
       if (id <= 94) assert.ok(ticks >= 23)
       if (id === 109 && value === 3) assert.ok(ticks >= 210)
       observed.add(id)
       directions++
-      row.push(id + ' / ' + ticks)
+      row.push(id + ' / ' + ms(ticks) + ' / ' + ticks)
+      record.push(id, ms(ticks), ticks)
     }
+    rows.push(record)
     details.push('| ' + row.join(' | ') + ' |')
   }
 }
 assert.equal(directions, 1072)
 assert.equal(windows, 268)
+a.reset(0, 0, 0)
 for (const [type, id, value, n, mid] of fixture.rows) {
   const { ticks, prone, rise, land } = duration(type === 'rise' ? 103 : id, value)
   const elapsed = ms(type === 'rise' ? rise - prone : type === 'land' ? ticks - land : ticks)
@@ -104,17 +126,48 @@ b.tick(pressed, a)
 assert.equal(b.state, 'rise')
 end()
 
-// A hit at the last locked tick must resolve before held guard. The
-// same move later in its legal window can be blocked at the same range.
-for (const [w, earlyBlocked] of [
-  [1, true],
-  [2, false],
-  [3, false],
-  [4, false],
-  [7, true],
-  [8, true],
-]) {
-  for (const phase of [0, 0.8]) {
+// From the first HP decrease, hold guard until it takes effect. A
+// second contact resets the clock, so measure from the last HP change.
+const short = []
+for (const [w, weapon] of weapons.entries()) {
+  const { a, b, step, end } = duel(0, w, 24)
+  let last, count = 0, guard
+  for (let frame = 0; frame < 180; frame++) {
+    const hp = b.hpUnits
+    step(frame ? '' : 'light', last == null ? idle : pressed, false)
+    if (b.hpUnits < hp) {
+      last = frame
+      count++
+    }
+    if (b.state === 'guard') {
+      guard = frame
+      break
+    }
+  }
+  const ticks = guard - last
+  assert.equal(ticks, [31, 31, 40, 31, 31, 46, 31, 31, 31][w], weapon.name)
+  if (ticks === 31) short.push(ms(ticks))
+  lights.push([weapon.name, weapon.light[0], count, ms(ticks), ticks])
+  end()
+}
+// Keep both clocks. Snapshots start on a visible pose, live play on
+// the HP debit. Exclude sparse samples when checking the guard median.
+const dense = impact.guard.filter(([attack, id, value, total, , n, last]) => {
+  assert.ok(data.moves[attack].hits.some((h) => h[5] === value && h.slice(6, 10).includes(id)))
+  return total <= 65 * n && last <= 65
+})
+const times = dense.map((r) => r[3]).sort((a, b) => a - b)
+const median = (times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2
+assert.ok(times.length >= 20 && short.length === 7)
+for (const t of short) {
+  assert.ok(Math.abs(t - median) <= ms(1))
+  assert.ok(Math.abs(t - impact.idle.median) <= ms(1))
+}
+
+// Early links beat a held guard. Later links in the same legal input
+// window can still be blocked without changing either attack's speed.
+for (const w of [1, 2, 3, 4, 7, 8]) {
+  for (const phase of [0, 0.8, 1]) {
     const { a, b, step, end } = duel(0, w, 24)
     let sent = false,
       guardAt,
@@ -140,13 +193,19 @@ for (const [w, earlyBlocked] of [
       weapons[w].light.slice(0, 2),
     )
     assert.equal(contacts[0].blocked, false)
-    assert.equal(contacts[1].blocked, earlyBlocked || phase > 0)
-    if (contacts[1].blocked) assert.ok(guardAt <= contacts[1].frame)
-    else assert.equal(guardAt, undefined)
-    if (w === 8 && phase === 0) {
+    assert.equal(contacts[1].blocked, phase === 1 || (phase === 0.8 && w !== 8))
+    if (contacts[1].blocked) {
+      assert.equal(guardAt - contacts[0].frame, w === 2 ? 40 : 31)
+      assert.ok(guardAt <= contacts[1].frame)
+    } else assert.equal(guardAt, undefined)
+    if (w === 8) {
       const ref = fixture.blocked.find(([i, j]) => i === 461 && j === 462)
-      assert.ok(Math.abs(ms(guardAt - contacts[0].frame) - ref[3]) <= 50)
-      assert.ok(Math.abs(ms(contacts[1].frame - contacts[0].frame) - ref[4]) <= 50)
+      if (phase === 0) {
+        assert.ok(Math.abs(ms(duration(90, 0).ticks) - ref[3]) <= 50)
+        assert.ok(Math.abs(ms(contacts[1].frame - contacts[0].frame) - ref[4]) <= 50)
+      }
+      if (phase === 1)
+        assert.ok(Math.abs(ms(contacts[1].frame - guardAt) - (ref[4] - ref[3])) <= 50)
     }
     end()
   }
@@ -162,11 +221,40 @@ console.log(
   compare.length,
   'replay groups',
 )
+console.log(lights.length, 'light attacks, 18 link timings, native guard median', median, 'ms')
+const csv = process.argv.find((x) => x.startsWith('--csv='))
+if (csv) {
+  const header = ['武器', '动作及编号', '原始攻击帧', 'TargetValue', 'DefenseValue',
+    ...['正面', '背面', '左侧', '右侧'].flatMap((d) =>
+      [d + '受击动作', d + '可防御毫秒', d + '可防御帧数'])]
+  const quote = (v) => '"' + String(v).replaceAll('"', '""') + '"'
+  writeFileSync(csv.slice(6), '\ufeff' + [header, ...rows].map((r) => r.map(quote).join(',')).join('\r\n'))
+}
 if (process.argv.includes('--report')) {
   const report = [
     '# 9.07 受击到防御的时间',
     '',
-    '## 回放对照',
+    '## 从扣血到可以防御',
+    '',
+    '从原版 PModel/P0.POS 的 Attack 段读取 TargetValue 和前后左右四个 TargetPose。TargetValue 是受击动作的计时参数，取 0 仍要播放受击动作。DefenseValue 用于已经成功格挡时的恢复。实际可防御时间还受动作速度、循环、过渡、落地和起身影响。',
+    '',
+    '以下为网页版 9.07 的模拟结果。双方初距 24，第一击前不防御，扣血后的下一帧开始持续按防御。每次重新受击都会重置计时，表中从最后一次扣血算到首次防御。训练模式电脑的按键反应时间另计。',
+    '',
+    '| 武器 | 平 A 起手编号 | 扣血次数 | 最早可防御（毫秒） | 帧数（60 Hz） |',
+    '|---|---:|---:|---:|---:|',
+    ...lights.map((r) => '| ' + r.join(' | ') + ' |'),
+    '',
+    '## 原版 9.07.16 对照',
+    '',
+    '受击动作 90–94、TargetValue 不超过 0.2 时，历史 ' + impact.idle.count +
+      ' 段未再次中招的记录，从扣血到待机的中位数为 ' + impact.idle.median +
+      ' 毫秒。本次扣血后 50 毫秒内按防御且中途未再受击的 ' + impact.guard.length +
+      ' 段中，取平均采样间隔和末次间隔都不超过 65 毫秒的 ' + dense.length +
+      ' 段，从扣血到防御的中位数为 ' + median + ' 毫秒。见 [实测记录](tools/impact907.json)。',
+    '',
+    '按上述数据估算，网页版在 90–94 受击动作的基础上保留约 100 毫秒过渡。该估算也用于同组较长的受击动作。相同动作受出招时机和采样误差影响，表内数值不能视作原版逐招固定时长。',
+    '',
+    '## 从可见受击动作开始的回放对照',
     '',
     'tools/guard907.py 从 ' +
       fixture.files +
@@ -203,10 +291,10 @@ if (process.argv.includes('--report')) {
     '',
     '## 每个攻击窗口的最早防御帧',
     '',
-    '逐个读取 P0.POS 的攻击窗口，独立触发正常受击状态，从下一帧持续按防御。每格为受击动作编号 / 首次进入防御的模拟帧数，每秒 60 帧，含击飞、倒地等待和起身时间。表中假设受击后未再次中招，不含格挡、死亡、大招霸体、空中受击或特效额外悬停。TargetValue 为原包参数，单位秒。实际出招与连续碰撞另见[连招验证](九武器连招验证.md)。',
+    '每格为 **受击动作编号 / 毫秒 / 帧数**。逐个触发攻击窗口对应的受击逻辑，受击者从站立状态扣血，下一帧起持续按防御。时间含击飞、倒地和起身。单独计算每次接触，不含后续命中、预先格挡、空中受击、死亡和特定距离的额外效果。连续碰撞另见[连招验证](九武器连招验证.md)。',
     '',
-    '| 武器 | 动作 | 原始攻击帧 | TargetValue | 正面 | 背面 | 左侧 | 右侧 |',
-    '|---|---|---|---:|---|---|---|---|',
+    '| 武器 | 动作 | 原始攻击帧 | TargetValue | DefenseValue | 正面 | 背面 | 左侧 | 右侧 |',
+    '|---|---|---|---:|---:|---|---|---|---|',
     ...details,
     '',
   ]

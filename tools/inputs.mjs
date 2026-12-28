@@ -1,4 +1,8 @@
 import { data, Directions, books, weapons, entry } from './harness.mjs'
+// Sword and knuckle starters must still be airborne at their exit.
+// Use the rise for their links and the descent for isolated attacks.
+export const airInputTick = (opener, linking) =>
+  linking && [260, 405].includes(opener) ? 13 : 27
 export const poses = Object.keys(data.moves)
   .map(Number)
   .filter((id) => data.moves[id].combat)

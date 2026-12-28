@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { data, duel, idle, V, scene, entry, costs, names } from './harness.mjs'
-import { owner, keysFor, press } from './inputs.mjs'
+import { airInputTick, owner, keysFor, press } from './inputs.mjs'
 
 const old = JSON.parse(fs.readFileSync(new URL('misses.json', import.meta.url)))
 const additional = JSON.parse(fs.readFileSync(new URL('additional.json', import.meta.url)))
@@ -78,7 +78,8 @@ function route(from, to, d, phase = 0, actor = 0, defense = 'idle', prefix = nul
   }
   if (jump) {
     tick('jump')
-    for (let i = 0; i < 26; i++) tick('')
+    const delay = airInputTick(path[0], true)
+    for (let i = 1; i < delay; i++) tick('')
   }
   tick(press(wi, keysFor(wi, path[0]), 0, jump))
   assert.equal(a.id, path[0], label)

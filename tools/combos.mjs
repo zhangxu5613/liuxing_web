@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import { data, Directions, duel, books, weapons, names, costs, entry, idle, scene } from './harness.mjs'
 
-import { owner, poses, keysFor, press } from './inputs.mjs'
+import { airInputTick, owner, poses, keysFor, press } from './inputs.mjs'
 export { owner, poses, keysFor, press }
 const out = [
   '# 刀、枪、剑的连招表',
@@ -65,7 +65,10 @@ function enterSource(wi, from, target, a, tick) {
   const aerial = [260, 282, 298].includes(opening)
   if (aerial) {
     tick('jump')
-    for (let n = 0; n < 26; n++) tick('')
+    // Match combo-lab's rising sword route. Starting during descent
+    // would test touchdown instead of the NextPose window.
+    const delay = airInputTick(opening, true)
+    for (let n = 1; n < delay; n++) tick('')
   }
   tick(press(wi, keysFor(wi, opening), 0, aerial))
   assert.equal(a.id, opening, label)
@@ -230,6 +233,10 @@ function trial(wi, from, seq, target, d, mode, actor = 0, phase = 0.5, fullStart
 function reject(wi, from, seq, target) {
   const { a, step, end } = duel(0, wi)
   a.rage = 100
+  if (from === 260 || from === 261) {
+    step('jump')
+    for (let t = 1; t < airInputTick(260, true); t++) step('')
+  }
   step('@' + from)
   const [lo, hi] = a.clip.chain[0]
   a.rage = 100
@@ -238,7 +245,10 @@ function reject(wi, from, seq, target) {
   // Early, late and repeated invalid presses, including the last recovery tick.
   for (let t = 0; t < 600 && a.id === from; t++) {
     const f = absolute(a)
-    const outside = f < lo || f >= hi + 1
+    // The last key can remain visible while waiting for the floor.
+    // A strike after landing cannot use an airborne branch either.
+    const landed = (from === 260 || from === 261) && !a.jumps
+    const outside = f < lo || f >= hi + 1 || landed || a.time + 1e-8 >= a.span
     if (f >= hi + 1) tooLate = true
     assert.equal(Boolean(a.linkWindow), !outside, 'window ' + from)
     step(outside ? cmd : '')
@@ -274,6 +284,12 @@ for (const wi of [2, 1, 0]) {
     const [start, end] = clip.chain[0]
     const probe = duel(0, wi)
     probe.a.start('attack', from)
+    if (probe.a.groundedAirAttack) {
+      probe.a.f = start - clip.start
+      assert.ok(!probe.a.linkWindow, 'grounded ' + from)
+      probe.a.jumps = 1
+      probe.a.jump = 1
+    }
     for (const [frame, valid] of [
       [start - 1, false],
       [start, true],

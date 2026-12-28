@@ -13,7 +13,7 @@ import {
   edition,
   V,
 } from './harness.mjs'
-import { owner, poses } from './inputs.mjs'
+import { airInputTick, owner, poses } from './inputs.mjs'
 
 // Independently invert the original ACT groups instead of calling the game's
 // chainTarget. Each row represents an attack button, not an injected pose.
@@ -122,7 +122,7 @@ const failed = []
 // On the descent, sword and knuckle openers land before their exit.
 // Test their links on the rise. Keep frame 27 for single-hit measurements.
 export function jumpDelay(row) {
-  return row.next && [260, 405].includes(row.route[0].id) ? 13 : 27
+  return airInputTick(row.route[0].id, row.next)
 }
 function run(row, d, phase, defend, delay = jumpDelay(row), approach = false, trace = false, take = null) {
   const { w, id, next, limited } = row

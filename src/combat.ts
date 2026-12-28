@@ -332,6 +332,7 @@ export class Fighter {
   private guidedAscent = false
   private plantedKick = false
   private recoil = 0
+  private daggerGap = 0
   private closePlant = false
   chaseLift = false
   closePass = false
@@ -801,7 +802,15 @@ export class Fighter {
       this.span = reactionBlend + this.recoveryTrack.seconds
       // The shortest 90–94 reactions return to guard at 395–398 ms
       // in 2,475 replay samples. Keep the final key for a full tick.
-      if (id >= 90 && id <= 94 && targetValue <= 0.2) this.span += dt
+      if (id >= 90 && id <= 94) {
+        if (targetValue <= 0.2) this.span += dt
+        // MRC measures the visible reaction. An actual HP debit precedes
+        // that pose. Across 578 short-stun 9.07 trials the median from
+        // damage to idle was 511 ms. Densely sampled guard trials gave
+        // ~520 ms to guard, including the transition back out.
+        // Keep the measured root push and hold the last key through exit.
+        if (source && edition === '9.07') this.span += reactionBlend
+      }
     }
     this.closeWave = false
     this.sphereReadyAt = -Infinity
@@ -1050,6 +1059,7 @@ export class Fighter {
     // rising or falling from an uppercut, keep pushing on the near side.
     this.chaseLift = id === 292 && (other.id === 100 || other.id === 118)
     this.lateralStep = lateralLink || (!linked && (id === 237 || id === 238) && distance >= 22)
+    this.daggerGap = id === 255 ? distance : 0
     this.closePlant = id === 282 && !linked && distance < 31 &&
       (this.verticalJumpAttack || (edition === '9.07' && this.guidedAscent))
     this.plantedKick = edition === '9.07' && id === 249 && linked && distance >= 27
@@ -1408,6 +1418,13 @@ export class Fighter {
         const heading = angle(other.p.clone().sub(this.p))
         if (Math.abs(diff(heading, this.face)) < 1.15) this.face = heading
       }
+      // The retreat ends at AMB key 10. Track a walking target only
+      // during that retreat. Commit to the pass before the sideways step.
+      if (edition === '9.07' && this.id === 255 && this.locked && !this.linkedEntry &&
+          this.f <= 10 && other.state === 'move' && !other.jumps) {
+        const d = other.p.clone().sub(this.p)
+        this.face += clamp(diff(angle(d), this.face), -dt * 1.5, dt * 1.5)
+      }
       if (this.id === 313 && this.locked) {
         // The second clip begins with a planted wind-up. Spread the turn
         // across these stationary frames, before the next moving sweep.
@@ -1526,7 +1543,7 @@ export class Fighter {
       }
       // Approximate root-motion corrections from 9.07.16 source-to-link
       // median XY distances at a 24-unit spawn. The two lateral cuts
-      // travel 44–46 units from idle. Keep the original track for 255.
+      // travel 44–46 units from idle.
       // The 9.07 D+A pass backs up before crossing. Its path length
       // is not its displacement (33 forward and 20 right at rest).
       if (this.locked) {
@@ -1557,15 +1574,26 @@ export class Fighter {
         // exit instead of 49. Keep the linked attack's separate track.
         if (this.id === 472 && !this.linkedEntry) movement.multiplyScalar(0.7)
         if (this.id === 464) movement.multiplyScalar(0.55)
-        // Native locked D+A backs up by the same amount with or without
-        // the next command. Only the travelling cut diverges, from key
-        // ~14 until first contact. Integrate the extra stride prospectively
-        // so a late link cannot move the fighter retroactively.
+        // A standalone D+A retreats and then passes the opponent.
+        // At key 22 the tip sweeps ~13 units behind the root. Cap
+        // overshoot at two body gaps so the passing stab can graze
+        // the torso. Links into 255 skip the retreat
+        // and have their own measured, longer passing trajectory.
         if (this.id === 255 && !this.linkedEntry) {
           const stride = (f: number) => clamp((f - 14) / 8, 0, 1)
           const step = stride(this.f) - stride(previous)
-          movement.y -= step * (this.link ? 17 : 2)
-          movement.x -= step * (this.link ? 10 : 4)
+          if (step) {
+            const adjusted = edition === '9.07'
+            const travel = baseAt(this.clip, 0).y - baseAt(this.clip, 22).y + 2
+            const shorten = adjusted ? Math.max(0, travel - this.daggerGap - 2 * bodyGap) : 0
+            // A queued follow-up carries the pass farther. Leave room
+            // for it gradually, up to the full stride at ~28 units.
+            const carry = !this.link ? 0 : adjusted
+              ? T.MathUtils.smoothstep(this.daggerGap, 3 * bodyGap, 4 * bodyGap)
+              : 1
+            movement.y += step * (shorten - 2 - 15 * carry)
+            movement.x -= step * (4 + 6 * carry)
+          }
         }
         if (this.id === 467) movement.multiplyScalar(1.55)
       }
@@ -2197,7 +2225,7 @@ export class Fighter {
       this.pulseAt = this.time + period
     }
     this.hits.add(active)
-    const [, , fallback, push, pierce, stun, front, back, left, right, guardMove, guardHold] =
+    const [, , fallback, , pierce, , front, back, left, right, guardMove, guardHold] =
       this.clip.hits[active]
     // A vaulting body strike can already straddle the target on its
     // first active sample. Use the incoming trajectory in that overlap.
@@ -2249,7 +2277,49 @@ export class Fighter {
       const flash = other.clip.flash
       if (afterConfirm) afterConfirm.push(() => guardFlash(hit, flash))
       else guardFlash(hit, flash)
-    } else if ((!other.castingUltimate || result.lost > 0 || !other.hp) && pose >= 103 && pose <= 106) {
+    } else this.applyHitReaction(other, active, pose, result.lost, dummy)
+    // POS090 etc. describe the victim's flash and particles. W07BL
+    // chooses a different impact sound for staggers, falls and launches.
+    const impact = w === weapons[1] && !blocked ? data.fx.spearImpacts[pose] : undefined
+    if (impact && other.id === pose) {
+      other.poseFx = new PoseFx(other.rig, impact)
+      other.poseFx.update(0)
+    } else if (afterConfirm) afterConfirm.push(() => spark(hit, blocked))
+    else spark(hit, blocked)
+    this.emit(
+      'sound',
+      impact?.sound ??
+        'w' +
+          String(w.id).padStart(2, '0') +
+          (blocked ? 'grd0' + (1 + Math.floor(rand() * 3)) : 'hit01'),
+    )
+    this.emit('hit', {
+      other,
+      attackPose: this.id,
+      previousPose,
+      previousState,
+      window: active,
+      frame,
+      amount: result.lost / rules.hpScale,
+      rageLost: Math.max(0, priorRage - other.rage),
+      point: hit,
+      blocked,
+      spin,
+      breakGuard: guarding && !blocked,
+    })
+    // In 9.07 the instantaneous HP effect of 468 resolves on contact,
+    // including a successful parry. A miss still has the 469 fallback.
+    if (edition === '9.07' && this.id === 468) {
+      this.hp = 0
+      this.start('dead', 98, 25)
+    }
+  }
+  // Also used by the POS audit to measure a single unguarded contact
+  // with the same source-specific timing as a live hit.
+  applyHitReaction(other: Fighter, active: number, pose: number, lost: number, dummy = false) {
+    const [, , , push, , stun] = this.clip.hits[active]
+    const spin = this.id === 293
+    if ((!other.castingUltimate || lost > 0 || !other.hp) && pose >= 103 && pose <= 106) {
       // A horizontal launch can interrupt a vertical one. Keep the victim
       // at the contact height so the impact cannot teleport them to the floor.
       if ((other.id === 100 || other.id === 118) && other.jump > 0 && other.launchPeak) {
@@ -2292,7 +2362,7 @@ export class Fighter {
     } else if (!other.hp && !dummy) {
       other.start('dead', 98, 25)
       other.jump = other.jumps = other.vz = 0
-    } else if (result.lost > 0 || !other.castingUltimate) {
+    } else if (lost > 0 || !other.castingUltimate) {
       const knockdown = !dummy && pose >= 95 && pose <= 99
       if (knockdown) {
         // A midair knockdown keeps the victim at the contact height.
@@ -2332,10 +2402,6 @@ export class Fighter {
           if (this.wi === 0 && !this.tigerDraw) other.reactionLead = 0
           if (this.id === 276) other.reactionLead = 1 / 6
           if (this.id === 407 || this.id === 408) other.reactionLead = 0.15
-          // From the HP debit to standing idle, the three basic
-          // punches measured 534, 536 and 537 ms (151/22/37 runs).
-          if (edition === '9.07' && this.id >= 230 && this.id <= 232)
-            other.span += reactionBlend
         }
       }
       // The stance change displaces the receiver by ~36, not 30.
@@ -2351,41 +2417,6 @@ export class Fighter {
         if (this.id === 430 && !this.linkedEntry) other.reactionScale *= 1.1
         if (this.tigerDraw) other.reactionScale *= 1.23
       }
-    }
-    // POS090 etc. describe the victim's flash and particles. W07BL
-    // chooses a different impact sound for staggers, falls and launches.
-    const impact = w === weapons[1] && !blocked ? data.fx.spearImpacts[pose] : undefined
-    if (impact && other.id === pose) {
-      other.poseFx = new PoseFx(other.rig, impact)
-      other.poseFx.update(0)
-    } else if (afterConfirm) afterConfirm.push(() => spark(hit, blocked))
-    else spark(hit, blocked)
-    this.emit(
-      'sound',
-      impact?.sound ??
-        'w' +
-          String(w.id).padStart(2, '0') +
-          (blocked ? 'grd0' + (1 + Math.floor(rand() * 3)) : 'hit01'),
-    )
-    this.emit('hit', {
-      other,
-      attackPose: this.id,
-      previousPose,
-      previousState,
-      window: active,
-      frame,
-      amount: result.lost / rules.hpScale,
-      rageLost: Math.max(0, priorRage - other.rage),
-      point: hit,
-      blocked,
-      spin,
-      breakGuard: guarding && !blocked,
-    })
-    // In 9.07 the instantaneous HP effect of 468 resolves on contact,
-    // including a successful parry. A miss still has the 469 fallback.
-    if (edition === '9.07' && this.id === 468) {
-      this.hp = 0
-      this.start('dead', 98, 25)
     }
   }
   ai(other: Fighter, level: number): Input {
