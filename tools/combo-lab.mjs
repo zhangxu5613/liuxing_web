@@ -119,7 +119,12 @@ const fmtSeq = (s) =>
   s.auto ? '自动' : (s.air ? '空中' : '') + (s.seq || '') + (s.seq ? '+' : '') + '攻'
 const resolveLabel = (caseRow) => [caseRow.w, caseRow.f, caseRow.id, caseRow.next?.id].join('/')
 const failed = []
-function run(row, d, phase, defend, delay = 27, approach = false, trace = false, take = null) {
+// On the descent, sword and knuckle openers land before their exit.
+// Test their links on the rise. Keep frame 27 for single-hit measurements.
+export function jumpDelay(row) {
+  return row.next && [260, 405].includes(row.route[0].id) ? 13 : 27
+}
+function run(row, d, phase, defend, delay = jumpDelay(row), approach = false, trace = false, take = null) {
   const { w, id, next, limited } = row
   const { a, b, step, end } = duel(0, w, d)
   // The same-weapon VM trials started with no reserve for the knuckles.
@@ -391,6 +396,7 @@ function run(row, d, phase, defend, delay = 27, approach = false, trace = false,
       while (a.state === 'attack' && a.id === id) {
         const f = Math.floor(a.clip.start + a.branchKey + 1e-6)
         const valid =
+          !a.groundedAirAttack &&
           f >= lo &&
           f <= hi &&
           a.time + 1e-8 < a.span &&

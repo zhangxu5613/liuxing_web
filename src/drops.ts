@@ -10,6 +10,7 @@ type Drop = Throw & { end: Vector3; landing: number }
 // volume. A model in flight is not yet available to either one.
 const travel = 80.5
 const flight = 52
+const onGround = 10 * 60
 const radius = 16
 // Original arena rim path. A short jump rises about 40 units. The
 // centre of a weapon is above the head when walking, at chest height
@@ -58,7 +59,7 @@ export class DroppedWeapons {
   }
   get state() {
     const dropped = this.items.map(({ wi, end, landing }) =>
-      [wi, Math.round(end.x * 10), Math.round(end.y * 10), Math.max(0, landing - this.frame)].join(','),
+      [wi, Math.round(end.x * 10), Math.round(end.y * 10), landing + onGround - this.frame].join(','),
     ).join('/')
     const timers = this.ready.map((end) => Math.max(0, end - this.frame))
     return dropped + (timers.some(Boolean) ? '~' + timers.join(',') : '')
@@ -79,6 +80,10 @@ export class DroppedWeapons {
   }
   step(first: Fighter, second?: Fighter) {
     this.frame++
+    // Ordered by landing time. Replace the list so rollback retains
+    // the item on the last eligible frame, even after it was removed.
+    if (this.items.length && this.items[0].landing + onGround <= this.frame)
+      this.items = this.items.filter(({ landing }) => landing + onGround > this.frame)
     for (const { wi, end } of stations) {
       if (this.frame < this.ready[wi]) continue
       let winner: Fighter | undefined

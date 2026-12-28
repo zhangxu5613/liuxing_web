@@ -77,6 +77,28 @@ for (const from of [412, 413]) {
 }
 assert.equal(links, original ? 196 : 178)
 const drops = new DroppedWeapons()
+{
+  const { a, b, end } = duel(0, 2, 80)
+  a.emit = (kind, event) => { if (kind === 'drop') drops.throw(event) }
+  a.equip('drop')
+  for (let t = 1; t < 52 + 599; t++) drops.step(a, b)
+  const restore = drops.checkpoint()
+  drops.step(a, b)
+  drops.draw()
+  const before = scene.children.length
+  assert.ok(drops.state, 'still present 599 ticks after landing')
+  b.spare = -1
+  drops.step(a, b)
+  drops.draw()
+  assert.equal(drops.state, '', 'expires 600 ticks after landing')
+  assert.equal(scene.children.length, before - 1)
+  assert.equal(b.spare, -1, 'expired item cannot be claimed')
+  restore()
+  drops.step(a, b)
+  assert.equal(b.spare, 4, 'last frame pickup after rollback')
+  drops.clear()
+  end()
+}
 for (const { distance, pickupMs } of vm.drop) {
   const { a, b, end } = duel(0, 2, distance)
   a.emit = (kind, event) => { if (kind === 'drop') drops.throw(event) }

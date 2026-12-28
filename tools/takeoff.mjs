@@ -66,6 +66,10 @@ for (const [w, commands] of skies.entries()) {
         books[w].find(([pattern]) => seq.endsWith(pattern))?.[1] ?? weapons[w].light[0]
       : commands.find(([s]) => s === seq)[1]
     assert.equal(first[0], expected, label)
+    if (!seq && !ground && gap <= 16) {
+      assert.equal(first[1], 0, label + ' rose before neutral attack')
+      assert.equal(peak, 0, label + ' continued upward')
+    }
     if (seq && gap <= 16) assert.ok(first[1] < 6, label + ' delayed takeoff ' + first[1])
     if (ground) assert.equal(first[2], 0, label)
     if (!ground && blade && gap <= 22) {
@@ -80,6 +84,8 @@ for (const [w, commands] of skies.entries()) {
     for (const fps of [30, 60, 144]) for (const mouse of [true, false]) {
       for (const gap of [-26, 0, 16, 22, 44, 66, 105])
         run(seq, gap < 0 ? 110 : 64, gap, fps, mouse)
+      if (!seq) for (const gap of [1, 9, 16, 17, 33, 50])
+        for (const hold of [49, 57, 71]) run(seq, hold, gap, fps, mouse)
       if (seq && (seq.length === 1 || seq === 'WS')) {
         run(seq, 64, 0, fps, mouse, false, true)
         run(seq, 64, 1, fps, mouse)

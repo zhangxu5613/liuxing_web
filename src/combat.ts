@@ -66,6 +66,10 @@ const launchPeaks: Record<number, number> = {
   471: 49,
 }
 const normalCut = (id: number) => id >= 295 && id <= 297
+const landingPoses = new Set([
+  332, 333, 334, 336, 339, 340, 341, 342, 344, 345, 346, 347, 427, 428, 429, 459, 483, 484,
+])
+const neutralAir = new Set([260, 338, 226, 245, 458, 405, 478])
 export const ninjaShift = (id: number) => id >= 530 && id <= 533
 const shiftWindowTicks = 9
 // In 9.07 these travelling attacks can cross a standing opponent.
@@ -328,7 +332,6 @@ export class Fighter {
   private guidedAscent = false
   private plantedKick = false
   private recoil = 0
-  groundedAirAttack = false
   private closePlant = false
   chaseLift = false
   closePass = false
@@ -749,7 +752,6 @@ export class Fighter {
     this.state = state
     if (!this.free) this.hold = 0
     this.id = id
-    this.groundedAirAttack = false
     // Brief direction taps can produce horizontal drift even when the
     // jump starts from rest. Keep that momentum, without applying the
     // full free-jump ascent a second time over a tracked vertical move.
@@ -950,6 +952,13 @@ export class Fighter {
     // Delay the branch alone so the slam still hits a moving target.
     const landing = this.id === 375 && edition === '9.07' && this.blendSeconds > 0
     return landing ? trackedFrame(this.clip, this.clipTime(this.time - 2 * dt)) : this.f
+  }
+  get groundedAirAttack() {
+    // The ACT group can also contain a ground continuation (235 → 236,
+    // 282 → 283). Only airborne branches lose their window on touchdown.
+    return this.state === 'attack' &&
+      (!this.jumps || (this.jump <= 0 && this.vz <= 0)) &&
+      (ninjaShift(this.id) || (landingPoses.has(follow[this.id]) && airPose(this.id)))
   }
   get linkWindow() {
     const frame = Math.floor(this.clip.start + this.branchKey + 1e-6)
@@ -1235,8 +1244,13 @@ export class Fighter {
       this.f = Math.min(this.f + dt * 27, this.length)
       return
     }
+    // The release and click can straddle a simulation tick. Sample the
+    // launch pose before advancing the first vertical step in that case.
+    const launchClick = this.state === 'air' && this.jumps && this.vz > 0 &&
+      this.jump === 0 && !dist && !this.drift.lengthSq() &&
+      neutralAir.has(direct(cmd) ? Number(cmd.slice(1)) : cmd === 'light' ? this.weapon.air : 0)
     let landed = false
-    if (this.jumps) {
+    if (this.jumps && !launchClick) {
       // Offset the airborne arc by the relative AMB motion. Never snap a
       // diving attack to its captured start altitude.
       const aerial = this.state === 'attack' && airPose(this.id)
@@ -1283,6 +1297,12 @@ export class Fighter {
         (kick
           ? this.clip.start + this.f < this.clip.hits[0][0]
           : this.id === 260 || this.id === 405)
+      // In the standing dagger trials gravity continues through the
+      // blend and the first cut keys. Suspending for all of 246 adds
+      // ~19 units, while free fall for all of 247 always hits the floor.
+      const cutLead = this.id === 246 ? 3 / 30 : this.id === 247 ? 2 / 30 : 0
+      const linkedSwing = this.linkedEntry && [227, 229, 246, 247, 261, 406, 479].includes(this.id) &&
+        this.time + 1e-8 >= this.blendSeconds + cutLead
       const suspended =
         (this.guidedAscent || (this.liftChain &&
           [245, 246, 247, 465, 479].includes(this.id) &&
@@ -1290,7 +1310,7 @@ export class Fighter {
           (aerial &&
             !this.liftChain &&
             this.verticalJumpAttack &&
-            (stopAscent || [226, 228, 245, 246, 282, 318, 465, 478].includes(this.id)))) &&
+            (stopAscent || linkedSwing || [226, 228, 245, 282, 318, 465, 478].includes(this.id)))) &&
         this.time + 1e-8 < this.span
       if (suspended || shiftPause) this.vz = 0
       else this.vz -= dt * air.gravity
@@ -1677,6 +1697,9 @@ export class Fighter {
       } else this.start('dead', 98, 25)
       return
     }
+    // A valid press can still land before its NextPose exit. Discard
+    // that reservation before spending rage or starting another attack.
+    if (this.link && this.groundedAirAttack) this.link = undefined
     if (this.link && this.clip.start + this.f + 1e-6 >= this.link.end) {
       const { target, prepaid } = this.link
       this.link = undefined
@@ -1717,14 +1740,7 @@ export class Fighter {
           const join = baseAt(data.moves[375], 0).sub(baseAt(this.clip, this.length))
           this.move(join.applyAxisAngle(new V(0, 0, 1), Math.PI - this.face))
         }
-        if (
-          [
-            332, 333, 334, 336, 339, 340, 341, 342, 344, 345, 346, 347, 427, 428, 429, 459, 483,
-            484,
-          ].includes(follow[this.id]) &&
-          this.jumps
-        )
-          return
+        if (landingPoses.has(follow[this.id]) && this.jumps) return
         // Aim once at takeoff. The target can still move out of the way.
         const turn = this.id === 312 && this.locked && other.state !== 'dodge'
         if ((this.id === 313 || this.id === 572) && this.locked && other.state !== 'dodge')
@@ -1819,15 +1835,14 @@ export class Fighter {
       // Simultaneous takeoff and neutral attack in the Windows traces
       // went straight into the aerial pose without gaining altitude.
       if (
-        takeoffStrike &&
+        (takeoffStrike || launchClick) &&
         !this.jump &&
         !dist &&
         this.state === 'attack' &&
-        [260, 338, 226, 245, 458, 405, 478].includes(this.id)
+        neutralAir.has(this.id)
       ) {
         // In the zero-height 9.07 trials the landing link replaced
         // the aerial chain. A later, airborne click can still chain.
-        this.groundedAirAttack = true
         this.vz = this.jumps = 0
         this.drift.set(0, 0, 0)
       }

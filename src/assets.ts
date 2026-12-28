@@ -68,7 +68,7 @@ function extendTrack(track: Float32Array, [prefix, suffix]: string[]) {
 // starts in 1.07. The hosted menu can change selection while loading.
 export function selectEdition(next: Edition) {
   edition = next
-  protocol = next.replace('.', '') + '-duel-26'
+  protocol = next.replace('.', '') + '-duel-27'
   if (!data.editions) return
   if (!original) {
     original = data.moves
@@ -283,8 +283,21 @@ function costumeSkin(pack) {
   })
   const materials = [cloth('nezha.webp')]
   if (pack.groups) {
+    // The retained face has baked shading. Fade the same shadow under
+    // the jaw on the untextured neck, in bind space so it turns with it.
+    if (pack.neck) {
+      const [start, width, rings] = pack.neck
+      const shade = new Uint8Array(g.attributes.position.count * 3).fill(255)
+      for (let i = 0; i < rings; i++) {
+        const t = T.MathUtils.smoothstep(i / (rings - 1), 0.29, 0.68)
+        shade.fill(Math.round(255 - 118 * t), (start + i * width) * 3, (start + (i + 1) * width) * 3)
+      }
+      g.setAttribute('color', new T.BufferAttribute(shade, 3, true))
+    }
     materials.push(
-      new T.MeshStandardMaterial({ color: 0xe5bbb0, roughness: 0.8, side: T.DoubleSide }),
+      new T.MeshStandardMaterial({
+        color: 0xe5bbb0, vertexColors: !!pack.neck, roughness: 0.8, side: T.DoubleSide,
+      }),
       cloth('nezha-satin.webp'), cloth('nezha-trim.webp'),
     )
     let start = 0

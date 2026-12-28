@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { data, drawGrounded, Rig, V, floor } from './harness.mjs'
+import { data, clipFor, drawGrounded, Rig, V, floor } from './harness.mjs'
 
 const ids = data.people.flatMap((person, i) => person.costume ? [i] : [])
 if (!ids.length) console.log('Optional costumes not installed')
@@ -87,6 +87,33 @@ for (const id of ids) {
       assert.ok(Number.isFinite(height(a)))
     }, tick)
     assert.ok(grip.equals(a.tip.matrixWorld))
+  }
+  if (data.names[id] === '哪吒.白') {
+    const [base, width, rings] = data.people[id].costume.neck
+    assert.equal(base + width * rings, skin.attributes.position.count)
+    assert.equal(skin.attributes.skinIndex.getX(base), 11)
+    assert.equal(skin.attributes.skinIndex.getX(base + (rings - 1) * width), 13)
+    const point = new V(), previous = new V()
+    let samples = 0, longest = 0
+    for (const pose of Object.keys(data.moves).map(Number)) {
+      const clip = clipFor(id, pose)
+      const end = clip.end - clip.start
+      for (const frame of [0, end / 2, end]) {
+        a.pose(pose, frame, tick, true)
+        drawGrounded([a], () => {
+          for (let side = 0; side < width; side += width / 8) {
+            for (let i = 0; i < rings; i++) {
+              a.costume.getVertexPosition(base + i * width + side, point)
+              if (i) longest = Math.max(longest, previous.distanceTo(point))
+              previous.copy(point)
+            }
+          }
+          samples++
+        }, tick)
+      }
+    }
+    assert.ok(longest > 0 && longest < 1.5, 'neck stretched ' + longest)
+    console.log('White neck', samples, 'poses sampled, max segment', longest)
   }
   console.log(data.names[id], 'idle heights', boot, top, 'spring angle', peak, 'panel', skirtPeak)
   for (const rig of [a, b, yan]) rig.dispose()

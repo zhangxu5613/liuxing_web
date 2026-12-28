@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createClient } from './game-client.mjs'
 import { edition } from './harness.mjs'
-import { records, resolveLabel } from './combo-lab.mjs'
+import { records, resolveLabel, jumpDelay } from './combo-lab.mjs'
 
 // Run the actual main.ts event handlers and training loop. No command
 // strings, forced poses, position resets or rage top-ups during a route.
@@ -43,7 +43,7 @@ for (let w = 0; w < 9; w++) {
       }
       if (opener.air) {
         press('Space')
-        for (let j = 0; j < 27; j++) tick()
+        for (let j = 0; j < jumpDelay(row); j++) tick()
         assert.ok(a.jumps, desc)
       }
       send(opener.seq)

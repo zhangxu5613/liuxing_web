@@ -54,12 +54,11 @@ for (const [w, weapon] of weapons.entries()) {
           h = a.jump
         assert.equal(id, skies[w][0][1], JSON.stringify({ w, held, delay, mouse }))
         const peak = finish()
-        if (!delay) {
+        if (delay <= 1) {
           assert.equal(h, 0)
           assert.equal(peak, 0)
           assert(a.damageUnits > 0, 'takeoff missed ' + w)
         }
-        if (delay === 1) assert(peak < 12, 'continued ascent ' + w)
         inputs.push({ w, mouse, held, delay, id, h, peak, damage: a.damageUnits, hits: a.strikes })
       }
     for (const held of [0, 2]) {
@@ -96,12 +95,12 @@ for (const [w, weapon] of weapons.entries()) {
       })
     }
     for (const row of records.filter((r) => r.w === w && r.route[0].air && !r.route[0].seq)) {
-      for (const delay of [0, 1, 3]) {
+      for (const delay of [0, 1, 3, 13]) {
         reset()
         press('Space')
         for (let i = 0; i < delay; i++) g.tick()
         move('', mouse)
-        if (!delay) {
+        if (delay <= 1) {
           assert(g.a.groundedAirAttack)
           const from = g.a.id
           while (
@@ -120,17 +119,31 @@ for (const [w, weapon] of weapons.entries()) {
         }
         let first, second
         const { a, b } = g
+        let landed = false
         for (const target of [...row.route.slice(1), row.next]) {
           const from = a.id
           while (!a.linkWindow && a.id === from && a.state === 'attack') g.tick()
           assert(a.linkWindow)
           move(target.seq, mouse)
           while (a.link) g.tick()
+          // Both the second sword swing and second dagger cut descend
+          // before the buffered attack can leave the current pose.
+          if (delay === 3 && (from === 246 || from === 261)) {
+            assert.equal(a.jump, 0)
+            assert.ok(a.groundedAirAttack && !a.linkWindow)
+            assert.notEqual(a.id, target.id)
+            landed = true
+            break
+          }
           assert.equal(a.id, target.id)
           if (target !== row.next) first = b.hpUnits
           else second = b.hpUnits
         }
         finish()
+        if (landed) {
+          low.push({ w, mouse, delay, id: row.id, to: row.next.id, landed })
+          continue
+        }
         low.push({
           w,
           mouse,

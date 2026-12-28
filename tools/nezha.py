@@ -78,17 +78,37 @@ for i in range(len(rig)):
     if i in markers: attach[i]=i
     if i not in attach: attach[i]=attach[rig[i][0]]
 def neck_bridge():
-    # The viewer covers the join between separate head and dress meshes
-    # with a tapered collar, attached to its neck joint.
-    angle = np.arange(48) * (np.pi / 24)
-    ring = np.stack((np.sin(angle), np.zeros(48), np.cos(angle)), axis=1)
-    top = source[48] + to_game(4.8 * ring + [0, 9, 2])
-    bottom = source[48] + to_game(5.3 * ring + [0, -1.5, 1.5])
-    faces = []
-    for a in range(48):
-        b = (a + 1) % 48
-        faces.extend([[a, a+48, b], [a+48, b+48, b]])
-    return np.vstack((top, bottom)), np.asarray(faces, dtype=np.uint32)
+    # Bind-space rings extend inside the torso and skull. Keep the ends
+    # rigid with their parent meshes and bend across the two joints.
+    # Height relative to neck, forward offset, radius, chest/head weights.
+    profile = [
+        (-1.60, 0.00, 1.15, 1.00, 0.00),
+        (-1.00, 0.04, 1.10, 0.75, 0.00),
+        (-0.45, 0.08, 1.01, 0.32, 0.00),
+        ( 0.00, 0.12, 0.90, 0.08, 0.02),
+        ( 0.45, 0.16, 0.84, 0.00, 0.20),
+        ( 0.85, 0.20, 0.81, 0.00, 0.50),
+        ( 1.25, 0.24, 0.79, 0.00, 0.82),
+        ( 1.65, 0.27, 0.75, 0.00, 1.00),
+        ( 2.15, 0.30, 0.65, 0.00, 1.00),
+        ( 2.65, 0.32, 0.47, 0.00, 1.00),
+    ]
+    size = 32
+    angle = np.arange(size) * (2*np.pi/size)
+    ring = np.column_stack((np.cos(angle), np.sin(angle), np.zeros(size)))
+    vertices, weights, faces = [], [], []
+    for i, (z, forward, radius, chest, head) in enumerate(profile):
+        vertices.append(target[12] + radius * ring + [0, -forward, z])
+        weights.extend([[chest, 1-chest-head, head]] * size)
+        if not i: continue
+        for j in range(size):
+            a = (i-1)*size + j
+            b = (i-1)*size + (j+1)%size
+            faces.extend([[a, b, a+size], [b, b+size, a+size]])
+    top = (len(profile)-1)*size
+    for j in range(1, size-1):
+        faces.extend([[0, j+1, j], [top, top+j, top+j+1]])
+    return np.vstack(vertices), np.asarray(faces, dtype=np.uint32), weights, size
 
 
 if args.white:
@@ -112,7 +132,7 @@ if args.white:
     cloth_uv = clothes[6*count:].reshape(count,2)
     faces = np.frombuffer(dress, '<u4', offset=count*32).reshape(-1,3)[:,[1,0,2]]
     assert faces.max() < count
-    collar, collar_faces = neck_bridge()
+    collar, collar_faces, collar_weights, ring_size = neck_bridge()
     # Group the dress, skin and details by material to avoid nineteen draws.
     groups = json.JSONDecoder().raw_decode(src[src.index('[[0,5310,1,"Body"]'):])[0]
     assert sum(x[1] for x in groups) == faces.size
@@ -125,13 +145,12 @@ if args.white:
         parts.append(np.vstack(sections))
     tri = np.vstack(parts)
     # Keep the same scale and attachment as the existing character's head.
-    xyz = np.vstack((xyz[keep], to_game(body), collar))
+    xyz = np.vstack((xyz[keep], to_game(body)))
     uv = np.vstack((uv[keep], cloth_uv, np.zeros((len(collar),2))))
     skin2 = np.frombuffer(cloth_skin, 'u1').reshape(count,8)
-    joints = np.vstack((joints[keep], skin2, np.tile(np.array(
-        [48,0,0,0,255,0,0,0], dtype='u1'), (len(collar),1))))
+    joints = np.vstack((joints[keep], skin2))
     n = len(xyz)
-    assert tri.max() < n
+    assert tri.max() < n + len(collar)
     # Preserve the viewer's graded panel displacement in bind space.
     panel = slice(len(keep)+4130, len(keep)+5302)
     factor = np.clip((128-body[4130:5302,1])/112, 0, 1)
@@ -180,13 +199,22 @@ if args.white:
     # to the wrists. Blend into the neck and head as the head turns.
     y = body[:,1]
     neckline = (skin2[:,0] == 47) & (y > 191) & (np.abs(body[:,0]) < 9)
+    # The original dress rim runs up behind the jaw. Narrow just the
+    # open rim towards the new neck, leaving the shoulders untouched.
+    upper = bind[len(keep):n]
+    taper = np.clip((upper[:,2]-31.55)/1.3, 0, 1)
+    taper *= np.clip((2.35-np.abs(upper[:,0]))/1.1, 0, 1)
+    taper *= skin2[:,0] == 47
+    upper[:,0] *= 1-0.18*taper
+    upper[:,1] -= (upper[:,1] * 0.23 + 0.19) * taper
     ids = len(keep) + np.where(neckline)[0]
     neck = np.clip((y[neckline]-191)/7,0,1)
     head_weight = np.clip((y[neckline]-198)/9,0,1)
     weight[ids] = 0
     weight[ids,11], weight[ids,12], weight[ids,13] = 1-neck, neck-head_weight, head_weight
-    weight[-96:-48,12] = 0
-    weight[-96:-48,13] = 1
+    bind = np.vstack((bind, collar))
+    weight = np.pad(weight, ((0, len(collar)), (0, 0)))
+    weight[n:,11:14] = collar_weights
     # Use the reference knuckles in the same bind pose to map the
     # glove vertices to the game's two-segment finger chains.
     for wrist in (62,126):
@@ -217,6 +245,7 @@ loose = np.isin(joints[:,0], [*range(95,99),*range(113,117),*range(149,162)])
 loose |= ((joints[:,0]==47)|(joints[:,0]==51)|(joints[:,0]==109)) & (xyz[:,1]>11)
 if args.white:
     loose[panel] = True
+    loose = np.pad(loose, (0, len(collar)))
     # Keep quantized weights normalized even away from the world origin.
     quantized = np.rint(weights*255).astype(int)
     quantized[:,0] += 255 - quantized.sum(axis=1)
@@ -229,10 +258,11 @@ def webp(blob):
     return 'data:image/webp;base64,'+base64.b64encode(blob).decode()
 if args.white:
     name = 'nezha-white'
-    out.update(groups=[int(a.size) for a in parts], panel=[panel.start,packed(sway[panel],'<f')])
+    out.update(neck=[n, ring_size, len(collar)//ring_size],
+               groups=[int(a.size) for a in parts], panel=[panel.start,packed(sway[panel],'<f')])
     resource = dict(mesh=out, textures={'nezha-satin.webp':webp(satin), 'nezha-trim.webp':webp(trim)})
 else:
     name = 'nezha'
     resource = dict(mesh=out, texture=webp(tex))
 (assets/(name+'.json')).write_text(json.dumps(resource,separators=(',',':')))
-print(name,n,len(tri),target[[0,13,25]],bind.min(axis=0),bind.max(axis=0))
+print(name,len(bind),len(tri),target[[0,13,25]],bind.min(axis=0),bind.max(axis=0))
