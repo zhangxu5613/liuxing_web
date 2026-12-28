@@ -19,6 +19,14 @@ expectHits(303, 304, { tick: 39 }, [89, 109], 36)
 expectHits(305, 297, { tick: 38 }, [83, 0])
 expectHits(299, 309, { tick: 37 }, [102, 76])
 expectHits(248, 249, { tick: 10 }, [35, 44])
+// The short recovery step after a close jab or draw must not narrow
+// travelling strikes or a different entry to the same follow-up.
+for (const distance of [36, 54]) expectHits(231, 232, 0, [32, 41], distance)
+expectHits(275, 271, 0, [62, 29], 54)
+expectHits(232, 239, 0, [41, 28], 36)
+expectHits(409, 411, 0, [46, 72], 54)
+expectHits(420, 413, 0, [100, 20])
+expectHits(447, 438, 0, [25, 25], 54)
 // These two distances demonstrate the web result. Tournament replays
 // confirm this follow-up can hit. The VM also showed misses after running in.
 expectHits(299, 297, 0, [102, 76])
