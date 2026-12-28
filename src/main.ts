@@ -1376,7 +1376,7 @@ function step(pair?: Pair, frame = 0, through = Infinity) {
     second.guardVariant = (frame + 2) % 4
   }
   if (training) {
-    ai.guard = reactOnHit ? practiceGuard.tick() : dummyGuard
+    ai.guard = reactOnHit ? practiceGuard.tick(rival) : dummyGuard
     if (!reactOnHit && rival.prone && player.state !== 'attack') ai.command = 'light'
   }
   const selfKO = human.command === 'suicide'

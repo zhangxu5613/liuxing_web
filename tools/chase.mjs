@@ -180,7 +180,13 @@ assert.deepEqual(
   rolling.second.map((h) => [h.pose, h.damage]),
   [[178, 7.6]],
 )
-const escape = route(299, 309, 36, 0.5, 0, 'roll')
+// After accounting for HP -> 112, the roll starts later. Check both
+// sides of the new escape boundary, including the original midpoint.
+for (const phase of [0.5, 0.6]) {
+  const catchRoll = route(299, 309, 36, phase, 0, 'roll')
+  assert.deepEqual(catchRoll.second.map((h) => [h.pose, h.damage]), [[178, 7.6]])
+}
+const escape = route(299, 309, 36, 0.65, 0, 'roll')
 assert.ok(!escape.second.length && escape.states.includes(178))
 assert.equal(route(299, 309, 240).hit.length, 0)
 assert.equal(old.length, 53)

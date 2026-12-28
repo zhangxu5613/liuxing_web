@@ -133,16 +133,23 @@ for (const id of [357, 358]) {
   assert.equal(result.height, 0)
   assert.ok(result.first > 0 && result.second > 0)
 }
-// In the first control the spear catches the roll. In the other the
-// follow-up beats the attempted recovery. Neither is an unguardable link.
+// The spear can catch an observed roll. The blade's follow-up now
+// connects during the measured 96 -> 113 -> 120 recovery itself.
 const defense = JSON.parse(readFileSync(new URL('defense.json', import.meta.url)))
 assert.equal(defense.length, 2)
 for (const take of defense) {
   const match = replay(cases.get(take.k), take)
+  if (take.k === '297-309-1') {
+    assert.deepEqual([match.first, match.second, match.blocked], [take.first, take.second, false])
+    const impact = match.events.find((e) => e[1] === 1)[0]
+    assert.equal(match.reactions.findLast(([t]) => t < impact)[1], 120)
+    continue
+  }
+  assert.equal(take.k, '290-288-1')
   assert.ok(match.blocked && match.first === take.first && match.second === 0)
   const control = waitForObservedRise({ key: take.k, guard: 1, take, match })
   assert.equal(control.result.second, take.second)
-  assert.equal(control.performedAt != null, take.k === '290-288-1')
+  assert.ok(control.performedAt != null)
 }
 const ending = duel(0, 3, 24)
 ending.a.rage = 100

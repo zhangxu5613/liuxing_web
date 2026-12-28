@@ -122,7 +122,7 @@ const failed = []
 // On the descent, sword and knuckle openers land before their exit.
 // Test their links on the rise. Keep frame 27 for single-hit measurements.
 export function jumpDelay(row) {
-  return airInputTick(row.route[0].id, row.next)
+  return airInputTick(row.route?.[0]?.id ?? row.id, row.next)
 }
 function run(row, d, phase, defend, delay = jumpDelay(row), approach = false, trace = false, take = null) {
   const { w, id, next, limited } = row
@@ -233,7 +233,7 @@ function run(row, d, phase, defend, delay = jumpDelay(row), approach = false, tr
           : defend && active
             ? block
             : idle
-    if (npc && !npc.tick() && response === block) response = idle
+    if (npc && !npc.tick(b) && response === block) response = idle
     // Reproduce an observed roll / rise with ordinary inputs. Do not move
     // the receiver or force the simulated state if the timing differs.
     if (take && started != null) {

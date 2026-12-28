@@ -17,6 +17,18 @@ function moveBoth(a, b, first, second) {
   effects(1 / 60)
 }
 
+// MRC starts at the visible pose. Retain its independent motion checks.
+// The full contacts below start at HP loss in Windows instead.
+for (const [pose, seconds, tolerance] of [[95, 0.697, 0.04], [96, 0.656, 0.03]]) {
+  const {a, b, end} = duel(0, 2, 36)
+  b.start('down', pose)
+  let steps = 0
+  while (!b.prone && steps++ < 90) b.tick(idle, a)
+  assert.equal(b.id, 113)
+  near(steps / 60, seconds, tolerance)
+  end()
+}
+
 // Use the real spawn point. Read the rendered rig and the combat coordinate
 // separately, so an unupdated group or a moving shadow alone cannot pass.
 function melee(actor, target, wi, distance, sequence, guard = false, heading = 0) {
@@ -75,7 +87,7 @@ function melee(actor, target, wi, distance, sequence, guard = false, heading = 0
     assert.equal(b.id, 113)
     near(disp(), 72.73, 0.02)
     near(a.p.clone().sub(start).dot(dir), -18.46, 0.02)
-    near((downAt - hits[0].frame) / 60, 0.697, 0.04)
+    near((downAt - hits[0].frame) / 60, 0.831, 1 / 60)
   } else {
     assert.deepEqual([...new Set(hits.map((h) => h.pose))], [295, 296, 297])
     assert.deepEqual(
@@ -98,7 +110,7 @@ function melee(actor, target, wi, distance, sequence, guard = false, heading = 0
       near(values[0], 20)
       near(values[1], 45)
       near(values[2], 79.29, 0.02)
-      near((downAt - hits[2].frame) / 60, 0.656, 0.03)
+      near((downAt - hits[2].frame) / 60, 0.800, 1 / 60)
     }
   }
   end()

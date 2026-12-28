@@ -28,8 +28,11 @@ export class PracticeGuard {
   hit(pose: number) {
     this.remaining = pose >= 90 && pose <= 94 ? Math.round(0.675 / dt) : 0
   }
-  tick() {
+  tick(defender?: Fighter) {
     if (this.remaining > 0) this.remaining--
+    // Scripted 9.07 guards stand up ~360 ms after TargetValue (604
+    // unbroken rises). A human holding guard can rise at ~150 ms.
+    if (edition === '9.07' && defender?.prone && defender.riseIn + 0.21 > dt) return false
     return this.remaining === 0
   }
 }
@@ -37,6 +40,14 @@ const { rules } = data
 // Approximate transition overhead in 9.07 MRC snapshots, after counting
 // both POS endpoints. E.g. 103 -> 112 takes about 0.65 s for 16 samples.
 const reactionBlend = 0.1
+// 9.07 Windows, median ms from an HP debit to the first 112/113
+// sample. These include the transition into the fall. Keep the POS
+// movement clock and the subsequent TargetValue hold independent.
+const fallMs: Record<number, number> = {
+  95: 831, 96: 800, 97: 927, 98: 1011, 99: 860,
+  102: 471, 103: 753, 104: 792, 105: 858, 106: 738,
+  114: 990, 115: 803,
+}
 // 9.07 MRC, sustained run against a stationary guard. See tools/contact907.py.
 // Both are approximations from sparse position packets, in arena units and units/s.
 const bodyGap = 7
@@ -77,7 +88,7 @@ const shiftWindowTicks = 9
 // contact during the incoming blend and keep pushing from that side.
 const crossesTarget = (f: Fighter) =>
   [255, 307, 351, 559].includes(f.id) || ninjaShift(f.id) ||
-  (edition === '9.07' && f.id === 415 && !f.linkedEntry) ||
+  (edition === '9.07' && [256, 415].includes(f.id) && !f.linkedEntry) ||
   f.closePass ||
   ([240, 306].includes(f.id) && !f.linkedEntry) ||
   (f.id === 556 && f.f + f.clip.start > f.clip.hits[0][1])
@@ -269,6 +280,10 @@ function autoBlendSeconds(id: number) {
   // 352 could not branch at +240 ms but did at +302 ms.
   if (edition === '9.07' && id === 351)
     return data.moves[352].intro + data.moves[id].transition + dt
+  // 562 -> 563 has a 100 ms transfer into a clip without intro keys.
+  // Keep it on the pose clock. Otherwise the slam hits after only
+  // 46 ticks, before the airborne 95 reaction can reach the floor.
+  if (edition === '9.07' && id === 562) return data.moves[id].transition
   // 374 → 375 also uses NextPose.Time. Without its 100 ms transfer,
   // the last ADW clicks observed during the downswing arrive after key 6850.
   // The median 569 exit is near 1.30 s in 9.07. Include the transfer
@@ -810,6 +825,10 @@ export class Fighter {
         // ~520 ms to guard, including the transition back out.
         // Keep the measured root push and hold the last key through exit.
         if (source && edition === '9.07') this.span += reactionBlend
+      } else if (source && edition === '9.07' && (id === 109 || id === 110)) {
+        // HP to actionable pose (TargetValue 0): 1522 / 955 ms.
+        // Preserve the authored loop count, including longer stuns.
+        this.span += 8 * dt
       }
     }
     this.closeWave = false
@@ -946,6 +965,9 @@ export class Fighter {
   }
   get prone() {
     return this.state === 'feign' || (this.state === 'down' && !!rules.rise[this.id])
+  }
+  get riseIn() {
+    return this.targetValue + reactionBlend + 1 / 30 + dt - this.time
   }
   get linkedEntry() {
     return !!this.blendSeconds
@@ -1137,7 +1159,7 @@ export class Fighter {
         const travel = baseAt(this.clip, this.f).sub(baseAt(this.clip, prev)).setZ(0)
         this.move(travel.applyAxisAngle(new V(0, 0, 1), Math.PI - this.face))
       }
-      if (this.time + 1e-8 < this.targetValue + reactionBlend + 1 / 30 + dt) return
+      if (this.riseIn > 1e-8) return
       if (dist || cmd === 'dodge') {
         const bearing = dist ? diff(angle(move), aim) : Math.PI
         const roll =
@@ -1160,6 +1182,9 @@ export class Fighter {
         }
         const rise = rules.rise[this.id]
         this.start('rise', rise, 30 * data.moves[rise].speed)
+        // 119/120 to the first actionable pose took 323/327 ms,
+        // including the input tick after the eight double-speed keys.
+        if (edition === '9.07' && (rise === 119 || rise === 120)) this.span += 5 * dt
       }
       return
     }
@@ -1475,8 +1500,19 @@ export class Fighter {
       // stays planted through that reset and attacks before the first dash.
       const reset = this.id === 60 || (edition === '9.07' && this.locked && this.id === 244)
       const first = reset ? 1 : intro <= 2 ? 0 : this.id === 292 ? intro - 1 : intro
-      const movement = baseAt(this.clip, Math.max(first, this.f))
-      movement.sub(baseAt(this.clip, Math.max(first, previous)))
+      let fromKey = Math.max(first, previous)
+      let toKey = Math.max(first, this.f)
+      // In 9.07 the last step of 下山虎 arrives around 0.96–0.98 s.
+      // Bring only the translation forward by one 30 Hz key between
+      // the two swings. Keep weapon rotation and both POS windows.
+      const hammerStep = edition === '9.07' && this.id === 319 && this.locked &&
+        !this.linkedEntry && this.f > 26
+      if (hammerStep) {
+        fromKey += clamp((fromKey - 26) / 3, 0, 1)
+        toKey += clamp((toKey - 26) / 3, 0, 1)
+      }
+      const movement = baseAt(this.clip, toKey).sub(baseAt(this.clip, fromKey))
+      if (hammerStep) movement.multiplyScalar(1.15)
       if (!tracked) movement.multiplyScalar(this.reactionScale)
       // 109/110 have a stationary base. During the first 200 ms the
       // victim nevertheless slides in the 233, 250 and 352 recordings.
@@ -1559,6 +1595,10 @@ export class Fighter {
         // The extra stride on 306 occurs after its first active key.
         if (this.id === 306 && !this.linkedEntry && this.f >= 31) movement.multiplyScalar(1.22)
         if (this.id === 431 && !this.linkedEntry) movement.multiplyScalar(0.57)
+        // The second linked slash travels ~30 units by 400 ms. Without
+        // the lunge the subsequent draw starts outside weapon range.
+        if (edition === '9.07' && this.id === 433 && this.linkedEntry)
+          movement.multiplyScalar(1.45)
         if (this.id === 269 && !this.linkedEntry) movement.multiplyScalar(1.7)
         if (this.id === 465 && !this.linkedEntry) movement.multiplyScalar(0.62)
         // On a vertical pole plant the spear settles 2–3 units back before
@@ -1627,7 +1667,8 @@ export class Fighter {
             (this.wi === 4 && this.id !== 248 && !this.tigerDraw) ||
             (this.wi === 6 && this.rig.form !== 0 && !this.castingUltimate)
           let stop = 19
-          if (edition === '9.07' && this.id === 269 && !this.linkedEntry) stop = 13
+          if (edition === '9.07' && this.id === 250 && !this.linkedEntry) stop = 11
+          else if (edition === '9.07' && this.id === 269 && !this.linkedEntry) stop = 13
           else if (this.id === 252 && !this.linkedEntry) stop = 21
           else if (edition === '9.07' && !this.linkedEntry &&
             (this.id === 446 || (this.id === 465 && this.guidedAscent))) stop = 16
@@ -2224,6 +2265,11 @@ export class Fighter {
         this.id === 569 ? 15 * dt : rules.contactPeriod + (extra ? dt : 0)
       this.pulseAt = this.time + period
     }
+    // A second blade crossing during the same whirlwind parry renews
+    // guard stun. Only one impulse fits the observed 17-unit slide.
+    // After returning to guard a new parry can push again.
+    const continuingParry = edition === '9.07' && this.id === 374 &&
+      this.hits.has(active) && other.state === 'block'
     this.hits.add(active)
     const [, , fallback, , pierce, , front, back, left, right, guardMove, guardHold] =
       this.clip.hits[active]
@@ -2269,7 +2315,7 @@ export class Fighter {
         const recovery = Math.max(other.length / 30, guardHold) + 1 / 30
         other.span = recovery + reactionBlend - guardStopTicks() * dt
       } else other.span += guardHold
-      other.reactionScale = guardMove
+      other.reactionScale = continuingParry ? 0 : guardMove
       // Place the flash and steel impact on the defending weapon.
       const edge = other.tip.clone().sub(other.hilt)
       const u = clamp(hit.clone().sub(other.hilt).dot(edge) / (edge.lengthSq() || 1), 0, 1)
@@ -2402,6 +2448,10 @@ export class Fighter {
           if (this.wi === 0 && !this.tigerDraw) other.reactionLead = 0
           if (this.id === 276) other.reactionLead = 1 / 6
           if (this.id === 407 || this.id === 408) other.reactionLead = 0.15
+          if (edition === '9.07') {
+            if (this.id === 433 && this.linkedEntry) other.reactionLead = 0.15
+            if (this.id === 461 && !this.tigerKick) other.reactionLead = 0.15
+          }
         }
       }
       // The stance change displaces the receiver by ~36, not 30.
@@ -2417,6 +2467,13 @@ export class Fighter {
         if (this.id === 430 && !this.linkedEntry) other.reactionScale *= 1.1
         if (this.tigerDraw) other.reactionScale *= 1.23
       }
+    }
+    // The 293 vortex already accounts for the suspension above. Its
+    // measured 176 roll input precedes the next sphere contact.
+    if (edition === '9.07' && lost > 0 && !dummy && !spin && other.id === pose && fallMs[pose]) {
+      // Aerial carries and longer source-specific suspensions may
+      // outlast the measured ground transition. Never shorten them.
+      other.span = Math.max(other.span, Math.round(fallMs[pose] / (1000 * dt)) * dt)
     }
   }
   ai(other: Fighter, level: number): Input {
