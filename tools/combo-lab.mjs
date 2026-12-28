@@ -237,6 +237,10 @@ function run(row, d, phase, defend, delay = jumpDelay(row), approach = false, tr
     // Reproduce an observed roll / rise with ordinary inputs. Do not move
     // the receiver or force the simulated state if the timing differs.
     if (take && started != null) {
+      // A prefix hit can trigger a guard before either measured attack
+      // makes contact. Replay an observed input edge, never the guard pose.
+      if (defend && take.prefixGuardTick != null && sourceFrame != null &&
+          frame - sourceFrame >= take.prefixGuardTick) response = block
       if (take.observeGuard && response === block && frame - sourceFrame < take.guardTick) {
         response = idle
       }

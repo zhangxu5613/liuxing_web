@@ -30,6 +30,8 @@ for (const [pose, distances, endMs] of [
 // First valid 9.07.16 run for each of the 234 previously blocked links.
 // Only inputs are replayed. A difference in outcome is never a reason to
 // retry at another distance, advance the window or reset either fighter.
+const includePrefix = process.argv.includes('--prefix-guard')
+const prefixEdges = JSON.parse(readFileSync(new URL('guard-prefix.json', import.meta.url)))
 const original = JSON.parse(readFileSync(new URL('parries.json', import.meta.url)))
 const dual = (r) => r.first > 0 && r.second > 0
 const clean = (r) => dual(r) && !r.blocked
@@ -40,9 +42,28 @@ assert.equal(original.filter(clean).length, 52)
 // Keep the two independent passes separate. The late-input trials are
 // controls, never replacements for a miss in either of the first two.
 const repeat = process.argv.includes('--repeat')
-const trials = repeat
+const followups = process.argv.includes('--followups')
+assert.ok(!followups || !repeat)
+const groups = followups
+  ? { first: 58, repeat: 58, paired: 13, idle: 16, early: 13, late: 13 }
+  : repeat ? { first: 78, repeat: 78, later: 21 } : { original: 234 }
+const trials = followups
+  ? JSON.parse(readFileSync(new URL('guard-followups.json', import.meta.url)))
+  : repeat
   ? JSON.parse(readFileSync(new URL('guard-repeats.json', import.meta.url)))
   : original
+if (followups) {
+  const ids = (run) => trials.filter(v => v.run === run).map(v => v.k).sort()
+  assert.equal(trials.length, 171)
+  assert.equal(new Set(trials.map(v => v.vm)).size, 4)
+  for (const [run, size] of Object.entries(groups)) {
+    assert.equal(ids(run).length, size)
+    assert.equal(new Set(ids(run)).size, size)
+    assert.ok(ids(run).every(k => ids('first').includes(k)))
+  }
+  assert.deepEqual(ids('first'), ids('repeat'))
+  for (const run of ['early', 'late']) assert.deepEqual(ids(run), ids('paired'))
+}
 if (repeat) {
   const keys = (run) => trials.filter((v) => v.run === run).map((v) => v.k)
   const first = keys('first')
@@ -68,7 +89,9 @@ for (const v of trials) {
   // After the opening hit, a held guard stands up as soon as possible.
   // Do not replace it with the NPC's later choice to roll.
   const held = { ...v, recovery: v.recovery.filter(([ms]) => last == null || ms - source < last) }
-  const run = (take, bounds) => web(c, 24, v.input, jump, take, bounds)
+  // The stationary control has no guard script, even after losing HP.
+  const testCase = followups && v.run === 'idle' ? { ...c, guard: false } : c
+  const run = (take, bounds) => web(testCase, 24, v.input, jump, take, bounds)
   const strict = run(held)
   assert.ok(Math.abs(strict.input - v.input) <= 8.5, v.k + ' input clamped outside window')
   const training = { ...held, practiceGuard: true }
@@ -87,18 +110,36 @@ for (const v of trials) {
     observeGuard: edge > 0,
     guardTick: Math.round(edge * 0.06),
   }
+  // Keep the original benchmark unchanged. In this optional diagnostic
+  // issue an ordinary guard command at the first observed stance (17)
+  // when that stance predates the first contact of the measured pair.
+  if (includePrefix && !repeat) {
+    const ms = prefixEdges[(v.run ?? 'original') + '/' + v.k]
+    if (ms != null && ms < (v.events[0]?.[0] ?? Infinity)) {
+      control.prefixGuardTick = Math.round(ms * 0.06)
+      control.observeGuard = false
+    }
+  }
   const observed = run(control, strict.window)
   if (scanFile && dual(v) && !dual(observed)) {
     const [lo, hi] = strict.window.map((ms) => Math.round(ms * 0.06))
     for (const [kind, take] of Object.entries({ held, training, record: control })) {
       const list = []
       for (let frame = lo; frame <= hi; frame++) {
-        const r = web(c, 24, frame / 0.06, jump, take, strict.window)
+        const r = web(testCase, 24, frame / 0.06, jump, take, strict.window)
         const { input, change, first, second, blocked: block, events, delta } = r
         list.push({ frame, input, change, first, second, block, events, delta })
       }
       scans.push({ k: v.k, kind, list })
     }
+  }
+  if (followups) {
+    if (v.run === 'paired' && ['298-309-1', '432-433-1', '462-472-1', '563-292-1'].includes(v.k)) {
+      assert.deepEqual([observed.first, observed.second], [v.first, v.second], v.k)
+      if (v.k === '462-472-1') assert.ok(observed.blocked)
+    }
+    output.push({ ref: v, strict, npc, observed })
+    continue
   }
   if (v.k === '304-374-1' && v.run !== 'later') {
     // A forward roll followed by a parry can still take the closing
@@ -123,6 +164,21 @@ for (const v of trials) {
     assert.deepEqual(strict.events.filter((e) => e[4]).map((e) => e[4]),
       v.events.filter((e) => e[4]).map((e) => e[4]), v.k)
   }
+  // Close-range pursuit. Retain the actual 177 roll and the finishing
+  // thrust's 110 reaction. A first-swing hit with the same HP is different.
+  if (v.k === '290-288-1') {
+    assert.ok(Math.abs(observed.gap[1] - v.gap[1]) < 1)
+    assert.ok(observed.reactions.some(([, pose]) => pose === 177))
+    assert.deepEqual(observed.events.map((e) => e.slice(2, 5)), v.events.map((e) => e.slice(2, 5)))
+  }
+  if (v.k === '563-292-1') {
+    assert.ok(observed.maxHeight[0] > 95 && observed.maxHeight[0] < 126)
+    assert.deepEqual([observed.first, observed.second], [v.first, v.second])
+  }
+  if (includePrefix && v.k === '273-561-1') {
+    assert.ok(observed.reactions.some(([, pose]) => pose === 17))
+    assert.deepEqual([observed.first, observed.second], [0, 0])
+  }
   if (v.k === '256-370-1') {
     assert.ok(Math.abs(strict.delta[0] - v.delta[0]) < 12)
     assert.deepEqual([observed.first, observed.second], [v.first, v.second])
@@ -131,8 +187,8 @@ for (const v of trials) {
   output.push({ ref: v, strict, npc, observed })
 }
 assert.equal(scene.children.length, 0)
-for (const run of repeat ? ['first', 'repeat', 'later'] : ['original']) {
-  const batch = repeat ? output.filter(({ ref }) => ref.run === run) : output
+for (const run of Object.keys(groups)) {
+  const batch = repeat || followups ? output.filter(({ ref }) => ref.run === run) : output
   for (const mode of ['strict', 'npc', 'observed']) {
     const count = (predicate) => batch.filter(({ ref, [mode]: r }) => predicate(ref, r)).length
     console.log(run, mode, {

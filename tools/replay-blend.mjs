@@ -7,6 +7,8 @@ export const blendMs = (from, to, authored) => {
   if (!authored || airPose(from) || airPose(to) || !data.moves[to].hits.length ||
       from >= 550 || to >= 550 || [295, 296, 297].includes(to) ||
       (to === from + 1 && [279, 432, 461].includes(from))) return authored
+  if (from === 290 && to === 288) return authored
+  if (from === 462 && to === 472) return authored + 1000 / 6
   if (to === 276 || to === 309) return authored + 1000 / 30
   if (to === 305 || (from === 231 && to === 232)) return authored + 50
   return authored + 1000 / 15

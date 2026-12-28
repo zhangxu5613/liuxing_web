@@ -122,6 +122,15 @@ export class WeaponSensor {
     inverse.copy(matrix).invert()
     return surface.test(new T.Box3(extent.clone().negate(), extent), undefined, 1)
   }
+  limbContact(rig: Rig, joint: T.Vector3, parent: T.Vector3) {
+    const axis = joint.clone().sub(parent)
+    const length = axis.length()
+    if (!length) return null
+    const rotation = new T.Quaternion().setFromUnitVectors(new V(0, 0, 1), axis.normalize())
+    const matrix = new T.Matrix4().makeRotationFromQuaternion(rotation)
+    matrix.setPosition(joint.clone().lerp(parent, 0.5))
+    return this.effectBox(rig, matrix, new V(2, 2, length / 2))
+  }
   sweep(
     weapon: number,
     rig: Rig,
