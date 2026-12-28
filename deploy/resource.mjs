@@ -45,7 +45,7 @@ console.log('版本差异校验通过', versions)
 // Keep locally supplied costume and animation data out of source control.
 // Check all additions before the release script can switch the live build.
 const extras = JSON.parse(readFileSync('deploy/extra-assets.json', 'utf8'))
-for (const name of ['burst', 'rest', 'nezha']) {
+for (const name of ['burst', 'rest', 'nezha', 'nezha-white']) {
   const hash = extras[name]
   if (!/^[a-f0-9]{64}$/.test(hash)) throw Error(name + ' 资源校验值格式有误')
   const local = join(dir, hash + '.json')

@@ -10,11 +10,20 @@ export const V = T.Vector3
 T.Object3D.DEFAULT_UP.set(0, 0, 1)
 export const tex: Record<string, T.Texture> = {}
 const loader = new T.TextureLoader()
+const loading = new Map<string, Promise<T.Texture>>()
 export const loadTextures = (bank: Record<string, string>) =>
   Promise.all(
     Object.entries(bank).map(async ([name, url]) => {
-      const t = await loader.loadAsync(String(url))
-      if (name === 'nezha.webp') t.flipY = false
+      // The two costumes may be requested by different download workers.
+      // Keep just one copy of their shared atlas on the GPU.
+      if (tex[name]) return
+      let pending = loading.get(name)
+      if (!pending) {
+        pending = loader.loadAsync(String(url)).finally(() => loading.delete(name))
+        loading.set(name, pending)
+      }
+      const t = await pending
+      if (name.startsWith('nezha') && name.endsWith('.webp')) t.flipY = false
       t.colorSpace = T.SRGBColorSpace
       t.wrapS = t.wrapT = T.RepeatWrapping
       t.anisotropy = 8
@@ -59,7 +68,7 @@ function extendTrack(track: Float32Array, [prefix, suffix]: string[]) {
 // starts in 1.07. The hosted menu can change selection while loading.
 export function selectEdition(next: Edition) {
   edition = next
-  protocol = next.replace('.', '') + '-duel-25'
+  protocol = next.replace('.', '') + '-duel-26'
   if (!data.editions) return
   if (!original) {
     original = data.moves
@@ -256,7 +265,8 @@ function rotation(target, f, i) {
 // The extra costume is already a high-resolution mesh. It shares the
 // gameplay skeleton and never participates in hit detection.
 const hiddenSkin = new T.MeshBasicMaterial({ visible: false })
-const costumes = new WeakMap<object, [T.BufferGeometry, T.MeshStandardMaterial]>()
+type CostumeSkin = [T.BufferGeometry, T.MeshStandardMaterial | T.MeshStandardMaterial[]]
+const costumes = new WeakMap<object, CostumeSkin>()
 function costumeSkin(pack) {
   const cached = costumes.get(pack)
   if (cached) return cached
@@ -268,11 +278,23 @@ function costumeSkin(pack) {
   g.setAttribute('skinIndex', new T.BufferAttribute(bytes(pack.bones), 4))
   g.setAttribute('skinWeight', new T.BufferAttribute(bytes(pack.weights), 4, true))
   g.computeVertexNormals()
-  const material = new T.MeshStandardMaterial({
-    map: tex['nezha.webp'] ?? null, side: T.DoubleSide, roughness: 0.78, alphaTest: 0.45,
+  const cloth = (name: string) => new T.MeshStandardMaterial({
+    map: tex[name] ?? null, side: T.DoubleSide, roughness: 0.78, alphaTest: 0.45,
   })
+  const materials = [cloth('nezha.webp')]
+  if (pack.groups) {
+    materials.push(
+      new T.MeshStandardMaterial({ color: 0xe5bbb0, roughness: 0.8, side: T.DoubleSide }),
+      cloth('nezha-satin.webp'), cloth('nezha-trim.webp'),
+    )
+    let start = 0
+    pack.groups.forEach((count: number, id: number) => {
+      g.addGroup(start, count, id)
+      start += count
+    })
+  }
   g.userData.loose = Array.from(bytes(pack.loose))
-  material.onBeforeCompile = (shader) => {
+  for (const material of materials) material.onBeforeCompile = (shader) => {
     shader.vertexShader = 'attribute float hemLift;\n' + shader.vertexShader.replace(
       '#include <skinning_vertex>', `
         #include <skinning_vertex>
@@ -280,7 +302,7 @@ function costumeSkin(pack) {
       `,
     )
   }
-  const result: [T.BufferGeometry, T.MeshStandardMaterial] = [g, material]
+  const result: CostumeSkin = [g, pack.groups ? materials : materials[0]]
   costumes.set(pack, result)
   return result
 }
@@ -338,7 +360,7 @@ export class Rig {
       this.costume = new T.SkinnedMesh(skin, material)
       this.costume.frustumCulled = false
       if (m.costume.springs)
-        this.motion = new CostumeMotion(this.bones, m.costume.springs)
+        this.motion = new CostumeMotion(this.bones, m.costume.springs, skin, m.costume.panel)
       this.costume.bind(this.motion?.skeleton ?? this.mesh.skeleton, this.mesh.bindMatrix)
       this.mesh.add(this.costume)
     }

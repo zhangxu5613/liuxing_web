@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
 import { data, drawGrounded, Rig, V, floor } from './harness.mjs'
 
-const id = data.people.findIndex(person => person.costume)
-if (id < 0) {
-  console.log('Optional costume not installed')
-} else {
+const ids = data.people.flatMap((person, i) => person.costume ? [i] : [])
+if (!ids.length) console.log('Optional costumes not installed')
+for (const id of ids) {
   const a = new Rig(id), b = new Rig(id), yan = new Rig(data.names.indexOf('冷燕'))
   for (const rig of [a, b, yan]) {
     rig.group.position.set(0, 0, floor(0, 0) + 0.35)
@@ -33,9 +32,24 @@ if (id < 0) {
     top = height(a)
     assert.ok(Math.abs(boot - top) < 0.1, [boot, top].join('/'))
   }, tick)
+  const skin = a.costume.geometry
+  const panel = skin.userData.panel
+  const other = b.costume.geometry.attributes.position.array
+  const positions = skin.attributes.position.array
+  assert.notEqual(positions, other)
+  if (data.names[id] === '哪吒.白') {
+    assert.equal(id, data.names.indexOf('哪吒') + 1)
+    assert.equal(skin.groups.length, 4)
+    assert.equal(skin.groups.reduce((sum, g) => sum + g.count, 0), skin.index.count)
+    assert.equal(panel[1] - panel[0], 1172)
+    assert.ok(data.textures['nezha-satin.webp'] && data.textures['nezha-trim.webp'])
+    const w = skin.attributes.skinWeight.array
+    for (let j = 0; j < w.length; j += 4)
+      assert.equal(w[j] + w[j + 1] + w[j + 2] + w[j + 3], 255)
+  }
   const rest = bone(a).quaternion.clone()
   const start = a.group.position.z
-  let peak = 0
+  let peak = 0, skirtPeak = 0
   for (let i = 0; i < 165; i++) {
     a.group.position.z = start + (i < 24 ? 20 * Math.sin(Math.PI * i / 24) : 0)
     a.group.updateMatrixWorld(true)
@@ -44,6 +58,13 @@ if (id < 0) {
       const deviation = rest.angleTo(bone(a).quaternion)
       peak = Math.max(deviation, peak)
       assert.ok(Number.isFinite(deviation))
+      if (panel) {
+        let swing = 0
+        for (let k = panel[0]*3; k < panel[1]*3; k++)
+          swing = Math.max(swing, Math.abs(positions[k] - other[k]))
+        skirtPeak = Math.max(skirtPeak, swing)
+        if (i === 164) assert.ok(swing < 0.002)
+      }
     }, tick)
     assert.ok(before.equals(a.tip.matrixWorld))
     assert.equal(a.mesh.scale.x, 1)
@@ -51,6 +72,22 @@ if (id < 0) {
   assert.ok(peak > 0.01 && peak < 0.12)
   assert.ok(rest.angleTo(bone(a).quaternion) < 0.0005)
   assert.ok(rest.angleTo(bone(b).quaternion) < 1e-6)
-  console.log('Idle heights', boot, top, 'spring peak (radians)', peak)
+  if (panel) {
+    assert.ok(skirtPeak > 0.02 && skirtPeak < 1.5)
+    // No stale movement from an earlier life or from another player's skin.
+    a.group.position.x += 200
+    a.group.updateMatrixWorld(true)
+    drawGrounded([a], () => assert.deepEqual(positions, other), tick)
+  }
+  for (let wi = 0; wi < 9; wi++) {
+    a.equip(wi)
+    a.pose(a.idle, 0, 0, true)
+    const grip = a.tip.matrixWorld.clone()
+    drawGrounded([a], () => {
+      assert.ok(Number.isFinite(height(a)))
+    }, tick)
+    assert.ok(grip.equals(a.tip.matrixWorld))
+  }
+  console.log(data.names[id], 'idle heights', boot, top, 'spring angle', peak, 'panel', skirtPeak)
   for (const rig of [a, b, yan]) rig.dispose()
 }

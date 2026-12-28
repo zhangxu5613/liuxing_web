@@ -16,6 +16,12 @@ export function gameAssets() {
     data.people.push({ ...base, costume: mesh })
     data.names.push('哪吒')
     data.textures['nezha.webp'] = texture
+    if (existsSync('assets/nezha-white.json')) {
+      const white = read('nezha-white')
+      data.people.push({ ...structuredClone(data.people[0]), costume: white.mesh })
+      data.names.push('哪吒.白')
+      Object.assign(data.textures, white.textures)
+    }
   }
   return data
 }

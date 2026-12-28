@@ -30,9 +30,17 @@ export function hostedPage({ template, style, js, boot, data, editions, font }) 
     data.sounds[id] = path(file(Buffer.from(b64, 'base64'), media.includes('mpeg') ? 'mp3' : 'wav'))
   }
   const { people, moves, textures, ...base } = data
+  // Both outfits share the head and ribbon atlas. Cache it once across
+  // the two character packs, including on a first load with white selected.
+  if (textures['nezha-satin.webp']) {
+    const atlas = Buffer.from(textures['nezha.webp'].split(',')[1], 'base64')
+    textures['nezha.webp'] = path(file(atlas, 'webp'))
+  }
   const remaining = { ...textures }
   function take(model, chosen = {}) {
-    for (const key of [...Object.keys(model.groups), ...(model.costume ? ['nezha.webp'] : [])])
+    const outfit = model.costume ? ['nezha.webp'] : []
+    if (model.costume?.groups) outfit.push('nezha-satin.webp', 'nezha-trim.webp')
+    for (const key of [...Object.keys(model.groups), ...outfit])
       if (textures[key]) {
         chosen[key] = textures[key]
         delete remaining[key]

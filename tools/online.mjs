@@ -7,6 +7,7 @@ import { createClient } from './game-client.mjs'
 // Two DOM clients communicate through the specified match service.
 const spear = process.argv.includes('--spear')
 const added = process.argv.includes('--added')
+const costumes = process.argv.includes('--costumes')
 const frameCount = spear ? 525 : 430
 const port = process.env.TEST_TOX_PORT || '15297'
 const hosted = process.argv.includes('--hosted')
@@ -66,8 +67,8 @@ try {
     assert.equal((await fetch(origin + '/net/go.mod')).status, 404)
     assert.ok((await (await fetch(origin + '/')).text()).includes('name="meteor-tox"'))
   }
-  a = await createClient(0, spear ? 1 : 2, host, hosted)
-  b = await createClient(spear ? 17 : 1, added ? 8 : 1, host, hosted)
+  a = await createClient(costumes ? 21 : 0, spear ? 1 : 2, host, hosted)
+  b = await createClient(costumes ? 20 : spear ? 17 : 1, added ? 8 : 1, host, hosted)
   // The guest's first async request needs an explicit user gesture.
   const capture = b.canvas.requestPointerLock
   b.canvas.requestPointerLock = () => Promise.reject(new Error('no user activation'))
@@ -155,7 +156,7 @@ try {
     assert.equal(entry.player, '长风')
     await practice()
     const old = process.env.METEOR_EDITION === '1.07'
-    assert.equal(entry.version, old ? '107-duel-25' : '907-duel-25')
+    assert.equal(entry.version, old ? '107-duel-26' : '907-duel-26')
     if (!hosted) {
       const other = await createClient(0, 2, host, hosted)
       other.el(old ? 'edition907' : 'edition107').onclick()
@@ -209,6 +210,12 @@ try {
   assert.equal(a.g.b.wi, b.g.a.wi)
   assert.equal(a.g.a.actor, b.g.b.actor)
   assert.equal(a.g.b.actor, b.g.a.actor)
+  if (costumes) {
+    assert.equal(b.g.b.actor, 21)
+    assert.equal(a.g.b.actor, 20)
+    assert.equal(b.g.b.rig.costume.geometry.groups.length, 4)
+    assert.equal(a.g.b.rig.costume.geometry.groups.length, 0)
+  }
   assert.ok(b.g.a.p.y > a.g.a.p.y)
   // The spear fixture starts with a full host meter on both clients.
   // All subsequent inputs go through the actual network transport.

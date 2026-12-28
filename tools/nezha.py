@@ -1,13 +1,21 @@
 """Retarget the user's standalone model. Only read geometry, rig and texture literals."""
-import base64, json, re, sys
+import argparse, base64, json, re
 from pathlib import Path
 import numpy as np
 
-src = Path(sys.argv[1]).read_text()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('viewer', type=Path)
+parser.add_argument('--white', action='store_true', help='read the separate mermaid costume and retained head')
+args = parser.parse_args()
+src = args.viewer.read_text()
 assets = Path(__file__).resolve().parents[1] / 'assets'
 actor = json.loads((assets/'data.json').read_text())['people'][0]
-mesh, tex, skin = [base64.b64decode(chunk, validate=True)
+chunks = [base64.b64decode(chunk, validate=True)
                    for chunk in re.findall('[A-Za-z0-9+/=]{300000,}', src)]
+if args.white:
+    mesh, tex, skin, retained, dress, cloth_skin, satin, trim = chunks
+else:
+    mesh, tex, skin = chunks
 rig, _ = json.JSONDecoder().raw_decode(src[src.index('[[-1, 0.0, 0.0, 0.0]'):])
 n = 66528
 assert len(mesh)==3188592 and len(skin)==n*8 and len(rig)==162 and tex[8:12]==b'WEBP'
@@ -57,9 +65,9 @@ digits={}
 for wrist in (62,126):
     hand=markers[wrist]
     knuckles=source[wrist+5:wrist+18:4]
-    src=axes(knuckles.mean(axis=0)-source[wrist],knuckles[-1]-knuckles[0])
+    palm=axes(knuckles.mean(axis=0)-source[wrist],knuckles[-1]-knuckles[0])
     dst=axes(target[hand+3]-target[hand],[0,1,0])
-    basis[wrist]=dst @ np.diag([.116,.127,.122]) @ src.T
+    basis[wrist]=dst @ np.diag([.116,.127,.122]) @ palm.T
     for digit in range(5):
         first=hand+(3 if digit else 1)
         for j in range(4):
@@ -69,6 +77,68 @@ attach={0:1,46:47,161:47,**{i:47 for i in [95,113,149,150]}}
 for i in range(len(rig)):
     if i in markers: attach[i]=i
     if i not in attach: attach[i]=attach[rig[i][0]]
+def neck_bridge():
+    # The viewer covers the join between separate head and dress meshes
+    # with a tapered collar, attached to its neck joint.
+    angle = np.arange(48) * (np.pi / 24)
+    ring = np.stack((np.sin(angle), np.zeros(48), np.cos(angle)), axis=1)
+    top = source[48] + to_game(4.8 * ring + [0, 9, 2])
+    bottom = source[48] + to_game(5.3 * ring + [0, -1.5, 1.5])
+    faces = []
+    for a in range(48):
+        b = (a + 1) % 48
+        faces.extend([[a, a+48, b], [a+48, b+48, b]])
+    return np.vstack((top, bottom)), np.asarray(faces, dtype=np.uint32)
+
+
+if args.white:
+    # Unlike the original mesh, the white outfit is already Y-up and
+    # the retained head and ribbon triangles have their winding corrected.
+    face = np.frombuffer(retained, '<u4').reshape(-1,3)
+    assert len(face) == 47870 and face.max() < n
+    # The floating flower in the viewer sits behind the head. Anchor its
+    # pivot to the bun so it tracks head turns rather than torso twists.
+    attach[161] = 49
+    flower = np.array([0., -20., 1.])
+    source[161] += flower
+    xyz[joints[:,0] == 161] += flower
+    keep, head = np.unique(face.reshape(-1), return_inverse=True)
+    head = head.reshape(-1,3)
+    count = 49254
+    assert len(dress) == 2554272 and len(cloth_skin) == count * 8
+    assert all(t[8:12] == b'WEBP' for t in (satin, trim))
+    clothes = np.frombuffer(dress, '<f', count * 8)
+    body = clothes[:3*count].reshape(count,3)
+    cloth_uv = clothes[6*count:].reshape(count,2)
+    faces = np.frombuffer(dress, '<u4', offset=count*32).reshape(-1,3)[:,[1,0,2]]
+    assert faces.max() < count
+    collar, collar_faces = neck_bridge()
+    # Group the dress, skin and details by material to avoid nineteen draws.
+    groups = json.JSONDecoder().raw_decode(src[src.index('[[0,5310,1,"Body"]'):])[0]
+    assert sum(x[1] for x in groups) == faces.size
+    faces = faces + np.uint32(len(keep))
+    parts = [head]
+    for mat in (0,1,2):
+        sections = [faces[a//3:(a+b)//3] for a,b,m,_ in groups if mat == m]
+        if mat == 0:
+            sections.append(collar_faces + np.uint32(len(keep)+count))
+        parts.append(np.vstack(sections))
+    tri = np.vstack(parts)
+    # Keep the same scale and attachment as the existing character's head.
+    xyz = np.vstack((xyz[keep], to_game(body), collar))
+    uv = np.vstack((uv[keep], cloth_uv, np.zeros((len(collar),2))))
+    skin2 = np.frombuffer(cloth_skin, 'u1').reshape(count,8)
+    joints = np.vstack((joints[keep], skin2, np.tile(np.array(
+        [48,0,0,0,255,0,0,0], dtype='u1'), (len(collar),1))))
+    n = len(xyz)
+    assert tri.max() < n
+    # Preserve the viewer's graded panel displacement in bind space.
+    panel = slice(len(keep)+4130, len(keep)+5302)
+    factor = np.clip((128-body[4130:5302,1])/112, 0, 1)
+    delta = np.zeros_like(xyz)
+    delta[panel,0] = factor
+    delta[panel,1] = -2 * factor**2
+    sway = np.zeros_like(xyz)
 bind = np.zeros_like(xyz)
 # Keep the spring chains in the user's upgraded viewer separate from the
 # thirty animated gameplay bones. Children inherit their nearest live joint.
@@ -94,10 +164,48 @@ for i in range(len(rig)):
     p=attach[i]
     dest=markers[p]
     f=joints[rows,slots+4]/255
-    bind[rows]+=f[:,None]*((xyz[rows]-source[p])@basis.get(p,.16*np.eye(3)).T+target[dest])
-    weight[rows,owner[i] if owner[i] is not None else digits.get(i,dest)]+=f
+    # A dress vertex can have several contributions from the same joint.
+    transform = basis.get(p,.16*np.eye(3)).T
+    np.add.at(bind, rows, f[:,None] * ((xyz[rows]-source[p]) @ transform+target[dest]))
+    if args.white:
+        np.add.at(sway, rows, f[:,None] * (delta[rows] @ transform))
+    joint = owner[i] if owner[i] is not None else digits.get(i,dest)
+    np.add.at(weight[:,joint],rows,f)
 assert np.allclose(weight.sum(axis=1),1,atol=.01)
+if args.white:
+    sway /= weight.sum(axis=1)[:,None]
 bind/=weight.sum(axis=1)[:,None]
+if args.white:
+    # The viewer assigns the entire neck to the chest and all fingers
+    # to the wrists. Blend into the neck and head as the head turns.
+    y = body[:,1]
+    neckline = (skin2[:,0] == 47) & (y > 191) & (np.abs(body[:,0]) < 9)
+    ids = len(keep) + np.where(neckline)[0]
+    neck = np.clip((y[neckline]-191)/7,0,1)
+    head_weight = np.clip((y[neckline]-198)/9,0,1)
+    weight[ids] = 0
+    weight[ids,11], weight[ids,12], weight[ids,13] = 1-neck, neck-head_weight, head_weight
+    weight[-96:-48,12] = 0
+    weight[-96:-48,13] = 1
+    # Use the reference knuckles in the same bind pose to map the
+    # glove vertices to the game's two-segment finger chains.
+    for wrist in (62,126):
+        hand = markers[wrist]
+        ids = len(keep) + np.where(skin2[:,0] == wrist)[0]
+        points = xyz[ids]
+        knuckles = source[wrist+1:wrist+18:4]
+        finger = np.argmin(np.linalg.norm(points[:,None,:]-knuckles,axis=2),axis=1)
+        pivot = knuckles[finger]
+        tip = source[wrist+3+4*finger]
+        axis = tip-pivot
+        progress = ((points-pivot)*axis).sum(axis=1)/(axis*axis).sum(axis=1)
+        first = np.clip(progress*3+0.7,0,1)
+        second = np.clip((progress-0.4)*2.5,0,1)
+        bone = hand + np.where(finger == 0,1,3)
+        w = weight[ids,hand]
+        weight[ids,hand] = (1-first)*w
+        weight[ids,bone] = (first-second)*w
+        weight[ids,bone+1] = second*w
 bones=np.argsort(-weight,axis=1)[:,:4]
 weights=np.take_along_axis(weight,bones,axis=1)
 weights/=weights.sum(axis=1)[:,None]
@@ -107,9 +215,24 @@ def packed(a,dtype):
 # contact surface when the actor lies on the back.
 loose = np.isin(joints[:,0], [*range(95,99),*range(113,117),*range(149,162)])
 loose |= ((joints[:,0]==47)|(joints[:,0]==51)|(joints[:,0]==109)) & (xyz[:,1]>11)
+if args.white:
+    loose[panel] = True
+    # Keep quantized weights normalized even away from the world origin.
+    quantized = np.rint(weights*255).astype(int)
+    quantized[:,0] += 255 - quantized.sum(axis=1)
+else:
+    quantized = np.round(weights*255)
 out=dict(springs=springs,position=packed(bind,'<f'),uv=packed(uv,'<f'),index=packed(tri,'<u4'),
          loose=packed(loose, 'u1'),
-         bones=packed(bones,'u1'),weights=packed(np.round(weights*255),'u1'))
-(assets/'nezha.json').write_text(json.dumps(dict(mesh=out,texture='data:image/webp;base64,'+
-    base64.b64encode(tex).decode()),separators=(',',':')))
-print('Nezha',n,len(tri),target[[0,13,25]],bind.min(axis=0),bind.max(axis=0))
+         bones=packed(bones,'u1'),weights=packed(quantized,'u1'))
+def webp(blob):
+    return 'data:image/webp;base64,'+base64.b64encode(blob).decode()
+if args.white:
+    name = 'nezha-white'
+    out.update(groups=[int(a.size) for a in parts], panel=[panel.start,packed(sway[panel],'<f')])
+    resource = dict(mesh=out, textures={'nezha-satin.webp':webp(satin), 'nezha-trim.webp':webp(trim)})
+else:
+    name = 'nezha'
+    resource = dict(mesh=out, texture=webp(tex))
+(assets/(name+'.json')).write_text(json.dumps(resource,separators=(',',':')))
+print(name,n,len(tri),target[[0,13,25]],bind.min(axis=0),bind.max(axis=0))

@@ -43,6 +43,11 @@ expected.people = manifest.actors.map((ref, i) => {
   Object.assign(expected.textures, textures)
   return { ...actor, walk: pack.walks[i] }
 })
+for (const [key, url] of Object.entries(expected.textures)) {
+  if (!url.startsWith('/liuxing/files/')) continue
+  const bytes = readFileSync(dir + url.slice('/liuxing/'.length))
+  expected.textures[key] = 'data:image/webp;base64,' + bytes.toString('base64')
+}
 for (const [key, url] of Object.entries(expected.sounds)) {
   assert.ok(url.startsWith('/liuxing/files/'))
   const bytes = readFileSync(dir + url.slice('/liuxing/'.length))

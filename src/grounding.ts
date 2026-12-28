@@ -52,19 +52,24 @@ export function groundLift(mesh: SkinnedMesh) {
   mesh.skeleton.update()
   const m = mesh.skeleton.boneMatrices
   const cloth = mesh.geometry.attributes.hemLift
+  const panel = mesh.geometry.userData.panel
+  const pos = mesh.geometry.attributes.position.array
   let changed = false
   let lift = 0
   for (let i = 0; i < points.length; ) {
     const end = points[i++], hem = points[i++]
+    // Only the white skirt's small moving panel needs live bind positions.
+    const moving = panel && hem >= panel[0] && hem < panel[1]
     let x = 0,
       y = 0,
       z = 0
     while (i < end) {
       const k = points[i++],
         w = points[i++],
-        a = points[i++],
-        b = points[i++],
-        c = points[i++]
+        a = moving ? w * pos[3 * hem] : points[i],
+        b = moving ? w * pos[3 * hem + 1] : points[i + 1],
+        c = moving ? w * pos[3 * hem + 2] : points[i + 2]
+      i += 3
       x += m[k] * a + m[k + 4] * b + m[k + 8] * c + m[k + 12] * w
       y += m[k + 1] * a + m[k + 5] * b + m[k + 9] * c + m[k + 13] * w
       z += m[k + 2] * a + m[k + 6] * b + m[k + 10] * c + m[k + 14] * w
@@ -118,7 +123,7 @@ export function drawGrounded(rigs: Rig[], draw: () => void, elapsed = 0) {
       const previous = { rig, z: group.position.z, scale, rotation: undefined as Euler | undefined }
       if (rig.costume) {
         changes.push(previous)
-        rig.mesh.scale.setScalar(scale * costumeScale)
+        rig.mesh.scale.setScalar(scale * (rig.motion?.scale ?? costumeScale))
         group.updateMatrixWorld(true)
       }
       previous.rotation = alignProne(rig)
