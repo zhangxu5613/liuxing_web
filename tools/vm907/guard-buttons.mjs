@@ -7,29 +7,70 @@ import { createClient } from '../game-client.mjs'
 
 // The additional runs log all input edges at the VM, including WASD.
 // Keep the 229 archived trials separate and never retry a mismatch.
-const more = process.argv.includes('--four-vms')
-const file = more ? 'guard-trials.json' : 'guard-buttons.json'
+const retakes = process.argv.includes('--retakes')
+const crosscheck = process.argv.includes('--crosscheck')
+// The contact series uses monotonic host send times. Two distinct key
+// edges can otherwise share a guest sample when its log pauses.
+const contact = process.argv.includes('--contact')
+const more = contact || crosscheck || retakes || process.argv.includes('--four-vms')
+const file = contact ? 'guard-contact.json' : crosscheck ? 'guard-crosscheck.json' : retakes ? 'guard-retakes.json' : more ? 'guard-trials.json' : 'guard-buttons.json'
 const trials = JSON.parse(readFileSync(new URL(file, import.meta.url)))
 // Offset the same input trace relative to the 60 Hz simulation clock.
 // Durations and the start positions stay fixed, even when the route fails.
 const phase = Number(process.argv.find((s) => s.startsWith('--phase='))?.slice(8) ?? 0)
 assert.ok(phase >= 0 && phase < 1000 / 60)
+// The game randomizes frontal parry poses offline. Use the same default
+// as combo-lab, and allow the other three variants to be replayed.
+const variant = Number(process.argv.find(s => s.startsWith('--variant='))?.slice(10) ?? 0)
+assert.ok(Number.isInteger(variant) && variant >= 0 && variant < 4)
 const edges = JSON.parse(readFileSync(new URL('guard-prefix.json', import.meta.url)))
 const includePrefix = process.argv.includes('--prefix-guard')
 const tick = (ms) => Math.round(ms * 0.06)
 const dual = (r) => r.first > 0 && r.second > 0
 const output = []
-assert.equal(trials.length, more ? 219 : 229)
+if (retakes || crosscheck || contact) assert.ok(!includePrefix, 'Retakes use the original reactive guard input')
+assert.equal(trials.length, contact ? 137 : crosscheck ? 122 : retakes ? 86 : more ? 219 : 229)
 if (more) {
   const ids = (label) => trials.filter(v => v.label === label).map(v => v.k).sort()
   assert.equal(new Set(trials.map(v => v.vm)).size, 4)
   assert.equal(new Set(trials.map(v => v.label + '/' + v.k)).size, trials.length)
-  assert.equal(ids('out').length, 49)
-  assert.deepEqual(ids('out'), ids('second'))
-  assert.equal(ids('idleAll').length, 58)
-  assert.deepEqual(ids('idle1'), ids('idle2'))
-  assert.deepEqual(ids('idle3'), ids('idle4'))
-  assert.deepEqual(ids('probe1'), ids('probe2'))
+  if (contact) {
+    assert.equal(ids('priorityc').length, 31)
+    assert.deepEqual(ids('priorityc'), ids('crosscheckc'))
+    assert.deepEqual(ids('priorityc'), ids('replicac'))
+    assert.equal(ids('earlyc').length, 8)
+    assert.deepEqual(ids('earlyc'), ids('latec'))
+    assert.equal(ids('idle37c').length, 10)
+    assert.deepEqual(ids('idle37c'), ids('idle38c'))
+    assert.deepEqual(ids('closec'), ['273-561-1', '275-277-1', '321-566-1', '407-415-1'])
+    assert.deepEqual(ids('closec'), ids('widec'))
+    for (const { keys } of trials)
+      assert.ok(keys.every(([, t, d], i) => d > 0 && (i ? t > keys[i - 1][1] : t >= 0)))
+  } else if (crosscheck) {
+    assert.equal(ids('vmpriority').length, 41)
+    assert.deepEqual(ids('vmpriority'), ids('vmcrosscheck'))
+    assert.equal(ids('vmearly').length, 9)
+    for (const label of ['vmlate', 'idle37b', 'idle38b']) {
+      assert.deepEqual(ids('vmearly'), ids(label))
+    }
+    for (const label of ['vmclose', 'vmwide']) {
+      assert.deepEqual(ids(label), ['232-233-1', '275-277-1'])
+    }
+  } else if (retakes) {
+    assert.equal(ids('priority').length, 46)
+    assert.equal(ids('early').length, 15)
+    assert.deepEqual(ids('early'), ids('late'))
+    assert.equal(ids('idle37').length, 5)
+    assert.deepEqual(ids('idle37'), ids('idle38'))
+    for (const k of ids('early')) assert.ok(ids('priority').includes(k))
+  } else {
+    assert.equal(ids('out').length, 49)
+    assert.deepEqual(ids('out'), ids('second'))
+    assert.equal(ids('idleAll').length, 58)
+    assert.deepEqual(ids('idle1'), ids('idle2'))
+    assert.deepEqual(ids('idle3'), ids('idle4'))
+    assert.deepEqual(ids('probe1'), ids('probe2'))
+  }
   for (const v of trials) {
     assert.equal(!!v.guard, !v.label.startsWith('idle'))
     assert.equal(v.path.slice(-2).join('-') + '-1', v.k)
@@ -53,6 +94,7 @@ for (const w of new Set(trials.map((v) => v.w))) {
     const [x, y, u, z, yaw] = v.spawn
     a.reset(x, y, -Math.PI / 2)
     b.reset(u, z, (yaw * Math.PI) / 180)
+    a.guardVariant = variant
     a.rage = 100
     g.alignCamera()
     if (!g.isLocked) press('KeyQ')
@@ -111,6 +153,21 @@ for (const w of new Set(trials.map((v) => v.w))) {
     // Same spawn, unmodified input edges. These standing controls used to
     // lose a hit after narrowing the guard contacts. Keep the original
     // guard assertions below, including misses on the other schedules.
+    // Two independently recorded input schedules must still pass
+    // through both poses. A missed second strike is not a refused move.
+    if (!phase && !includePrefix && ['out', 'second'].includes(v.label) &&
+        ['232-233', '263-272', '269-270', '287-292', '297-309', '302-309', '420-414', '465-472',
+          '467-463', '559-370', '242-239'].includes(v.k.slice(0, -2))) {
+      assert.ok(same, v.k)
+      assert.equal(dual({ first, second }), dual(v), v.k)
+      if (['269-270', '287-292', '302-309', '559-370', '242-239'].includes(v.k.slice(0, -2)))
+        assert.deepEqual([first, second], [v.first, v.second], v.k)
+    }
+    if (!phase && !variant && !includePrefix && ['out', 'second'].includes(v.label) &&
+        v.k === '275-277-1') {
+      assert.ok(same && dual({ first, second }), v.k)
+      assert.equal(first, v.first)
+    }
     if (!phase && !includePrefix && v.label === 'idle' &&
         ['249-250-1', '249-371-1', '370-253-1', '408-417-1', '462-471-1'].includes(v.k)) {
       assert.ok(same && dual(v), v.k)
@@ -136,10 +193,50 @@ for (const w of new Set(trials.map((v) => v.w))) {
     }
   }
 }
+if (!phase && retakes) {
+  const missed = output.filter(r => r.same && !r.sameDual && !dual(r))
+  assert.ok(missed.length <= 8, 'missed doubles: ' + missed.map(r => r.label + '/' + r.k))
+  assert.ok(output.filter(r => r.same).length >= 85)
+}
+if (!phase && crosscheck) {
+  const byLabel = new Map(output.map(r => [r.label + '/' + r.k, r]))
+  for (const label of ['vmpriority', 'idle37b', 'idle38b']) {
+    assert.ok(byLabel.get(label + '/263-272-1').same, label)
+  }
+  for (const id of ['251-257-1', '273-561-1']) {
+    assert.ok(byLabel.get('vmpriority/' + id).same, id)
+  }
+  assert.ok(output.filter(r => r.same).length >= 121)
+}
 for (const label of new Set(output.map((r) => r.label))) {
   const sample = output.filter((r) => r.label === label)
   const counts = ['same', 'sameDual', 'sameDamage'].map((k) => sample.filter((r) => r[k]).length)
   console.log(label, sample.length, ...counts)
 }
+const misses = output.filter(r => r.same && !r.sameDual && !dual(r)).length
+const extras = output.filter(r => r.same && !r.sameDual && dual(r)).length
+const exact = output.filter(r => r.sameDamage).length
+const wrongPath = output.filter(r => !r.same).length
+// Guard the same unshifted input trace in both directions. Prevent an
+// apparent gain from extra contacts or from losing two-hit routes.
+if (!phase && !variant && (retakes || crosscheck)) {
+  assert.ok(misses <= (retakes ? 5 : 9), 'missed doubles: ' + misses)
+  assert.ok(extras <= (retakes ? 6 : 15), 'extra doubles: ' + extras)
+  assert.ok(exact >= (retakes ? 51 : 65), 'exact damage: ' + exact)
+}
+if (contact && !phase && !variant) {
+  assert.equal(wrongPath, 0)
+  assert.ok(misses <= 15, 'missed doubles: ' + misses)
+  assert.ok(extras <= 24, 'extra doubles: ' + extras)
+  assert.ok(exact >= 74, 'exact damage: ' + exact)
+  const byLabel = new Map(output.map(r => [r.label + '/' + r.k, r]))
+  for (const label of ['priorityc', 'crosscheckc']) {
+    for (const id of ['407-415', '299-309', '304-565']) {
+      const key = label + '/' + id + '-1'
+      assert.ok(byLabel.get(key).sameDamage, key)
+    }
+  }
+}
+console.log({ variant, phase, trials: output.length, misses, extras, wrongPath, exact })
 const dest = process.argv.find((s) => s.startsWith('--output='))
 if (dest) writeFileSync(dest.slice(9), JSON.stringify(output))

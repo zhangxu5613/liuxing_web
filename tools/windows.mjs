@@ -53,6 +53,15 @@ for (const row of records.filter((r) => !r.limited)) {
     const early = run(row, 24, 0, false)
     checkWindow(row.id, early.sourceBlend, win)
     const late = run(row, 24, { tick: win.last }, false)
+    if (key === '304-565') {
+      assert.equal(Math.round(early.nextBlend * 1000), 317)
+      assert.equal(Math.round(late.nextBlend * 1000), 350)
+    }
+    if (key === '321-566') {
+      const planted = data.moves[row.id].transition + 10 / 60
+      assert.ok(Math.abs(early.nextBlend - planted) < 1e-8)
+      assert.ok(Math.abs(late.nextBlend - planted) < 1e-8)
+    }
     const lag = (r) => ms(r.changeFrame - r.sourceFrame)
     const min = lag(early),
       max = lag(late)
@@ -94,7 +103,9 @@ for (const row of records.filter((r) => !r.limited)) {
       const tick = Math.min(limits.last, Math.max(limits.first, Math.round(recorded * 0.06) - 1))
       const result = run(test, 24, { tick }, false)
       assert.equal(Math.round(result.sourceBlend * 1000), Math.round(incoming))
-      assert.equal(Math.round(result.nextBlend * 1000), Math.round(blendMs(row.id, row.next.id, transition)))
+      const afterIntro = tick / 60 - incoming / 1000
+      assert.equal(Math.round(result.nextBlend * 1000),
+        Math.round(blendMs(row.id, row.next.id, transition, afterIntro)), key)
       const actual = lag(result)
       extra.push({
         key,

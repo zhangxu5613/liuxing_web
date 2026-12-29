@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {
   weapons,
+  edition,
   names,
   costs,
   settleHit,
@@ -1240,14 +1241,16 @@ console.log('Weapon overlap, interval boundary, exit and swept re-entry passed')
 // Every actor as the opponent. Samples at 60 Hz, including the short/held
 // boundary, separate takeoff and descent clips, and the landing.
 for (let actor = 0; actor < 20; actor++) {
-  for (const hold of [0, 6, 7, 12]) {
+  for (const hold of [0, 6, 7, 8, 10, 11, 12, 16]) {
     const { a, b, end } = duel((actor + 19) % 20, 2, 150)
     let take = -1,
       land = -1,
       peak = 0,
       sawFall = false
-    const high = hold >= 7
-    for (let k = 0; k < 90; k++) {
+    // 9.07 samples reach full strength at 8 ticks and auto-launch at 12.
+    const high = hold >= (edition === '9.07' ? 8 : 7)
+    // Keep the same post-takeoff observation interval for both editions.
+    for (let k = 0; k < (edition === '9.07' ? 95 : 90); k++) {
       b.tick({ ...idle, command: k === 0 ? 'jump' : '', jumpHeld: k < hold, aim: Math.PI }, a)
       b.sync()
       if (b.state === 'air' && take < 0) {
@@ -1263,7 +1266,7 @@ for (let actor = 0; actor < 20; actor++) {
         assert.equal(b.id, 180)
       }
     }
-    assert.equal(take, Math.min(hold, 6))
+    assert.equal(take, Math.min(hold, edition === '9.07' ? 11 : 6))
     assert.equal(land - take, high ? 49 : 36)
     assert.ok(sawFall && Math.abs(peak - (high ? 70.84 : 38.87)) < 0.02)
     assert.equal(b.jump, 0)
@@ -1288,7 +1291,7 @@ for (let actor = 0; actor < 20; actor++) {
 // Actual AI decision and the two paths of the airborne hit reaction.
 for (const held of [false, true]) {
   const { a, b, end } = duel(0, 1, 36)
-  for (let k = 0; k < (held ? 7 : 1); k++)
+  for (let k = 0; k < (held ? (edition === '9.07' ? 12 : 7) : 1); k++)
     a.tick({ ...idle, command: k ? '' : 'jump', jumpHeld: held }, b)
   for (let k = 0; k < 36 && !b.jumps; k++) {
     b.tick(b.ai(a, 2), a)

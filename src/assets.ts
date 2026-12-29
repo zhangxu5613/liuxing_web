@@ -68,7 +68,7 @@ function extendTrack(track: Float32Array, [prefix, suffix]: string[]) {
 // starts in 1.07. The hosted menu can change selection while loading.
 export function selectEdition(next: Edition) {
   edition = next
-  protocol = next.replace('.', '') + '-duel-32'
+  protocol = next === '9.07' ? '907-duel-35' : '107-duel-33'
   if (!data.editions) return
   if (!original) {
     original = data.moves
@@ -267,7 +267,26 @@ function rotation(target, f, i) {
 const hiddenSkin = new T.MeshBasicMaterial({ visible: false })
 type CostumeSkin = [T.BufferGeometry, T.MeshStandardMaterial | T.MeshStandardMaterial[]]
 const costumes = new WeakMap<object, CostumeSkin>()
-function costumeSkin(pack) {
+// White uses a retained head and a separately skinned dress. Refit the
+// face and hair around the head joint once, before computing normals.
+// The first draw group also contains ribbons and the spring-driven
+// flower. Keep those at their original bind positions and height.
+function fitWhiteHead(g: T.BufferGeometry, pack, pivot: T.Vector3) {
+  const { position, skinIndex } = g.attributes
+  const seen = new Uint8Array(position.count)
+  const point = new T.Vector3()
+  for (let k = 0; k < pack.groups[0]; k++) {
+    const vertex = g.index!.getX(k)
+    if (seen[vertex] || skinIndex.getX(vertex) !== 13) continue
+    seen[vertex] = 1
+    point.fromBufferAttribute(position, vertex).sub(pivot)
+    // Keep the lower ends of the braids clear of the shoulder blades.
+    const falloff = T.MathUtils.smoothstep(point.z, -7, -1)
+    point.multiplyScalar(1 + 0.21 * falloff).add(pivot)
+    position.setXYZ(vertex, point.x, point.y, point.z)
+  }
+}
+function costumeSkin(pack, head: T.Bone) {
   const cached = costumes.get(pack)
   if (cached) return cached
   const bytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
@@ -277,6 +296,7 @@ function costumeSkin(pack) {
   g.setAttribute('uv', new T.BufferAttribute(new Float32Array(bytes(pack.uv).buffer), 2))
   g.setAttribute('skinIndex', new T.BufferAttribute(bytes(pack.bones), 4))
   g.setAttribute('skinWeight', new T.BufferAttribute(bytes(pack.weights), 4, true))
+  if (pack.neck && pack.groups) fitWhiteHead(g, pack, head.getWorldPosition(new T.Vector3()))
   g.computeVertexNormals()
   const cloth = (name: string) => new T.MeshStandardMaterial({
     map: tex[name] ?? null, side: T.DoubleSide, roughness: 0.78, alphaTest: 0.45,
@@ -365,7 +385,7 @@ export class Rig {
     this.mesh.bind(new T.Skeleton(this.bones))
     if (m.costume) {
       this.mesh.material = hiddenSkin
-      const [source, material] = costumeSkin(m.costume)
+      const [source, material] = costumeSkin(m.costume, this.bones[13])
       // Two players may wear this skin at different elevations.
       const skin = source.clone()
       skin.setAttribute('hemLift', new T.BufferAttribute(new Float32Array(skin.attributes.position.count), 1)

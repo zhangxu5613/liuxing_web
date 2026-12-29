@@ -16,7 +16,8 @@ for (const wi of [0, 1, 2]) {
         a.tick({ move, command, aim: 0, moveYaw: 0, jumpHeld }, b)
       for (let i = 0; i < 20; i++) tick()
       tick('jump', direction, kind === 'high')
-      for (let i = 0; i < 10; i++) tick('', direction, kind === 'high')
+      // The held jump now takes off on tick 12. Keep ten airborne steps before the click.
+      for (let i = 0; i < (kind === 'high' ? 21 : 10); i++) tick('', direction, kind === 'high')
       if (kind === 'retap') {
         const velocity = a.vz
         tick('jump')

@@ -43,6 +43,25 @@ for (const id of ids) {
     assert.equal(skin.groups.reduce((sum, g) => sum + g.count, 0), skin.index.count)
     assert.equal(panel[1] - panel[0], 1172)
     assert.ok(data.textures['nezha-satin.webp'] && data.textures['nezha-trim.webp'])
+    // The head and braids share a material with the moving ornaments.
+    // Compare with the shipped bind mesh to catch a whole-body rescale
+    // or applying the head fit twice when the second player spawns.
+    const raw = new Float32Array(Uint8Array.from(atob(data.people[id].costume.position),
+      c => c.charCodeAt(0)).buffer)
+    const bindHead = new V().setFromMatrixPosition(a.costume.skeleton.boneInverses[13].clone().invert())
+    const restPoint = new V()
+    let fitted = 0
+    for (const i of new Set(skin.index.array.subarray(0, skin.groups[0].count))) {
+      restPoint.fromArray(raw, i * 3).sub(bindHead)
+      const factor = skin.attributes.skinIndex.getX(i) !== 13 ? 1 :
+        restPoint.z >= -1 ? 1.21 : restPoint.z <= -7 ? 1 : null
+      if (factor == null) continue
+      const expected = restPoint.multiplyScalar(factor).add(bindHead)
+      assert.ok(expected.distanceTo(new V().fromArray(positions, i * 3)) < 0.001)
+      assert.ok(expected.distanceTo(new V().fromArray(other, i * 3)) < 0.001)
+      if (factor > 1) fitted++
+    }
+    assert.ok(fitted > 100)
     const w = skin.attributes.skinWeight.array
     for (let j = 0; j < w.length; j += 4)
       assert.equal(w[j] + w[j + 1] + w[j + 2] + w[j + 3], 255)

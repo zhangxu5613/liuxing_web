@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createClient } from './game-client.mjs'
-import { skies, weapons } from './harness.mjs'
+import { edition, skies, weapons } from './harness.mjs'
 import { openers, records } from './combo-lab.mjs'
 import { writeFileSync } from 'node:fs'
 const exportFile = process.argv.find((s) => s.startsWith('--output='))?.slice(9)
@@ -39,8 +39,8 @@ for (const [w, weapon] of weapons.entries()) {
   }
   for (const mouse of [false, true]) {
     // No game step between the last key-up and the attack. Exercise
-    // an entire tap in one frame, and release after 1–6 sampled frames.
-    for (const held of [0, 1, 3, 6])
+    // a same-frame tap, short holds and the 9.07 full-strength ground phase.
+    for (const held of edition === '9.07' ? [0, 1, 3, 6, 8, 10, 11] : [0, 1, 3, 6])
       for (const delay of [0, 1, 2, 3, 6]) {
         reset()
         key('Space')
