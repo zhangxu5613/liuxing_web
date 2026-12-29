@@ -12,8 +12,9 @@ const crosscheck = process.argv.includes('--crosscheck')
 // The contact series uses monotonic host send times. Two distinct key
 // edges can otherwise share a guest sample when its log pauses.
 const contact = process.argv.includes('--contact')
-const more = contact || crosscheck || retakes || process.argv.includes('--four-vms')
-const file = contact ? 'guard-contact.json' : crosscheck ? 'guard-crosscheck.json' : retakes ? 'guard-retakes.json' : more ? 'guard-trials.json' : 'guard-buttons.json'
+const pursuit = process.argv.includes('--pursuit')
+const more = pursuit || contact || crosscheck || retakes || process.argv.includes('--four-vms')
+const file = pursuit ? 'guard-pursuit.json' : contact ? 'guard-contact.json' : crosscheck ? 'guard-crosscheck.json' : retakes ? 'guard-retakes.json' : more ? 'guard-trials.json' : 'guard-buttons.json'
 const trials = JSON.parse(readFileSync(new URL(file, import.meta.url)))
 // Offset the same input trace relative to the 60 Hz simulation clock.
 // Durations and the start positions stay fixed, even when the route fails.
@@ -28,13 +29,23 @@ const includePrefix = process.argv.includes('--prefix-guard')
 const tick = (ms) => Math.round(ms * 0.06)
 const dual = (r) => r.first > 0 && r.second > 0
 const output = []
-if (retakes || crosscheck || contact) assert.ok(!includePrefix, 'Retakes use the original reactive guard input')
-assert.equal(trials.length, contact ? 137 : crosscheck ? 122 : retakes ? 86 : more ? 219 : 229)
+if (retakes || crosscheck || contact || pursuit) assert.ok(!includePrefix, 'Retakes use the original reactive guard input')
+assert.equal(trials.length, pursuit ? 130 : contact ? 137 : crosscheck ? 122 : retakes ? 86 : more ? 219 : 229)
 if (more) {
   const ids = (label) => trials.filter(v => v.label === label).map(v => v.k).sort()
   assert.equal(new Set(trials.map(v => v.vm)).size, 4)
   assert.equal(new Set(trials.map(v => v.label + '/' + v.k)).size, trials.length)
-  if (contact) {
+  if (pursuit) {
+    const main = ids('priorityd')
+    assert.equal(main.length, 25)
+    for (const label of ['crosscheckd', 'replicad', 'holdoutd']) assert.deepEqual(ids(label), main)
+    const focus = ['232-233-1', '273-561-1', '298-306-1']
+    for (const label of ['closed', 'wided']) assert.deepEqual(ids(label), focus)
+    const variants = [...focus, '249-371-1', '300-572-1', '563-292-1'].sort()
+    for (const label of ['earlyd', 'lated', 'idle37d', 'idle38d']) assert.deepEqual(ids(label), variants)
+    for (const { keys } of trials)
+      assert.ok(keys.every(([, t, d], i) => d > 0 && (i ? t > keys[i - 1][1] : t >= 0)))
+  } else if (contact) {
     assert.equal(ids('priorityc').length, 31)
     assert.deepEqual(ids('priorityc'), ids('crosscheckc'))
     assert.deepEqual(ids('priorityc'), ids('replicac'))
@@ -223,6 +234,23 @@ if (!phase && !variant && (retakes || crosscheck)) {
   assert.ok(misses <= (retakes ? 5 : 9), 'missed doubles: ' + misses)
   assert.ok(extras <= (retakes ? 6 : 15), 'extra doubles: ' + extras)
   assert.ok(exact >= (retakes ? 51 : 65), 'exact damage: ' + exact)
+}
+if (pursuit && !phase && !variant) {
+  assert.ok(wrongPath <= 1, 'changed paths: ' + wrongPath)
+  assert.ok(misses <= 15, 'missed doubles: ' + misses)
+  assert.ok(extras <= 21, 'extra doubles: ' + extras)
+  assert.ok(exact >= 70, 'exact damage: ' + exact)
+  const byLabel = new Map(output.map(r => [r.label + '/' + r.k, r]))
+  // All four captures agreed on reach for these two pursuits,
+  // though the number of sword and hammer contacts varied.
+  for (const label of ['priorityd', 'crosscheckd', 'replicad', 'holdoutd']) {
+    for (const id of ['273-561-1', '319-566-1'])
+      assert.ok(byLabel.get(label + '/' + id).sameDual, label + '/' + id)
+  }
+  for (const label of ['priorityd', 'wided'])
+    assert.ok(byLabel.get(label + '/232-233-1').sameDamage, label)
+  for (const label of ['priorityd', 'crosscheckd', 'holdoutd'])
+    assert.ok(byLabel.get(label + '/298-306-1').sameDamage, label)
 }
 if (contact && !phase && !variant) {
   assert.equal(wrongPath, 0)

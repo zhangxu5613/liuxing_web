@@ -428,6 +428,8 @@ export class Fighter {
   private poleLift = 0
   private stride = 1
   private jabCarry = 0
+  private jabLead = 0
+  private dashDelay = 0
   private plantedHammer = false
   private pivotDelay = 0
   private swordRecoil = 0
@@ -872,7 +874,7 @@ export class Fighter {
     this.narrowLink = false
     this.recoil = 0
     this.stride = 1
-    this.jabCarry = this.pivotDelay = this.swordRecoil = 0
+    this.dashDelay = this.jabLead = this.jabCarry = this.pivotDelay = this.swordRecoil = 0
     this.plantedHammer = false
     this.jabExtension = false
     this.approachStep = 0
@@ -1161,6 +1163,11 @@ export class Fighter {
     let transition = linked ? this.clip.transition : 0
     if (edition === '9.07' && transition && !this.jumps) {
       transition += linkDelay(this.id, id) + (handoffTicks[this.id]?.[id] ?? 0) * dt
+      // Early 230 cancels leave the support foot behind the short jab.
+      // 232 to 233 contact gaps in the VM straddled the guard recovery
+      // by a few ticks. Apply the overlap only to that jab chain.
+      if (this.id === 232 && id === 233 && this.jabExtension)
+        transition += 3 * dt * this.jabLead
       // The pivot can overlap up to four ticks of the 272 blend. A
       // late jab and a turn after key 12.5 leave less time to overlap.
       if (this.id === 263 && id === 272 && commit != null)
@@ -1175,6 +1182,11 @@ export class Fighter {
       if (this.id === 321 && id === 566 && commit != null)
         transition += dt * (this.plantedHammer ? 10 : -clamp((29 - commit) * 8, 0, 4))
     }
+    // Native follow-up contacts at 980–982 ms and 1122 ms. The
+    // 226 handoff also needs to work outside the grounded branch.
+    if (edition === '9.07' && transition &&
+        ((this.id === 226 && id === 235) || (this.id === 463 && id === 466)))
+      transition += 7 * dt
     // The side pass holds its entry heading after the opening jab or its extension.
     // In the 36-unit trials the opponent slips clear of the sweep.
     const lateralLink = edition === '9.07' && (this.id === 230 || this.id === 232) && id === 238
@@ -1183,6 +1195,10 @@ export class Fighter {
     // Only shorten a long pursuit after the running cut's recoil.
     // The airborne target in the oblique 301 pursuit needs a full stride.
     const source = this.id
+    const jabLead = edition === '9.07' && source === 230 && id === 231 && commit != null
+      ? clamp(6 - commit, 0, 1)
+      : source === 231 && id === 232 ? this.jabLead : 0
+    const advancingThrust = source === 266 && this.approachStep > 0
     const checked = source === 299 && this.approachStep > 0
     // Retain momentum through the third cut. A deep entry (including
     // the 19.6-unit roll capture) never checks the opening step.
@@ -1194,12 +1210,15 @@ export class Fighter {
     const retreat = source === 299 && !early && this.recoil > 0 && (commit ?? 0) < 12
     const falling = other.state === 'launch' || other.state === 'down'
     this.start('attack', id)
+    this.jabLead = jabLead
     this.plantedHammer = hammerPlant
     this.swordRecoil = hopBrake
     // The lateral cut can carry recoil from an early confirmed thrust.
     // Keep the unbranched arc until the next spin has been requested.
-    if (pursuing && id === 273 && source === 266 && other.id === 90 && commit != null)
-      this.swordRecoil = clamp((8.5 - commit) * 2, 0, 1)
+    if (pursuing && id === 273 && source === 266 && other.id === 90 && commit != null) {
+      this.swordRecoil = clamp(8.5 - commit, 0, 1.5)
+      if (advancingThrust) this.approachStep = clamp((9 - commit) * 2, 0, 1)
+    }
     if (edition === '9.07' && id === 263 && source === 262)
       this.pivotDelay = clamp((commit ?? 0) - 7, 0, 1)
     if (this.tigerDraw && this.wi === 7) this.drawReserve()
@@ -1208,6 +1227,11 @@ export class Fighter {
     // the travelling step for the 36- and 54-unit starts.
     if (edition === '9.07' && this.locked && (id === 230 || id === 275))
       this.entryPressure = clamp((36 - distance) / 12, 0, 1)
+    // A backstep to 27.4 units already allows a clean return past
+    // the target (307 → 299). Only a point-blank dash carries the
+    // extra forward impulse into the crossover.
+    if (edition === '9.07' && this.locked && id === 306 && !linked)
+      this.entryPressure = clamp((27 - distance) / 3, 0, 1)
     if (edition === '9.07' && id === 562 && this.locked)
       this.poleLift = clamp((36 - distance) / 10, 0, 1)
     if (edition === '9.07' && !linked && (id === 299 || id === 432)) {
@@ -1244,8 +1268,8 @@ export class Fighter {
     this.closePass =
       (id === 309 && ((!linked && distance < 28) || (pursuing && falling && distance < 60))) ||
       (moving && id === 300 && distance > 25 && distance < 31)
-    // Carry a sidestep into the dagger chase. Without an approach
-    // the supporting foot stays at the normal planted stop.
+    // Carry the approach into a locked thrust or dagger chase.
+    if (moving && id === 266) this.approachStep = this.approach
     if (moving && id === 302) this.approachStep = this.approach
     if (moving && id === 370) this.stride = 1.45
     if (pursuing) {
@@ -1263,6 +1287,16 @@ export class Fighter {
       // carry more of the first thrust into the next push.
       if (id === 231 && source === 230 && commit != null && commit > 4.5 && commit <= 7 + 1e-6)
         this.jabCarry = 0.8 * clamp(Math.abs(commit - 6), 0, 1)
+      // On the return from the crossover the normal cut takes a short
+      // step. The VM kept about 38–55 units between the two roots.
+      if (id === 295 && source === 307 && other.id === 99) this.stride = 0.25
+      // A dash confirmed during the launch winds up longer. Earlier
+      // inputs and late pursuits retain the running approach.
+      if (id === 306 && source === 298 && falling && commit != null) {
+        const [lo, hi] = data.moves[298].hits[0]
+        const key = data.moves[298].start + commit
+        this.dashDelay = 4.5 * clamp(Math.min(key - lo, hi + 0.5 - key), 0, 1)
+      }
       if (id === 297 && retreat) this.stride = 0.5
       if (id === 309) {
         if (this.closePass) this.stride = 1.16
@@ -1740,14 +1774,22 @@ export class Fighter {
         fromKey += clamp((fromKey - 26) / 3, 0, 1)
         toKey += clamp((toKey - 26) / 3, 0, 1)
       }
+      // Only retime the forward step. The POS blade window stays
+      // on its authored keys. Recovery rolls can carry through it.
+      if (this.dashDelay && this.f > 23) {
+        fromKey -= this.dashDelay
+        toKey -= this.dashDelay
+      }
       const movement = baseAt(this.clip, toKey).sub(baseAt(this.clip, fromKey))
       // Median final travel 59/63/64/65, versus AMB 65/67/69/70.
       if (this.state === 'roll' && edition === '9.07' && !this.feignRoll)
         movement.multiplyScalar(this.id === 176 ? 0.91 : 0.94)
       if (hammerStep) {
-        // A late commitment to the slam checks the run before
-        // the second swing. The measured turn gaps were 70–113.
-        const brake = this.link?.target === 566 ? clamp(this.link.frame - 19, 0, 1) : 0
+        // The support foot checks the run between the two swings.
+        // In the 822–843 ms captures the second step is committed
+        // already. Do not brake it retroactively during the slam.
+        const frame = this.link?.target === 566 ? this.link.frame : 0
+        const brake = clamp(frame - 19, 0, 1) * clamp(24 - frame, 0, 1)
         movement.multiplyScalar(1.15 - 0.6 * brake)
       }
       if (!tracked) movement.multiplyScalar(this.reactionScale)
@@ -1762,6 +1804,18 @@ export class Fighter {
         // during the active motion, preserving collisions with walls.
         if (movement.y < 0 && (this.id === 309 || this.id === 471 || this.id === 292)) movement.y *= this.stride
         if (this.jabExtension) movement.y *= 1.2
+        // At close range 306 crosses before 307. At 36–54 units
+        // keep the original step and the direction of the fall. The
+        // native return then covers about 35–46 units instead of 51.
+        if (this.id === 306 && this.link?.target === 307) {
+          const advance = (key: number) => clamp((key - 30) / 6, 0, 1)
+          movement.y -= 21 * this.entryPressure * (advance(this.f) - advance(previous))
+        }
+        if (this.id === 307 && this.link?.target === 295) movement.y *= 0.75
+        if (this.id === 295 && this.stride < 1) movement.y *= this.stride
+        // The dive plants before the lift. Continuing the entire
+        // dive closed a recorded 79–114 unit gap to just 19.
+        if (this.id === 256 && this.link?.target === 257) movement.y *= 0.2
         // On the airborne backward cut the actor can pass through
         // the target before the follow-up. Keep the root moving.
         if (this.id === 235 && this.link?.target === 236) movement.y *= 1.8
@@ -1806,14 +1860,23 @@ export class Fighter {
           movement.y *= 1 + this.entryPressure * (this.f <= 4.5 ? 0.8 : -1)
         if (this.id === 231 && this.linkedEntry && (!this.narrowLink || this.f <= 7))
           movement.y *= this.narrowLink ? 0.18 : 0.62
-        if (this.id === 273 && this.swordRecoil && this.link?.target === 561) {
+        if (this.id === 273 && this.link?.target === 561) {
           // Only a spin committed during the initial turn checks the
           // approach. Spread the ~56 units of relative separation over
           // the next eight pose keys. Other branches keep the normal arc.
           const start = this.link.frame
           const step = (key: number) => clamp((key - start) / 8, 0, 1)
-          const brake = this.swordRecoil * clamp((3 - start) * 2, 0, 1)
-          movement.y += 56 * brake * (step(this.f) - step(previous))
+          // After the second key the step into 266 can still be settling.
+          // Carry that half-key forward along the approach axis.
+          const forward = this.approachStep * clamp((start - 2) * 2, 0, 1)
+          const recoil = clamp(this.swordRecoil * 2, 0, 1)
+          const brake = Math.max(recoil, forward) * clamp((3 - start) * 2 + forward, 0, 1)
+          // A later turn after the thrust has a lateral component.
+          // Keep it continuous through the handoff to the spin.
+          const turn = clamp((start - this.swordRecoil - 1) * 2, 0, 1)
+          const portion = brake * (step(this.f) - step(previous))
+          movement.y += 56 * portion
+          movement.x += 8 * turn * portion * (1 - forward)
         }
         // The opening jab carries through an early cancel. A late
         // kick starts farther out after the support foot settles.
@@ -2853,7 +2916,10 @@ export class Fighter {
         if (this.id === 244) other.reactionScale *= 0.84
         if (this.id === 231 && this.link?.target === 232 && this.narrowLink) {
           const windup = this.link.frame
-          other.reactionScale *= 1 + this.jabCarry * clamp((Math.abs(windup - 3) - 0.5) * 2, 0, 1)
+          // A command on the thrust's contact key comes too late to
+          // carry the previous footwork into the defender's recoil.
+          const lead = clamp((5 - windup) * 2, 0, 1)
+          other.reactionScale *= 1 + this.jabCarry * lead * clamp((Math.abs(windup - 3) - 0.5) * 2, 0, 1)
         }
         // Five 24-unit starts of the spear sweep gave a median
         // 65-unit gap before pursuit. At 36, preserve P07's full fall.
