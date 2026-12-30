@@ -220,6 +220,9 @@ function run(row, d, phase, defend, delay = jumpDelay(row), approach = false, tr
       guardAt = null
     }
   }
+  // Diagnostic control only. Stop sending the guard input after a
+  // successful parry. The fighter must still finish its block animation.
+  let releasedGuard = false
   const tick = (cmd = '') => {
     frame++
     const before = a.id
@@ -244,6 +247,8 @@ function run(row, d, phase, defend, delay = jumpDelay(row), approach = false, tr
       if (take.observeGuard && response === block && frame - sourceFrame < take.guardTick) {
         response = idle
       }
+      if (take.releaseAfterParry && b.state === 'block') releasedGuard = true
+      if (releasedGuard && response === block) response = idle
       const entry = take.recovery[recovery]
       // A supplementary control can reproduce the recorded wake-up
       // choice: holding guard on the floor would automatically stand up.

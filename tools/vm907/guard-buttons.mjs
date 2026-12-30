@@ -13,8 +13,10 @@ const crosscheck = process.argv.includes('--crosscheck')
 // edges can otherwise share a guest sample when its log pauses.
 const contact = process.argv.includes('--contact')
 const pursuit = process.argv.includes('--pursuit')
-const more = pursuit || contact || crosscheck || retakes || process.argv.includes('--four-vms')
-const file = pursuit ? 'guard-pursuit.json' : contact ? 'guard-contact.json' : crosscheck ? 'guard-crosscheck.json' : retakes ? 'guard-retakes.json' : more ? 'guard-trials.json' : 'guard-buttons.json'
+const recovery = process.argv.includes('--recovery')
+const continuity = process.argv.includes('--continuity')
+const more = continuity || recovery || pursuit || contact || crosscheck || retakes || process.argv.includes('--four-vms')
+const file = continuity ? 'guard-continuity.json' : recovery ? 'guard-recovery.json' : pursuit ? 'guard-pursuit.json' : contact ? 'guard-contact.json' : crosscheck ? 'guard-crosscheck.json' : retakes ? 'guard-retakes.json' : more ? 'guard-trials.json' : 'guard-buttons.json'
 const trials = JSON.parse(readFileSync(new URL(file, import.meta.url)))
 // Offset the same input trace relative to the 60 Hz simulation clock.
 // Durations and the start positions stay fixed, even when the route fails.
@@ -29,13 +31,35 @@ const includePrefix = process.argv.includes('--prefix-guard')
 const tick = (ms) => Math.round(ms * 0.06)
 const dual = (r) => r.first > 0 && r.second > 0
 const output = []
-if (retakes || crosscheck || contact || pursuit) assert.ok(!includePrefix, 'Retakes use the original reactive guard input')
-assert.equal(trials.length, pursuit ? 130 : contact ? 137 : crosscheck ? 122 : retakes ? 86 : more ? 219 : 229)
+if (retakes || crosscheck || contact || pursuit || recovery || continuity) assert.ok(!includePrefix, 'Retakes use the original reactive guard input')
+assert.equal(trials.length, continuity ? 123 : recovery ? 112 : pursuit ? 130 : contact ? 137 : crosscheck ? 122 : retakes ? 86 : more ? 219 : 229)
 if (more) {
   const ids = (label) => trials.filter(v => v.label === label).map(v => v.k).sort()
   assert.equal(new Set(trials.map(v => v.vm)).size, 4)
   assert.equal(new Set(trials.map(v => v.label + '/' + v.k)).size, trials.length)
-  if (pursuit) {
+  if (continuity) {
+    const main = ids('priorityf')
+    assert.equal(main.length, 14)
+    for (const label of ['crosscheckf', 'replicaf', 'holdoutf']) assert.deepEqual(ids(label), main)
+    const focus = ['251-257-1', '266-560-1', '275-277-1', '300-572-1', '408-420-1',
+      '412-420-1', '563-292-1']
+    for (const label of ['earlyf', 'latef', 'idle37f', 'brieff', 'longf']) assert.deepEqual(ids(label), focus)
+    for (const label of ['fixed1f', 'fixed2f', 'fixed3f', 'fixed4f'])
+      assert.deepEqual(ids(label), [...focus, '287-292-1'].sort())
+    for (const v of trials) {
+      assert.equal(!!v.guard, v.label !== 'idle37f')
+      assert.ok(v.keys.every(([, t, d], i) => d > 0 && (!i || t >= v.keys[i - 1][1])))
+    }
+  } else if (recovery) {
+    const main = ids('prioritye')
+    assert.equal(main.length, 19)
+    for (const label of ['crosschecke', 'replicae', 'holdoute']) assert.deepEqual(ids(label), main)
+    const focus = ['249-371-1', '251-257-1', '266-560-1', '275-277-1', '300-572-1',
+      '408-420-1', '412-420-1', '442-443-1', '563-292-1']
+    for (const label of ['earlye', 'latee', 'idle37e', 'idle38e']) assert.deepEqual(ids(label), focus)
+    for (const { keys } of trials)
+      assert.ok(keys.every(([, t, d], i) => d > 0 && (!i || t >= keys[i - 1][1])))
+  } else if (pursuit) {
     const main = ids('priorityd')
     assert.equal(main.length, 25)
     for (const label of ['crosscheckd', 'replicad', 'holdoutd']) assert.deepEqual(ids(label), main)
@@ -201,6 +225,8 @@ for (const w of new Set(trials.map((v) => v.w))) {
         assert.deepEqual(hits.filter(h => h[0] === 572).map(h => h[2]), [31, 31, 31, 31])
       }
       if (v.k === '563-292-1') assert.equal(first, 0)
+      if (v.k === '300-572-1' || v.k === '563-292-1')
+        assert.deepEqual([first, second], [v.first, v.second], v.k)
     }
   }
 }
@@ -234,6 +260,22 @@ if (!phase && !variant && (retakes || crosscheck)) {
   assert.ok(misses <= (retakes ? 5 : 9), 'missed doubles: ' + misses)
   assert.ok(extras <= (retakes ? 6 : 15), 'extra doubles: ' + extras)
   assert.ok(exact >= (retakes ? 51 : 65), 'exact damage: ' + exact)
+}
+if (continuity && !phase && !variant) {
+  assert.ok(wrongPath <= 1, 'changed paths: ' + wrongPath)
+  assert.ok(misses <= 15, 'missed doubles: ' + misses)
+  assert.ok(extras <= 22, 'extra doubles: ' + extras)
+  assert.ok(exact >= 59, 'exact damage: ' + exact)
+}
+if (recovery && !phase && !variant) {
+  // Do not count an unrecognised route as an avoided false positive.
+  assert.ok(wrongPath <= 3, 'changed paths: ' + wrongPath)
+  assert.ok(misses <= 10, 'missed doubles: ' + misses)
+  assert.ok(extras <= 15, 'extra doubles: ' + extras)
+  assert.ok(exact >= 66, 'exact damage: ' + exact)
+  for (const id of ['249-371-1', '266-560-1', '275-277-1']) {
+    assert.ok(output.find(r => r.label === 'prioritye' && r.k === id).sameDamage, id)
+  }
 }
 if (pursuit && !phase && !variant) {
   assert.ok(wrongPath <= 1, 'changed paths: ' + wrongPath)

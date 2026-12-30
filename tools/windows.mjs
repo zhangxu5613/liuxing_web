@@ -57,6 +57,13 @@ for (const row of records.filter((r) => !r.limited)) {
       assert.equal(Math.round(early.nextBlend * 1000), 317)
       assert.equal(Math.round(late.nextBlend * 1000), 350)
     }
+    if (key === '442-443') {
+      // The standing draw overlaps seven ticks only after planting.
+      // The earlier input must keep its normal window into 443.
+      const planted = run(row, 24, { tick: 10 }, false)
+      assert.equal(Math.round(early.nextBlend * 1000), 367)
+      assert.equal(Math.round(planted.nextBlend * 1000), 250)
+    }
     if (key === '321-566') {
       const planted = data.moves[row.id].transition + 10 / 60
       assert.ok(Math.abs(early.nextBlend - planted) < 1e-8)

@@ -27,6 +27,12 @@ expectHits(232, 239, 0, [41, 28], 36)
 expectHits(409, 411, 0, [46, 72], 54)
 expectHits(420, 413, 0, [100, 20])
 expectHits(447, 438, 0, [25, 25], 54)
+// Preserve the immediate draw through 438. Applying the planted recoil
+// to the first possible input also shortens every pursuit after 434.
+for (const [id, damage] of [[430, 25], [431, 25], [432, 30], [439, 47], [568, 181]]) {
+  expectHits(434, id, 0, [41, damage])
+  expectHits(434, id, 0.8, [41, damage], 54)
+}
 // These two distances demonstrate the web result. Tournament replays
 // confirm this follow-up can hit. The VM also showed misses after running in.
 expectHits(299, 297, 0, [102, 76])

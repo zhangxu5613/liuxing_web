@@ -77,6 +77,8 @@ if (repeat) {
 }
 const output = []
 const scans = []
+const releaseFile = process.argv.find((s) => s.startsWith('--release-test='))?.slice(15)
+const releases = []
 const scanFile = process.argv.find((s) => s.startsWith('--scan='))?.slice(7)
 for (const v of trials) {
   const c = cases.get(v.k)
@@ -121,6 +123,15 @@ for (const v of trials) {
     }
   }
   const observed = run(control, strict.window)
+  if (releaseFile) {
+    const released = run({ ...control, releaseAfterParry: true }, strict.window)
+    // These two runs differ only in the input following a successful
+    // parry. A release cannot alter the approach or the first parry.
+    const first = observed.events.findIndex(e => e[5])
+    if (first < 0) assert.deepEqual(released.events, observed.events, v.k)
+    else assert.deepEqual(released.events.slice(0, first + 1), observed.events.slice(0, first + 1), v.k)
+    releases.push({ k: v.k, observed, released })
+  }
   if (scanFile && dual(v) && !dual(observed)) {
     const [lo, hi] = strict.window.map((ms) => Math.round(ms * 0.06))
     for (const [kind, take] of Object.entries({ held, training, record: control })) {
@@ -140,6 +151,15 @@ for (const v of trials) {
     }
     output.push({ ref: v, strict, npc, observed })
     continue
+  }
+  // Regression for contacts across a guard transition or the first
+  // idle tick after a rise. Check actual loss, not just a combo flag.
+  if (!repeat && !includePrefix &&
+      ['251-257-1', '266-560-1', '275-277-1', '408-420-1', '412-420-1', '242-239-1'].includes(v.k)) {
+    assert.deepEqual([observed.first, observed.second], [v.first, v.second], v.k)
+    const losses = r => r.events.filter(e => e[4]).map(e => e[4])
+    assert.deepEqual(losses(observed), losses(v), v.k)
+    if (v.k !== '242-239-1') assert.ok(observed.events.some(e => e[1] && e[5]), v.k)
   }
   if (v.k === '304-374-1' && v.run !== 'later') {
     // A forward roll followed by a parry can still take the closing
@@ -164,6 +184,20 @@ for (const v of trials) {
     assert.deepEqual(strict.events.filter((e) => e[4]).map((e) => e[4]),
       v.events.filter((e) => e[4]).map((e) => e[4]), v.k)
   }
+  // Hold the measured movement/contact results separately from
+  // the raw keyboard traces. A blocked contact still counts as zero HP.
+  if (!includePrefix && ['299-309-1', '300-374-1', '300-572-1', '438-434-1', '442-443-1'].includes(v.k)) {
+    assert.deepEqual([observed.first, observed.second], [v.first, v.second], v.k)
+    if (v.k === '442-443-1') {
+      assert.ok(Math.abs(observed.gap[1] - v.gap[1]) < 5)
+      const strike = observed.events.find(e => e[1] && e[4])
+      assert.ok(Math.abs(strike[0] - v.events.at(-1)[0]) <= 1000 / 60)
+    }
+    if (v.k === '300-572-1') {
+      assert.deepEqual(observed.events.filter(e => e[4]).map(e => [e[2], e[4]]),
+        v.events.filter(e => e[4]).map(e => [e[2], e[4]]))
+    }
+  }
   // Close-range pursuit. Retain the actual 177 roll and the finishing
   // thrust's 110 reaction. A first-swing hit with the same HP is different.
   if (v.k === '290-288-1') {
@@ -186,6 +220,7 @@ for (const v of trials) {
   if (v.k === '461-463-1') assert.ok(strict.blocked && clean(npc))
   output.push({ ref: v, strict, npc, observed })
 }
+if (releaseFile) writeFileSync(releaseFile, JSON.stringify(releases))
 assert.equal(scene.children.length, 0)
 for (const run of Object.keys(groups)) {
   const batch = repeat || followups ? output.filter(({ ref }) => ref.run === run) : output

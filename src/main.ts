@@ -1377,6 +1377,15 @@ function step(pair?: Pair, frame = 0, through = Infinity) {
   }
   if (training) {
     ai.guard = reactOnHit ? practiceGuard.tick(rival) : dummyGuard
+    // The practice guard may have been enabled after the prefix hit.
+    // A prone dummy can still respond to a distant pursuit with a back
+    // roll. Use the normal input path so riseIn and collisions still apply.
+    if (edition === '9.07' && reactOnHit && !ai.guard && rival.id === 113 &&
+        rival.prone && rival.time >= 0.5 && rival.time < 0.56 &&
+        player.state === 'attack' && player.link && player.p.distanceTo(rival.p) > 70) {
+      ai.command = 'dodge'
+      ai.aim = rival.face
+    }
     if (!reactOnHit && rival.prone && player.state !== 'attack') ai.command = 'light'
   }
   const selfKO = human.command === 'suicide'
