@@ -217,7 +217,12 @@ function readButtons(through: number) {
       if (keys.delete(code) && /^Key[WASD]$/.test(code)) directions.release(code[3])
       continue
     }
-    if (/^Key[WASD]$/.test(code) && !keys.has(code)) directions.push(code[3], at)
+    // OS auto-repeat was filtered in keydown. A second physical press
+    // can precede the previous key-up in a fast or replayed WW input.
+    if (/^Key[WASD]$/.test(code) && (!keys.has(code) || edition === '9.07')) {
+      if (keys.has(code)) directions.release(code[3])
+      directions.push(code[3], at)
+    }
     keys.add(code)
     if (code === 'KeyJ' || code === 'Mouse0') strike(at)
     else if (code === 'Space') {

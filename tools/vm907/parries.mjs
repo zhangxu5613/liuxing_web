@@ -152,6 +152,12 @@ for (const v of trials) {
     output.push({ ref: v, strict, npc, observed })
     continue
   }
+  // 235 after an airborne 226 fell short in both fresh captures.
+  // Do not require the same 226 pulse count across different takeoffs.
+  if (!repeat && v.k === '226-235-1') {
+    assert.ok(observed.first > 0)
+    assert.equal(observed.second, 0)
+  }
   // Regression for contacts across a guard transition or the first
   // idle tick after a rise. Check actual loss, not just a combo flag.
   if (!repeat && !includePrefix &&

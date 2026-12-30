@@ -442,6 +442,9 @@ export class Fighter {
   private daggerGap = 0
   private closePlant = false
   chaseLift = false
+  private passingThrust = false
+  private thrustPivot = false
+  private linkedPlunge = false
   closePass = false
   driving = false
   rig: Rig
@@ -889,6 +892,7 @@ export class Fighter {
     this.approachStep = 0
     this.entryPressure = 0
     this.closeWhirlwind = false
+    this.passingThrust = this.thrustPivot = this.linkedPlunge = false
     this.chaseLift = this.closePass = this.driving = this.lateralStep = false
     this.secondHeading = this.face
     this.speed = speed
@@ -1200,6 +1204,8 @@ export class Fighter {
     if (edition === '9.07' && transition &&
         ((this.id === 226 && id === 235) || (this.id === 463 && id === 466)))
       transition += 7 * dt
+    if (edition === '9.07' && this.id === 266 && id === 560 && this.entryPressure && this.hits.size)
+      transition += 8 * dt
     // The crossover delays the turn into 560 around keys 6–7.
     // A moving thrust already has momentum. The earliest commitment
     // and the planted step at key 7.5 both retain the ordinary blend.
@@ -1227,6 +1233,11 @@ export class Fighter {
     // the 19.6-unit roll capture) never checks the opening step.
     const followStride = source === 297 ? this.stride : 1
     const hammerPlant = edition === '9.07' && id === 321 && this.state !== 'hop'
+    // A short neutral pause after running leaves the blade planted.
+    // In the 95 ms approach tests, the first 560 sweep arrived over
+    // half a second after the handoff on all three late follow-ups.
+    const plantedThrust = edition === '9.07' && this.locked && id === 266 &&
+      this.state === 'idle' && this.time >= 3 * dt && !this.jumps && delta.length() < 24
     const hopBrake = edition === '9.07' && this.state === 'hop' && id === 275
       ? clamp(this.time / dt - 3, 0, 1) : 0
     // After key 12 the root of 299 has already taken the recoil step.
@@ -1237,6 +1248,8 @@ export class Fighter {
     if (immediateDraw) this.approachStep = 1
     this.plantedHammer = hammerPlant
     this.swordRecoil = hopBrake
+    if (plantedThrust) this.entryPressure = 1
+    this.linkedPlunge = edition === '9.07' && id === 235 && source === 226 && !!linked
     // The lateral cut can carry recoil from an early confirmed thrust.
     // Keep the unbranched arc until the next spin has been requested.
     if (pursuing && id === 273 && source === 266 && other.id === 90 && commit != null) {
@@ -1806,6 +1819,26 @@ export class Fighter {
         fromKey -= this.dashDelay
         toKey -= this.dashDelay
       }
+      // A lateral pivot can carry the advancing thrust past the target.
+      // In a straight back/forward lead-in to 273 the roots stay on
+      // their original sides. Only read actual movement before contact.
+      if (edition === '9.07' && this.id === 266 && this.approachStep > 0) {
+        const plant = 8.5
+        // A released step carries the turn for two keys. A running
+        // thrust can still turn on the last simulation step.
+        const lead = this.approachStep < 3 ? 2 : 0.5
+        if (this.f >= plant - lead - 1e-6 && this.f < plant - 1e-6 &&
+            dist && move.dot(direction(this.face + Math.PI / 2)) < -Math.SQRT1_2)
+          this.thrustPivot = true
+        if (previous < plant - 1e-6 && this.f >= plant - 1e-6 && this.thrustPivot &&
+            !this.link && this.p.distanceTo(other.p) < 24)
+          this.passingThrust = this.closePass = true
+        if (this.passingThrust) {
+          const advance = (f: number) => f + clamp(f - 8, 0, 1) * clamp((15 - f) / 3, 0, 1)
+          fromKey = advance(fromKey)
+          toKey = advance(toKey)
+        }
+      }
       const movement = baseAt(this.clip, toKey).sub(baseAt(this.clip, fromKey))
       // Median final travel 59/63/64/65, versus AMB 65/67/69/70.
       if (this.state === 'roll' && edition === '9.07' && !this.feignRoll)
@@ -1863,6 +1896,13 @@ export class Fighter {
         }
         // On the airborne backward cut the actor can pass through
         // the target before the follow-up. Keep the root moving.
+        // The linked plunge advanced about seven units on landing
+        // and 22 in total. The raw 235 root advances 48 before landing.
+        if (this.linkedPlunge) {
+          const plunge = toKey <= 6 ? movement.y : fromKey >= 6 ? 0 :
+            baseAt(this.clip, 6).y - baseAt(this.clip, fromKey).y
+          movement.y = plunge * 0.15 + (movement.y - plunge) * 0.75
+        }
         if (this.id === 235 && this.link?.target === 236) movement.y *= 1.8
         // 438 travels ~10–13 units in the 434 captures. Keep the
         // original 434 clock so it can still branch at 370 ms.
@@ -2040,7 +2080,12 @@ export class Fighter {
           // remaining keys, never warp the target at the transition.
           if (edition === '9.07' && this.link?.target === 277 && this.hits.size) {
             const settle = (f: number) => clamp((f - 13) / 7, 0, 1)
-            const checkAtImpact = this.link.early ? clamp((this.link.frame - 12) * 2, 0, 1) : 0
+            // The drive starts checking about 80 ms before key 13.
+            // At 60 Hz, jumping straight to full recoil changed the
+            // next parry by a whole strike on intermediate inputs.
+            const plant = this.link.frame
+            const checkAtImpact = this.link.early
+              ? clamp(Math.max((plant - 10.5) / 3, (plant - 12) * 2), 0, 1) : 0
             const brake = Math.max(this.swordRecoil, checkAtImpact)
             movement.y += 23 * brake * (settle(this.f) - settle(previous))
           }
@@ -2511,6 +2556,9 @@ export class Fighter {
     // the visible weapon. Check the same skin for the arm and shaft.
     const turningThrust = edition === '9.07' && this.id === 287 &&
       this.link?.early && this.link.frame >= 20
+    // During a close pass the padded shoulder can still overlap
+    // after the sword or descending twin spike has cleared the skin.
+    const skinContact = turningThrust || this.passingThrust || this.linkedPlunge
     // A change of POS interval is not an exit. Keep observing an
     // existing overlap until the weapon actually clears the target.
     const touching = () => this.sensor.touching || this.leftSensor.touching
@@ -2526,7 +2574,7 @@ export class Fighter {
       // During a plunge the padded attack box can extend beyond the
       // visible blade or fist. Use the model bounds on both hands.
       const visibleOnly =
-        turningThrust ||
+        skinContact ||
         // P08 at 01:34.1 shows both contacts on a full, unbranched
         // right cut. When already pivoting into a pursuit, the second
         // pass can clip the fall with the padded box alone. An
@@ -2610,7 +2658,7 @@ export class Fighter {
     // Check the linked 232 hand against the moving skin as well.
     // During a committed kick pivot, test the whole shin against
     // the skin. The ankle envelope alone reaches around the torso.
-    const limbSurface = turningThrust || this.jabExtension || (this.narrowLink && this.id !== 438) ||
+    const limbSurface = skinContact || this.jabExtension || (this.narrowLink && this.id !== 438) ||
       (this.turningKick && this.link?.early)
     const meshBox = prone || limbSurface || (linkedStrike && [414, 433, 471].includes(this.id))
     const heel = linkedStrike && this.id === 249 && !this.plantedKick
