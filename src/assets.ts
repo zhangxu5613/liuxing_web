@@ -68,7 +68,7 @@ function extendTrack(track: Float32Array, [prefix, suffix]: string[]) {
 // starts in 1.07. The hosted menu can change selection while loading.
 export function selectEdition(next: Edition) {
   edition = next
-  protocol = next === '9.07' ? '907-duel-38' : '107-duel-33'
+  protocol = next === '9.07' ? '907-duel-39' : '107-duel-33'
   if (!data.editions) return
   if (!original) {
     original = data.moves

@@ -13,10 +13,12 @@ export const blendMs = (from, to, authored, afterIntro = 0) => {
   // 60 Hz ticks. Keep the independent POS inversion in windows.mjs.
   const extra = guardTicks[from + '-' + to] ?? 0
   // At the earliest 304 exit two ticks of 565 overlap the cut.
-  // After the two intro keys, the next eleven keys run at 30 Hz.
+  // After two intro keys, 565 retains a tick of overlap during the cut.
   // Late recordings use the full authored 350 ms handoff.
   if (authored && from === 304 && to === 565) {
-    const overlap = Math.min(2, Math.max(0, (11.5 - afterIntro * 30) * 4))
+    const keys = afterIntro * 30
+    const overlap = Math.min(1, Math.max(0, (11.5 - keys) * 2)) +
+      Math.min(1, Math.max(0, (13 - keys) * 2))
     return authored - (overlap * 1000) / 60
   }
   if (authored) authored += extra * 1000 / 60

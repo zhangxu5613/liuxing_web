@@ -444,6 +444,9 @@ export class Fighter {
   chaseLift = false
   private passingThrust = false
   private thrustPivot = false
+  private thrustRight = false
+  private thrustLeft = false
+  private driveCarry = 0
   private linkedPlunge = false
   closePass = false
   driving = false
@@ -892,7 +895,9 @@ export class Fighter {
     this.approachStep = 0
     this.entryPressure = 0
     this.closeWhirlwind = false
-    this.passingThrust = this.thrustPivot = this.linkedPlunge = false
+    this.passingThrust = this.thrustPivot = this.thrustRight = this.thrustLeft = false
+    this.linkedPlunge = false
+    this.driveCarry = 0
     this.chaseLift = this.closePass = this.driving = this.lateralStep = false
     this.secondHeading = this.face
     this.speed = speed
@@ -1099,6 +1104,17 @@ export class Fighter {
     return !this.clip.intro && this.time + 1e-8 < this.blendSeconds
   }
   get branchKey() {
+    // 304 accepts the opening crossing observed in the 9.07.16 archive.
+    // Keep the closing key and active damage frames unchanged.
+    if (this.id === 304 && edition === '9.07' && this.linkedEntry &&
+        this.f + this.clip.start < this.clip.chain[0][0])
+      return this.f + this.speed * dt
+    // 304 accepted SSW 685 ms after handoff in a 9.07.16 capture.
+    // Include the tick crossing the opening key. Keep the closing
+    // key, active damage frames and standalone 304 clock unchanged.
+    if (this.id === 304 && edition === '9.07' && this.linkedEntry &&
+        this.f + this.clip.start < this.clip.chain[0][0])
+      return this.f + this.speed * dt
     // The 375 branch trails the impact clock. The VM accepted ADW at
     // +471 and +476 ms but often rejected it in the first 200 ms.
     // Delay the branch alone so the slam still hits a moving target.
@@ -1190,10 +1206,14 @@ export class Fighter {
       if (this.id === 263 && id === 272 && commit != null)
         transition -= dt * clamp((commit - 12) * 4, 0, 4) *
           (1 - this.pivotDelay * clamp((commit - 12.5) * 2, 0, 1))
-      // The close pursuit hits just before the rise ends. On late
-      // entries the full transition lets a held guard come back.
-      if (this.id === 304 && id === 565 && commit != null)
-        transition -= dt * clamp((13.5 - commit) * 4, 0, 2)
+      // The pursuit still overlaps one tick during the active cut
+      // (keys 13–15). Only after that does the full draw take over.
+      if (this.id === 304 && id === 565 && commit != null) {
+        const [first, last] = this.clip.hits[0]
+        const lead = clamp((first - this.clip.start + 0.5 - commit) * 2, 0, 1)
+        const carry = clamp((last - this.clip.start - commit) * 2, 0, 1)
+        transition -= dt * (lead + carry)
+      }
       // The back hop carries into the descending swing. With planted
       // feet, 566 made contact later at the end of the defender's rise.
       if (this.id === 321 && id === 566 && commit != null)
@@ -1206,6 +1226,14 @@ export class Fighter {
       transition += 7 * dt
     if (edition === '9.07' && this.id === 266 && id === 560 && this.entryPressure && this.hits.size)
       transition += 8 * dt
+    if (edition === '9.07' && this.id === 263 && id === 560 && this.hits.size) {
+      // Allow the draw to overlap the pivot from 262 if committed
+      // before the last three keys leading into 263 contact. Without
+      // the pivot the draw itself took about 600 ms in 9.07 captures.
+      const impact = this.clip.hits[0][0] - this.clip.start
+      const overlap = clamp((impact - 3 - (commit ?? impact)) * 2, 0, 1)
+      transition += (8 - 6 * this.pivotDelay * overlap) * dt
+    }
     // The crossover delays the turn into 560 around keys 6–7.
     // A moving thrust already has momentum. The earliest commitment
     // and the planted step at key 7.5 both retain the ordinary blend.
@@ -1238,8 +1266,8 @@ export class Fighter {
     // half a second after the handoff on all three late follow-ups.
     const plantedThrust = edition === '9.07' && this.locked && id === 266 &&
       this.state === 'idle' && this.time >= 3 * dt && !this.jumps && delta.length() < 24
-    const hopBrake = edition === '9.07' && this.state === 'hop' && id === 275
-      ? clamp(this.time / dt - 3, 0, 1) : 0
+    const driveTicks = edition === '9.07' && this.state === 'hop' && id === 275
+      ? this.time / dt : 0
     // After key 12 the root of 299 has already taken the recoil step.
     const retreat = source === 299 && !early && this.recoil > 0 && (commit ?? 0) < 12
     const falling = other.state === 'launch' || other.state === 'down'
@@ -1247,7 +1275,8 @@ export class Fighter {
     this.jabLead = jabLead
     if (immediateDraw) this.approachStep = 1
     this.plantedHammer = hammerPlant
-    this.swordRecoil = hopBrake
+    this.swordRecoil = clamp(driveTicks - 3, 0, 1)
+    this.driveCarry = Math.max(0, driveTicks - 1)
     if (plantedThrust) this.entryPressure = 1
     this.linkedPlunge = edition === '9.07' && id === 235 && source === 226 && !!linked
     // The lateral cut can carry recoil from an early confirmed thrust.
@@ -1822,22 +1851,45 @@ export class Fighter {
       // A lateral pivot can carry the advancing thrust past the target.
       // In a straight back/forward lead-in to 273 the roots stay on
       // their original sides. Only read actual movement before contact.
-      if (edition === '9.07' && this.id === 266 && this.approachStep > 0) {
-        const plant = 8.5
+      if (edition === '9.07' && this.id === 266) {
+        const contact = this.clip.hits[0][0] - this.clip.start
+        const plant = contact - 0.5
+        const side = dist ? move.dot(direction(this.face + Math.PI / 2)) : 0
+        // Turning into the draw before the step sets down absorbs the
+        // neutral pause. Do not spend that pause again at the handoff.
+        if (side < -Math.SQRT1_2 && !this.thrustLeft) {
+          this.thrustLeft = true
+          if (this.f >= this.clip.intro * 30 - 1e-6 && this.f <= plant - 3)
+            this.entryPressure = 0
+        }
+        // If the right step starts before the plant, check the left turn.
+        if (side > Math.SQRT1_2 && this.f < plant) this.thrustPivot = false
+        // Completing the side step can start a pass before the first
+        // contact, including the fast draw from a planted stance.
+        if ((this.approachStep >= 3 || this.entryPressure) && this.thrustLeft &&
+            this.thrustRight && !dist && this.f <= plant)
+          this.thrustPivot = true
         // A released step carries the turn for two keys. A running
         // thrust can still turn on the last simulation step.
         const lead = this.approachStep < 3 ? 2 : 0.5
-        if (this.f >= plant - lead - 1e-6 && this.f < plant - 1e-6 &&
-            dist && move.dot(direction(this.face + Math.PI / 2)) < -Math.SQRT1_2)
+        if (this.approachStep > 0 && this.f >= plant - lead - 1e-6 &&
+            this.f < plant - 1e-6 && side < -Math.SQRT1_2)
           this.thrustPivot = true
         if (previous < plant - 1e-6 && this.f >= plant - 1e-6 && this.thrustPivot &&
-            !this.link && this.p.distanceTo(other.p) < 24)
+            (!this.link || (this.entryPressure && this.link.target === 560 && this.link.early)) &&
+            this.p.distanceTo(other.p) < 24)
           this.passingThrust = this.closePass = true
         if (this.passingThrust) {
           const advance = (f: number) => f + clamp(f - 8, 0, 1) * clamp((15 - f) / 3, 0, 1)
           fromKey = advance(fromKey)
           toKey = advance(toKey)
+          // A counterstep during the first active sweep brakes the
+          // lunge. Integrate the changing speed over the tick and keep
+          // the same skin test, including for a miss through the pivot.
+          if (previous < contact && this.f >= contact && side > Math.SQRT1_2 && !this.thrustRight)
+            toKey = (fromKey + toKey) / 2
         }
+        this.thrustRight = side > Math.SQRT1_2
       }
       const movement = baseAt(this.clip, toKey).sub(baseAt(this.clip, fromKey))
       // Median final travel 59/63/64/65, versus AMB 65/67/69/70.
@@ -2085,8 +2137,19 @@ export class Fighter {
             // next parry by a whole strike on intermediate inputs.
             const plant = this.link.frame
             const checkAtImpact = this.link.early
-              ? clamp(Math.max((plant - 10.5) / 3, (plant - 12) * 2), 0, 1) : 0
-            const brake = Math.max(this.swordRecoil, checkAtImpact)
+              ? clamp((plant - 10.5) / (3 - clamp(plant - 11, 0, 1)), 0, 1) : 0
+            const fullBrake = Math.max(this.swordRecoil, checkAtImpact)
+            // A committed drive can carry into 277. The hop started
+            // braking before key 13, so letting that brake persist into
+            // the follow-up pushes the second sweep past guard recovery.
+            // Near the end of the hop that carry has already been spent.
+            // A full step changed the measured separation at the swap
+            // from about 72 to 58 units in the 370–402 ms controls.
+            const lateStep = clamp(this.driveCarry - 3, 0, 1)
+            const shift = clamp(this.driveCarry - 1, 0, 1)
+            const drive = clamp((plant - 12 + shift) * 2, 0, 1)
+            const carry = this.link.early ? drive * (1 - lateStep * clamp((plant - 11.5) * 2, 0, 1)) : 0
+            const brake = fullBrake * (1 - carry) - carry * (1 - this.swordRecoil) / 3
             movement.y += 23 * brake * (settle(this.f) - settle(previous))
           }
         }
@@ -3102,6 +3165,14 @@ export class Fighter {
         if (this.id === 442 && this.link?.target === 443 && this.link.early && this.approachStep && this.link.frame > 4)
           other.reactionLead += 2 * dt
         if (this.id === 438 && this.link?.target === 434) other.reactionScale *= 1.3
+        if (this.id === 263 && this.linkedEntry && this.link?.target === 560) {
+          const timing = this.link.frame
+          const impact = this.clip.hits[0][0] - this.clip.start
+          // The early draw and a late handoff both shorten the push.
+          // Preserve the full stride when pivoting into the active cut.
+          if (timing <= this.clip.intro * 30 + 1e-6 || timing >= impact - 3 - 1e-6)
+            other.reactionScale *= 0.6
+        }
         if (this.id === 275) other.reactionScale *= 1.14 + 0.06 * this.entryPressure
         if (this.id === 430 && !this.linkedEntry) other.reactionScale *= 1.1
         if (this.tigerDraw) other.reactionScale *= 1.23

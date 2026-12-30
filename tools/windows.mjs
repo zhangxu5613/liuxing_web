@@ -31,7 +31,10 @@ function checkWindow(id, entry, win) {
     const local = sec < intro ? (sec * entry) / intro :
       entry + (sec - intro) * (span - entry) / (duration - intro)
     // The airborne ninja dash omits the trailing half-speed hold key.
-    const delay = id === 375 && entry ? 2 :
+    // In the 9.07.16 SSW trace, the linked cut accepts the tick
+    // reaching Start. End remains inclusive with its original limit.
+    const delay = id === 304 && entry && frame === lo ? -1 :
+      id === 375 && entry ? 2 :
       frame <= m.end ? 0 : id === 412 || id === 413 ? 1 :
       id >= 530 && id <= 533 ? -4 : 0
     return Math.max(0, Math.ceil(local * 60 - 1e-7) + delay)
@@ -56,6 +59,8 @@ for (const row of records.filter((r) => !r.limited)) {
     if (key === '304-565') {
       assert.equal(Math.round(early.nextBlend * 1000), 317)
       assert.equal(Math.round(late.nextBlend * 1000), 350)
+      const during = run(row, 24, { tick: win.first + 9 }, false)
+      assert.equal(Math.round(during.nextBlend * 1000), 333)
     }
     if (key === '442-443') {
       // The standing draw overlaps seven ticks only after planting.
@@ -190,7 +195,7 @@ if (process.argv.includes('--report')) {
   const lines = [
     '# 九武器连招输入窗口与实战转招时间',
     '',
-    '原始窗口取自 P0.POS 的 NextPose.Start 和 End，包含末帧。独立按 Action、Blend 的 Speed 分段积分，并按前置过渡替换起手 Blend 时长，检查首末模拟帧。NextPose.Time 是转入下一招的过渡时间。',
+    '原始窗口取自 P0.POS 的 NextPose.Start 和 End，包含末帧。独立按 Action、Blend 的 Speed 分段积分，并按前置过渡替换起手 Blend 时长，检查首末模拟帧。NextPose.Time 是转入下一招的过渡时间。9.07 实测中，大刀转入 304 时跨越起始键的那一帧可接招，结束键不变。',
     '',
     '每组从完整起手路径连续出招。先在输入窗口以外的每个模拟帧尝试后招，检查不会出招或排队。独立对局分别只在首帧、末帧输入，验证两端均可衔接。',
     '',
