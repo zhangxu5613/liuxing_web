@@ -67,6 +67,11 @@ for task in catalog['tasks']:
         continue
     source_pak = ROOT / f'{tid}.pak'
     source_gmb = ROOT / tid / f'{tid}.gmb'
+    # The server keeps each task in its own directory, while the local
+    # installer export keeps the PAK beside the task directory.
+    if not source_pak.exists() or not source_gmb.exists():
+        source_pak = ROOT / tid / f'{tid}.pak'
+        source_gmb = ROOT / tid / tid / f'{tid}.gmb'
     if not source_pak.exists() or not source_gmb.exists():
         raise FileNotFoundError(f'{tid} original PAK/GMB is missing')
     target = OUT / tid / 'textures'
