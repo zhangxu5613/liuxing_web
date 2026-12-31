@@ -1180,6 +1180,7 @@ function fit() {
   camera.updateProjectionMatrix()
 }
 // Menu drag never changes the fighter's aim or the combat camera.
+const previewFacing = -Math.PI / 2
 let previewYaw: number | undefined
 function previewDrag() {
   const area = $('turntable')
@@ -1215,7 +1216,7 @@ function preview() {
   }
   player?.dispose()
   player = new Fighter(opt.id, opt.weapon, false, emit, opt.spare)
-  player.reset(0, 435, Math.PI + 0.89)
+  player.reset(0, 435, Math.PI - previewFacing)
   $('heroName').textContent = player.name
   $('weapon').textContent = player.loadout
   camera.position.copy(player.p).add(new V(0, -70, 20))
@@ -2124,7 +2125,7 @@ function loop(ms) {
   if (!panel || mode === 'home') {
     time += t
     if (mode === 'home') {
-      player.rig.group.rotation.z = previewYaw ?? (-0.89 + 0.12 * Math.sin(time * 0.72))
+      player.rig.group.rotation.z = previewYaw ?? (previewFacing + 0.04 * Math.sin(time * 0.72))
       player.rig.pose(player.rig.idle, (time * 30) % player.length, t)
       player.rig.uprightHead()
     } else if (mode === 'play') {

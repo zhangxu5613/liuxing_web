@@ -4,6 +4,11 @@ import { Bone, BufferAttribute, BufferGeometry, DynamicDrawUsage, Euler, MathUti
 // Use one constant ratio for every animation, including jumps and knockdowns.
 export const costumeScale = 32.87 / 42
 export const whiteScale = 0.80075
+// Removing the separate four-point head ornament shortens the packed mesh.
+// Preserve the character's visible height by scaling the remaining costume
+// to the same reference height as the other roster models.
+const ornamentFreeScale = 0.907178274722609
+const whiteOrnamentFreeScale = 0.8873589945462242
 const chains = [[6, 6], [95, 3], [150, 8], [104, 4], [83, 3], [20, 2], [36, 2]]
 const angle = new Euler()
 const rotation = new Quaternion()
@@ -156,7 +161,9 @@ export class CostumeMotion {
   private panel?: DressPanel
   readonly scale: number
   constructor(body: Bone[], joints: number[][], skin: BufferGeometry, panel?: [number, string]) {
-    this.scale = panel ? whiteScale : costumeScale
+    this.scale = skin.userData.removeHeadOrnament
+      ? (skin.userData.whiteCostume ? whiteOrnamentFreeScale : ornamentFreeScale)
+      : panel ? whiteScale : costumeScale
     const units = 0.16 * this.scale
     if (panel) this.panel = new DressPanel(skin, panel, units)
     const bones = body.slice()

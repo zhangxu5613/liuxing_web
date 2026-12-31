@@ -297,6 +297,49 @@ function costumeSkin(pack, head: T.Bone) {
   g.setAttribute('skinIndex', new T.BufferAttribute(bytes(pack.bones), 4))
   g.setAttribute('skinWeight', new T.BufferAttribute(bytes(pack.weights), 4, true))
   if (pack.neck && pack.groups) fitWhiteHead(g, pack, head.getWorldPosition(new T.Vector3()))
+  // The source costume contains a separate four-point head ornament on
+  // spring joint 161. Keep the hair and ribbons, but omit only triangles
+  // that are weighted to that joint. Rebuild material ranges after filtering
+  // so the remaining costume groups retain their original materials.
+  let groupCounts: number[] | undefined
+  const hiddenBones: number[] = pack.hiddenBones?.length
+    ? pack.hiddenBones
+    // The Nezha packs generated before the metadata field was added still
+    // expose the source spring id. Its skin slot is the 61st costume joint.
+    : pack.springs?.some((joint: number[]) => joint[0] === 161) ? [61] : []
+  if (hiddenBones.length && g.index) {
+    // The ornament is part of the costume pack rather than the body. Mark
+    // the filtered mesh so its remaining clothing can keep the same visible
+    // boot-to-head height after the ornament is removed.
+    g.userData.removeHeadOrnament = true
+    g.userData.whiteCostume = !!pack.neck
+    const blocked = new Uint8Array(g.attributes.position.count)
+    const skinIndex = g.attributes.skinIndex
+    for (let vertex = 0; vertex < blocked.length; vertex++) {
+      for (let slot = 0; slot < 4; slot++) {
+        if (hiddenBones.includes(skinIndex.getComponent(vertex, slot) as number)) {
+          blocked[vertex] = 1
+          break
+        }
+      }
+    }
+    const source = Array.from(g.index.array as ArrayLike<number>)
+    const keep: number[] = []
+    const ranges = pack.groups ? pack.groups : [source.length]
+    groupCounts = []
+    let start = 0
+    for (const count of ranges) {
+      const end = start + count
+      const before = keep.length
+      for (let at = start; at + 2 < end; at += 3) {
+        const a = source[at], b = source[at + 1], c = source[at + 2]
+        if (!blocked[a] && !blocked[b] && !blocked[c]) keep.push(a, b, c)
+      }
+      groupCounts.push(keep.length - before)
+      start = end
+    }
+    g.setIndex(keep)
+  }
   g.computeVertexNormals()
   const cloth = (name: string) => new T.MeshStandardMaterial({
     map: tex[name] ?? null, side: T.DoubleSide, roughness: 0.78, alphaTest: 0.45,
@@ -322,8 +365,9 @@ function costumeSkin(pack, head: T.Bone) {
     )
     let start = 0
     pack.groups.forEach((count: number, id: number) => {
-      g.addGroup(start, count, id)
-      start += count
+      const kept = groupCounts?.[id] ?? count
+      if (kept) g.addGroup(start, kept, id)
+      start += kept
     })
   }
   g.userData.loose = Array.from(bytes(pack.loose))
