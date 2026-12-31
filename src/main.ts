@@ -167,11 +167,38 @@ let lastCast = '',
   castTime = 0
 let attackAt = Infinity
 let jumpUpAt = -Infinity
+// The native sampler does not resolve a jump on the same frame as a very
+// early click. It keeps charging for five 60 Hz samples after Space-up.
+// A held W uses one additional half-sample. This makes a 50 ms jump+A a
+// grounded light while a 90 ms input becomes a low airborne 245 strike
+// instead of a full-height arc.
+const jumpReleaseGrace = 5 * (1000 / 60)
+const jumpReleaseGraceForInput = () =>
+  keys.has('KeyW') ? 6 * (1000 / 60) : jumpReleaseGrace
+const daggerReleaseInput = () => keys.has('KeyW')
 function strike(at: number) {
   if (player.wi < 0) return
   // 9.07 resolves a strike while Space is still down on the ground.
   // Read the held state at the click, even when key-up shares its tick.
-  const pending = (pressed === 'jump' || player.chargingJump) && player.free && !player.jumps
+  // The Windows client keeps the jump edge alive for one short input
+  // window after key-up. Without that edge, a click after releasing Space
+  // can be decoded as a ground light or as a full arc when W is held.
+  // Keep the window edition-specific because the 1.07 input sampler has a
+  // shorter release-to-attack interval in the native traces.
+  const releaseWindow = edition === '9.07' ? 180 : 140
+  const sinceRelease = jumpUpAt > -Infinity ? at - jumpUpAt : Infinity
+  // 1.07's no-direction air opener is intentionally kept on its original
+  // same-frame path. The delayed sampler is applied to the moving dagger
+  // path in both editions, where W contributes the forward impulse.
+  const daggerInput = player.wi === 4 &&
+    daggerReleaseInput()
+  const grace = daggerInput ? jumpReleaseGraceForInput() : 0
+  const daggerLowIntent = daggerInput && keys.has('KeyW') && player.chargingJump &&
+    sinceRelease >= jumpReleaseGrace && sinceRelease < grace
+  const releaseTooSoon = daggerInput && player.chargingJump && sinceRelease >= 0 && sinceRelease < grace && !daggerLowIntent
+  const releasedJump = daggerInput && sinceRelease >= jumpReleaseGrace && sinceRelease <= releaseWindow
+  const pending = (pressed === 'jump' || player.chargingJump || releasedJump) &&
+    (!releaseTooSoon || daggerLowIntent) && player.free && !player.jumps
   const shiftJump = pressed === 'jump' && player.wi === 8 && player.jumps && keys.has('Space')
   if (pressed === 'jump') pressed = ''
   const held = [...keys]
@@ -187,7 +214,7 @@ function strike(at: number) {
   const earlyAir = edition === '1.07' && skies[player.wi].some(
     ([pattern]) => pattern && seq.endsWith(pattern),
   )
-  const takeoff = pending && (keys.has('Space') ? earlyAir : !simultaneous)
+  const takeoff = pending && (releasedJump || (keys.has('Space') ? earlyAir : !simultaneous))
   const input = directions.take(
     at,
     held,
@@ -1292,7 +1319,10 @@ function control(through = Infinity) {
     ninjaShift(player.id) &&
     player.time + 3 * dt >= player.span - 1e-8 &&
     jumpUpAt - attackAt >= 1000 * player.span
-  const jumpHeld = keys.has('Space') || heldToExit
+  const releaseHold = player.wi === 4 && daggerReleaseInput() &&
+    player.chargingJump && jumpUpAt > -Infinity &&
+    performance.now() - jumpUpAt < jumpReleaseGraceForInput()
+  const jumpHeld = keys.has('Space') || heldToExit || releaseHold
   return { move, moveYaw: yaw, command, aim, guard, hop, jumpAttack, jumpHeld }
 }
 function tick(through = Infinity) {

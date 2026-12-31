@@ -1272,6 +1272,12 @@ export class Fighter {
     const retreat = source === 299 && !early && this.recoil > 0 && (commit ?? 0) < 12
     const falling = other.state === 'launch' || other.state === 'down'
     this.start('attack', id)
+    // With W held, the native dagger 245 cut starts a few units lower than
+    // the free-jump parabola. Preserve the horizontal run impulse and only
+    // remove the measured vertical offset. This aligns the 120/150/200 ms
+    // samples without turning a moving jump into a grounded attack.
+    if (this.wi === 4 && id === 245 && this.jumps > 0 && this.drift.lengthSq() > 1)
+      this.jump = Math.max(0, this.jump - 4.5)
     this.jabLead = jabLead
     if (immediateDraw) this.approachStep = 1
     this.plantedHammer = hammerPlant
@@ -1517,8 +1523,10 @@ export class Fighter {
         // starts at floor height for all nine weapons. A held Space takes
         // off on its own around 200 ms. Count fixed ticks, not draw calls.
         const classic = edition === '9.07'
-        high = this.hold + 1e-8 >= (classic ? 8 * dt : rules.jump.hold)
-        const launch = classic ? this.hold + 1e-8 >= 12 * dt : high
+        const highThreshold = classic ? 8 * dt : 7 * dt
+        const launchThreshold = classic ? 12 * dt : 7 * dt
+        high = this.hold + 1e-8 >= highThreshold
+        const launch = this.hold + 1e-8 >= launchThreshold
         if (launch || !input.jumpHeld || takeoffStrike) {
           chargeTime = this.hold
           cmd = 'jump'
@@ -1598,9 +1606,18 @@ export class Fighter {
     }
     // The release and click can straddle a simulation tick. Sample the
     // launch pose before advancing the first vertical step in that case.
+    // A dagger jump attack keeps the forward run impulse in the Windows
+    // input path, but the first 245 strike still starts from the launch
+    // frame.  Treating that impulse as a reason to skip launchClick made a
+    // held-W tap climb to the full jump arc before the blade was active.
+    // Other weapons retain the stricter zero-drift check because their
+    // takeoff attacks use the running arc as part of the move.
+    const launchWeapon = direct(cmd) ? Number(cmd.slice(1)) : cmd === 'light' ? this.weapon.air : 0
+    const daggerLaunchClick = this.wi === 4 && launchWeapon === 245
     const launchClick = this.state === 'air' && this.jumps && this.vz > 0 &&
-      this.jump === 0 && !dist && !this.drift.lengthSq() &&
-      neutralAir.has(direct(cmd) ? Number(cmd.slice(1)) : cmd === 'light' ? this.weapon.air : 0)
+      this.jump === 0 && !(this.wi === 4 && this.id === 151 && this.drift.lengthSq() > 0) &&
+      (!this.drift.lengthSq() || daggerLaunchClick) &&
+      neutralAir.has(launchWeapon)
     let landed = false
     if (this.jumps && !launchClick) {
       // Offset the airborne arc by the relative AMB motion. Never snap a
@@ -1655,13 +1672,19 @@ export class Fighter {
       const cutLead = this.id === 246 ? 3 / 30 : this.id === 247 ? 2 / 30 : 0
       const linkedSwing = this.linkedEntry && [227, 229, 246, 247, 261, 406, 479].includes(this.id) &&
         this.time + 1e-8 >= this.blendSeconds + cutLead
+      // 245 is the dagger's takeoff cut. Its native AMB keeps the low
+      // launch while a forward run is held. The old check relied on
+      // verticalJumpAttack, which is false as soon as W contributes drift,
+      // so the web build continued the whole jump and looked either flat or
+      // excessively high depending on the click tick.
+      const daggerAirAttack = this.wi === 4 && this.id === 245 && this.jumps > 0
       const suspended =
         (this.guidedAscent || (this.liftChain &&
           [245, 246, 247, 465, 479].includes(this.id) &&
           this.time + 1e-8 >= this.blendSeconds) ||
           (aerial &&
             !this.liftChain &&
-            this.verticalJumpAttack &&
+            (this.verticalJumpAttack || daggerAirAttack) &&
             (stopAscent || linkedSwing || [226, 228, 245, 282, 318, 465, 478].includes(this.id)))) &&
         this.time + 1e-8 < this.span
       if (suspended || shiftPause) this.vz = 0
@@ -2478,20 +2501,28 @@ export class Fighter {
       // fighter down before a neutral click resolves on that same tick.
       if (edition === '9.07' && landed && this.wi >= 0 && direct(cmd) &&
           neutralAir.has(Number(cmd.slice(1)))) cmd = 'light'
+      const sourceDrift = this.drift.length()
       this.attack(cmd, other, aim)
       this.jumpAfterShift = shiftHeld && ninjaShift(this.id)
       // Simultaneous takeoff and neutral attack in the Windows traces
       // went straight into the aerial pose without gaining altitude.
+      // `cmd` may already have been consumed as a neutral light when the
+      // Space release and mouse click land on the same 60 Hz sample. The
+      // resulting 245 pose is still the dagger takeoff strike, so identify
+      // it from the freshly-entered pose as a fallback.
+      const daggerTakeoff = this.wi === 4 && this.id === 245 &&
+        this.time === 0 && this.jumps > 0 && this.jump <= 5 && (dist || sourceDrift > 1)
       if (
-        (takeoffStrike || launchClick) &&
-        !this.jump &&
-        !dist &&
+        (takeoffStrike || launchClick || daggerTakeoff) &&
+        (!this.jump || daggerTakeoff) &&
+        (!dist || daggerTakeoff) &&
         this.state === 'attack' &&
         neutralAir.has(this.id)
       ) {
         // In the zero-height 9.07 trials the landing link replaced
         // the aerial chain. A later, airborne click can still chain.
         this.vz = this.jumps = 0
+        if (daggerTakeoff) this.jump = 0
         this.drift.set(0, 0, 0)
       }
       return
