@@ -355,6 +355,10 @@ export class Rig {
   // Boot vertices are weighted to either foot or toe. Measure their skinned
   // local height so a tucked foot never counts as lifting both feet.
   private soles: number[] = []
+  // The imported bind pose carries a small roll on the head joint. Keep a
+  // menu-only upright version so the cover portrait faces forward while
+  // combat animations retain the original joint track.
+  private menuHead = new T.Quaternion()
   get soleHeight() {
     let z = Infinity
     for (const i of this.soles) z = Math.min(z, this.mesh.getVertexPosition(i, p).z)
@@ -383,6 +387,9 @@ export class Rig {
     }
     this.mesh.updateMatrixWorld(true)
     this.mesh.bind(new T.Skeleton(this.bones))
+    const headEuler = new T.Euler().setFromQuaternion(this.bones[13].quaternion, 'XYZ')
+    headEuler.z = 0
+    this.menuHead.setFromEuler(headEuler)
     if (m.costume) {
       this.mesh.material = hiddenSkin
       const [source, material] = costumeSkin(m.costume, this.bones[13])
@@ -499,6 +506,10 @@ export class Rig {
       left(this.leftSocket, 0)
       left(this.leftBlade, 7)
     }
+    this.group.updateMatrixWorld(true)
+  }
+  uprightHead() {
+    this.bones[13].quaternion.copy(this.menuHead)
     this.group.updateMatrixWorld(true)
   }
   dispose() {

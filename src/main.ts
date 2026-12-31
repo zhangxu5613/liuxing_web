@@ -175,7 +175,9 @@ let jumpUpAt = -Infinity
 const jumpReleaseGrace = 5 * (1000 / 60)
 const jumpReleaseGraceForInput = () =>
   keys.has('KeyW') ? 6 * (1000 / 60) : jumpReleaseGrace
-const daggerReleaseInput = () => keys.has('KeyW')
+// Jump sampling is shared by every weapon. The weapon only selects the
+// aerial pose after this input has been accepted.
+const movingJumpInput = () => player.wi >= 0 && keys.has('KeyW')
 function strike(at: number) {
   if (player.wi < 0) return
   // 9.07 resolves a strike while Space is still down on the ground.
@@ -188,17 +190,16 @@ function strike(at: number) {
   const releaseWindow = edition === '9.07' ? 180 : 140
   const sinceRelease = jumpUpAt > -Infinity ? at - jumpUpAt : Infinity
   // 1.07's no-direction air opener is intentionally kept on its original
-  // same-frame path. The delayed sampler is applied to the moving dagger
+  // same-frame path. The delayed sampler is applied to every moving jump
   // path in both editions, where W contributes the forward impulse.
-  const daggerInput = player.wi === 4 &&
-    daggerReleaseInput()
-  const grace = daggerInput ? jumpReleaseGraceForInput() : 0
-  const daggerLowIntent = daggerInput && keys.has('KeyW') && player.chargingJump &&
+  const movingJump = movingJumpInput()
+  const grace = movingJump ? jumpReleaseGraceForInput() : 0
+  const lowMovingIntent = movingJump && player.chargingJump &&
     sinceRelease >= jumpReleaseGrace && sinceRelease < grace
-  const releaseTooSoon = daggerInput && player.chargingJump && sinceRelease >= 0 && sinceRelease < grace && !daggerLowIntent
-  const releasedJump = daggerInput && sinceRelease >= jumpReleaseGrace && sinceRelease <= releaseWindow
+  const releaseTooSoon = movingJump && player.chargingJump && sinceRelease >= 0 && sinceRelease < grace && !lowMovingIntent
+  const releasedJump = movingJump && sinceRelease >= jumpReleaseGrace && sinceRelease <= releaseWindow
   const pending = (pressed === 'jump' || player.chargingJump || releasedJump) &&
-    (!releaseTooSoon || daggerLowIntent) && player.free && !player.jumps
+    (!releaseTooSoon || lowMovingIntent) && player.free && !player.jumps
   const shiftJump = pressed === 'jump' && player.wi === 8 && player.jumps && keys.has('Space')
   if (pressed === 'jump') pressed = ''
   const held = [...keys]
@@ -1319,7 +1320,7 @@ function control(through = Infinity) {
     ninjaShift(player.id) &&
     player.time + 3 * dt >= player.span - 1e-8 &&
     jumpUpAt - attackAt >= 1000 * player.span
-  const releaseHold = player.wi === 4 && daggerReleaseInput() &&
+  const releaseHold = movingJumpInput() &&
     player.chargingJump && jumpUpAt > -Infinity &&
     performance.now() - jumpUpAt < jumpReleaseGraceForInput()
   const jumpHeld = keys.has('Space') || heldToExit || releaseHold
@@ -2056,6 +2057,7 @@ function loop(ms) {
     if (mode === 'home') {
       player.rig.group.rotation.z = previewYaw ?? (-0.89 + 0.12 * Math.sin(time * 0.72))
       player.rig.pose(player.rig.idle, (time * 30) % player.length, t)
+      player.rig.uprightHead()
     } else if (mode === 'play') {
       advanceCombat(t)
       // A short render stall must not put this browser permanently behind.
