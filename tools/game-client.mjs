@@ -34,7 +34,7 @@ export async function createClient(
         name: 'match-test',
         setup(b) {
           b.onLoad({ filter: /src[\\/]world\.ts$/ }, () => ({
-            contents: `import * as T from 'three';export {scene,floor} from './terrain'; export const camera=new T.PerspectiveCamera(),renderer={domElement:document.getElementById('scene')},resize=()=>{},render=()=>{},initWorld=()=>{},applyLighting=()=>{}`,
+            contents: `import * as T from 'three';export {scene,floor} from './terrain'; export const camera=new T.PerspectiveCamera(),renderer={domElement:document.getElementById('scene')},resize=()=>{},render=()=>{},initWorld=()=>{},applyLighting=()=>{},applyStoryScene=()=>{}`,
             loader: 'ts',
           }))
           b.onLoad({ filter: /src[\\/]assets\.ts$/ }, (e) => ({

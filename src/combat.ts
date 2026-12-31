@@ -468,7 +468,9 @@ export class Fighter {
   previousPosition = new V()
   face = 0
   private secondHeading = 0
-  readonly maxHp = 200
+  // Story NPCs keep the authored health ratio while ordinary duels retain
+  // the 200 HP browser default. The task controller may set this before reset.
+  maxHp = 200
   hpUnits = this.maxHp * rules.hpScale
   get hp() {
     return this.hpUnits / rules.hpScale

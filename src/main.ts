@@ -35,8 +35,8 @@ import {
   edition,
   type Edition,
 } from './assets'
-import { initWorld, floor, render, resize, camera, scene, renderer, applyLighting } from './world'
-import { loadStoryTask, storyTasks, type StoryTask } from './tasks'
+import { initWorld, floor, render, resize, camera, scene, renderer, applyLighting, applyStoryScene } from './world'
+import { loadStoryTask, storyTasks, type StoryTask, type StoryNpc } from './tasks'
 import {
   dt,
   guardStopTicks,
@@ -493,6 +493,17 @@ let countdown = 0,
 let confirmLeave = 0
 let roomName = ''
 let activeTask: StoryTask | undefined
+let storySceneReady = false
+type StoryRuntime = {
+  task: StoryTask
+  order: string[]
+  index: number
+  defeated: number
+  wait: number
+  done: boolean
+  npc?: StoryNpc
+}
+let storyRuntime: StoryRuntime | undefined
 let waitingHost = false,
   showDummy = false
 let inviteCode = '',
@@ -870,6 +881,8 @@ async function startSelectedTask() {
   const id = String(($('task') as HTMLSelectElement | null)?.value || '')
   if (!id) {
     activeTask = undefined
+    storySceneReady = false
+    applyStoryScene(undefined)
     applyLighting()
     begin(false)
     return
@@ -891,6 +904,8 @@ async function startSelectedTask() {
     })
     activeTask = loaded.task
     applyLighting(activeTask.lighting || activeTask.id)
+    applyStoryScene(loaded.scene, 0x6f777d)
+    storySceneReady = !!loaded.scene
     begin(false)
   } catch (error) {
     console.error('单机任务资源加载失败', error)
@@ -1237,6 +1252,9 @@ function home() {
   release()
   hide()
   activeTask = undefined
+  storyRuntime = undefined
+  storySceneReady = false
+  applyStoryScene(undefined)
   applyLighting()
   drops.clear()
   effects(0, true)
@@ -1254,6 +1272,67 @@ function home() {
   fit()
   audio()
 }
+const storyHealth = (value: number) => Math.max(120, Math.min(900, Math.round(value / 7.5)))
+const rawWeaponIndex: Record<number, number> = { 0: 0, 7: 1, 5: 2, 8: 3, 1: 4, 4: 5, 9: 6, 10: 7, 11: 8 }
+function weaponIndexFromRaw(raw: number, fallback: number) {
+  return Number.isInteger(rawWeaponIndex[raw]) ? rawWeaponIndex[raw] : fallback
+}
+function storyPoint(spawn: number, salt = 0) {
+  const points = storySceneReady && activeTask?.story?.level.waypoints.length
+    ? activeTask.story.level.waypoints
+    : data.waypoints.slice(0, 12)
+  const point = points[Math.abs(Math.round(spawn + salt * 3)) % points.length] || data.waypoints[12]
+  return [point[0], point[1]]
+}
+function storyNpc(task: StoryTask, id: string) {
+  return task.story?.npcs.find((npc) => npc.id === id)
+}
+function spawnStoryNpc() {
+  if (!storyRuntime || !activeTask?.story) return
+  const id = storyRuntime.order[storyRuntime.index]
+  const npc = storyNpc(activeTask, id)
+  if (!npc) return
+  rival?.dispose()
+  rival = new Fighter(npc.model, npc.weapon, true, emit, npc.spare)
+  rival.maxHp = storyHealth(npc.hp)
+  rival.think = Math.max(0.05, npc.think / 100)
+  rival.reactionScale = 0.82 + Math.max(0, Math.min(100, npc.aim)) / 250
+  const [x, y] = storyPoint(npc.spawn, storyRuntime.index)
+  const [px, py] = storyPoint(activeTask.story.player.spawn, 0)
+  const dx = x - px, dy = y - py
+  const length = Math.hypot(dx, dy) || 1
+  const distance = Math.min(115, Math.max(38, length))
+  rival.reset(px + (dx / length) * distance, py + (dy / length) * distance, Math.atan2(px - rival.p.x, py - rival.p.y))
+  storyRuntime.npc = npc
+  storyRuntime.wait = 0
+  rivalStart.copy(rival.p)
+  tip('敌人来袭 · ' + npc.name, 1600)
+  present('note', activeTask.title + '　' + (storyRuntime.index + 1) + '/' + storyRuntime.order.length)
+}
+function completeStoryTask() {
+  if (!storyRuntime || storyRuntime.done) return
+  storyRuntime.done = true
+  storyRuntime.wait = 0
+  present('note', activeTask?.title + '　任务完成')
+  tip('任务完成 · ' + (activeTask?.story?.map || ''), 2200)
+}
+function updateStoryTask() {
+  if (!storyRuntime || storyRuntime.done) return
+  if (player.hp <= 0) {
+    player.maxHp = 200
+    player.respawn(rival)
+    player.rage = 0
+    tip('任务失败 · 已在场边复活', 1600)
+    return
+  }
+  if (rival.hp > 0) return
+  storyRuntime.wait += dt
+  if (storyRuntime.wait < 1.1) return
+  storyRuntime.defeated++
+  storyRuntime.index++
+  if (storyRuntime.index >= storyRuntime.order.length) completeStoryTask()
+  else spawnStoryNpc()
+}
 function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   if (page?.wait(() => begin(practice, wi, opponent))) return
   clearInput()
@@ -1268,6 +1347,16 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   if (!training || !practice) dummyGuard = reactOnHit = false
   practiceGuard.reset()
   training = practice
+  storyRuntime = !practice && !opponent && activeTask?.story
+    ? {
+        task: activeTask,
+        order: activeTask.story.onStart.filter((id) => !!storyNpc(activeTask, id)),
+        index: 0,
+        defeated: 0,
+        wait: 0,
+        done: false,
+      }
+    : undefined
   mode = 'play'
   elapsed = dummyWait = shake = freeze = accum = 0
   heldDuringStop = undefined
@@ -1275,12 +1364,21 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   const guest = opponent && !match.host
   countdown = opponent ? 120 : 0
   clock = matchDuration = guest ? opponent.seconds : opt.seconds
-  player = new Fighter(opt.id, wi, false, emit, wi === opt.spare ? opt.weapon : opt.spare)
-  rival = new Fighter(opponent?.actor ?? opt.rival, opponent?.weapon ?? opt.arm, true, emit, opponent?.spare)
-  const [x, y] = data.waypoints[12]
+  const story = storyRuntime?.task.story
+  const storyWeapon = story ? weaponIndexFromRaw(story.player.weaponRaw, wi) : wi
+  const storySpare = story ? weaponIndexFromRaw(story.player.spareRaw, storyWeapon === opt.spare ? opt.weapon : opt.spare) : (wi === opt.spare ? opt.weapon : opt.spare)
+  player = new Fighter(opt.id, storyWeapon, false, emit, storySpare)
+  if (story) {
+    player.maxHp = storyHealth(story.player.hp)
+    rival = new Fighter(0, 0, true, emit)
+  } else {
+    rival = new Fighter(opponent?.actor ?? opt.rival, opponent?.weapon ?? opt.arm, true, emit, opponent?.spare)
+  }
+  const [x, y] = story ? storyPoint(story.player.spawn) : data.waypoints[12]
   const offset = practice ? 18 : guest ? -48 : 48
-  player.reset(x, y - offset, guest ? Math.PI : 0)
-  rival.reset(x, y + offset, guest ? 0 : Math.PI)
+  player.reset(x, y - offset, story ? (story.player.dir * Math.PI) / 180 : guest ? Math.PI : 0)
+  if (story) spawnStoryNpc()
+  else rival.reset(x, y + offset, guest ? 0 : Math.PI)
   if (solo()) {
     rival.rig.group.visible = rival.shadow.visible = false
     // Fighter.tick also reads the distance to its target when moving freely.
@@ -1308,7 +1406,7 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   player.locked = locked
   pitch = 0.255
   zoom = 100
-  emit('note', training ? '武学修炼' : activeTask ? activeTask.title : '出阵')
+  emit('note', training ? '武学修炼' : storyRuntime ? activeTask!.title + '　1/' + storyRuntime.order.length : activeTask ? activeTask.title : '出阵')
   captureMouse()
   audio()
   fit()
@@ -1472,7 +1570,7 @@ function step(pair?: Pair, frame = 0, through = Infinity) {
   }
   elapsed += dt
   if (!resimulating) notes -= dt
-  if (!training) clock -= dt
+  if (!training && !storyRuntime) clock -= dt
   const human = pair ? decodeInput(pair[0], player, rival) : control(through)
   const ai = pair ? decodeInput(pair[1], rival, player) : rival.ai(player, training ? 0 : opt.level)
   const [first, second] = net && !net.host ? [rival, player] : [player, rival]
@@ -1557,6 +1655,10 @@ function step(pair?: Pair, frame = 0, through = Infinity) {
     rival.rage = 0
     practiceGuard.reset()
     dummyWait = 0
+  }
+  if (storyRuntime) {
+    updateStoryTask()
+    return
   }
   if (!training) {
     if (!player.hp || !rival.hp) finish(!player.hp, !rival.hp)
@@ -1709,12 +1811,18 @@ function hud() {
   }
   const remaining = Math.max(0, Math.ceil(clock))
   const text =
-    (training
+    (training || storyRuntime
       ? '∞'
       : String(Math.floor(remaining / 60)).padStart(2, '0') + ':' +
           String(remaining % 60).padStart(2, '0')) +
     '<small>' +
-    (training ? '修炼' : match ? match.link : '四方阵') +
+    (training
+      ? '修炼'
+      : storyRuntime
+        ? storyRuntime.task.story?.map + '　' + storyRuntime.defeated + '/' + storyRuntime.order.length
+        : match
+          ? match.link
+          : '四方阵') +
     '</small>'
   if ($('clock').innerHTML !== text) $('clock').innerHTML = text
   rival.marker.visible = locked && rival.hp > 0
@@ -1727,7 +1835,12 @@ function hud() {
     $('announce').textContent = ''
   label(
     $('skill'),
-    (player.wi >= 0 && player.rage >= data.rules.ultimateCost
+    (storyRuntime
+      ? storyRuntime.done
+        ? '任务完成 · ' + storyRuntime.task.story?.objective.text
+        : storyRuntime.task.story?.objective.text + '　当前 ' + storyRuntime.defeated + '/' + storyRuntime.order.length
+      : '') +
+      (player.wi >= 0 && player.rage >= data.rules.ultimateCost
       ? '满怒 · ' + player.weapon.names[2] + '　'
       : '') +
       (training

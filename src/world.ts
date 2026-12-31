@@ -168,7 +168,7 @@ function landscape() {
   }
   return canvas
 }
-import { scene, floor } from './terrain'
+import { scene, floor, setStoryFloor, resetFloor } from './terrain'
 export { scene, floor }
 export const camera = new T.PerspectiveCamera(47, 1, 1, 2000)
 export const renderer = new T.WebGLRenderer({
@@ -189,6 +189,7 @@ const rim = new T.DirectionalLight(0x9bddff, 2.7)
 rim.position.set(20, 130, 65)
 scene.add(rim)
 let arena,
+  storyArena,
   fire,
   lights = [],
   leafGroup,
@@ -290,6 +291,39 @@ export function initWorld() {
     }),
   )
   scene.add(motes)
+}
+export type StorySceneMesh = {
+  vertices: number[][]
+  uv: number[][]
+  indices: number[]
+}
+export function applyStoryScene(mesh: StorySceneMesh | undefined, tint = 0x67747a) {
+  storyArena?.removeFromParent()
+  storyArena?.geometry.dispose()
+  storyArena?.material.dispose()
+  storyArena = undefined
+  if (!mesh || mesh.vertices.length < 3 || mesh.indices.length < 3) {
+    resetFloor()
+    if (arena) arena.visible = true
+    return
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.Float32BufferAttribute(mesh.vertices.flat(), 3))
+  if (mesh.uv.length === mesh.vertices.length)
+    geometry.setAttribute('uv', new T.Float32BufferAttribute(mesh.uv.flat(), 2))
+  geometry.setIndex(mesh.indices)
+  geometry.computeVertexNormals()
+  storyArena = new T.Mesh(
+    geometry,
+    // The original GMB package does not include browser-ready texture files.
+    // A softly translucent unlit material keeps walls and props readable
+    // under every task lighting profile instead of turning back-facing
+    // polygons into black silhouettes.
+    new T.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.72, side: T.DoubleSide }),
+  )
+  scene.add(storyArena)
+  if (arena) arena.visible = false
+  setStoryFloor(mesh.vertices, mesh.indices)
 }
 export function resize(quality = 1.5, scale = 1) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, quality) * scale)

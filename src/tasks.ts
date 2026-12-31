@@ -6,6 +6,63 @@ export type TaskFile = {
   sha256: string
 }
 
+export type StoryNpc = {
+  id: string
+  name: string
+  model: number
+  weaponCode: number
+  weapon2Code: number
+  weaponRaw: number
+  weapon2Raw: number
+  weapon: number
+  spare: number
+  team: number
+  think: number
+  attack: number[]
+  guard: number
+  dodge: number
+  jump: number
+  aim: number
+  spawn: number
+  hp: number
+}
+
+export type StoryTaskRuntime = {
+  map: string
+  rule: number
+  roundTime: number
+  player: {
+    spawn: number
+    dir: number
+    weaponCode: number
+    spareCode: number
+    weaponRaw: number
+    spareRaw: number
+    hp: number
+  }
+  onStart: string[]
+  npcs: StoryNpc[]
+  objective: { type: string; target: number; text: string }
+  script: {
+    source: string
+    bytes: number
+    triggers: number
+    say: number
+    pause: number
+    behaviors: string[]
+    conditions: string[]
+    sourceScript: string
+  }
+  level: {
+    waypoints: number[][]
+    links: number[][]
+    objects: { name: string; position: number[] }[]
+    geometry: string
+    collision: string
+    visibility: string
+  }
+}
+
 export type StoryTask = {
   id: string
   level: number
@@ -17,12 +74,20 @@ export type StoryTask = {
   bytes: number
   lighting?: string | null
   status: string
+  story?: StoryTaskRuntime
 }
 
 export type TaskLoad = {
   task: StoryTask
   files: number
   bytes: number
+  scene?: StoryScene
+}
+
+export type StoryScene = {
+  vertices: number[][]
+  uv: number[][]
+  indices: number[]
 }
 
 const catalog = ((data as any).tasks?.tasks || []) as StoryTask[]
@@ -57,7 +122,105 @@ async function readFile(task: StoryTask, file: TaskFile, store: Cache | undefine
   // Cached responses are hashed again so a partial or corrupt browser cache
   // can never silently become a playable task.
   if (store && !cached) await store.put(target, new Response(bytes))
-  return bytes.byteLength
+  return {
+    size: bytes.byteLength,
+    bytes: file.path.endsWith('.gmb') || file.path.endsWith('.des') ? bytes : undefined,
+  }
+}
+
+function rotate(point: number[], q: number[]) {
+  const [x, y, z] = point
+  const [qx, qy, qz, qw] = q
+  const tx = 2 * (qy * z - qz * y)
+  const ty = 2 * (qz * x - qx * z)
+  const tz = 2 * (qx * y - qy * x)
+  return [
+    x + qw * tx + qy * tz - qz * ty,
+    y + qw * ty + qz * tx - qx * tz,
+    z + qw * tz + qx * ty - qy * tx,
+  ]
+}
+
+function parseGmb(raw: ArrayBuffer, description?: ArrayBuffer): StoryScene | undefined {
+  const bytes = new Uint8Array(raw)
+  const view = new DataView(raw)
+  let at = 0
+  const i32 = () => {
+    const value = view.getInt32(at, true)
+    at += 4
+    return value
+  }
+  const f32 = () => {
+    const value = view.getFloat32(at, true)
+    at += 4
+    return value
+  }
+  const text = () => {
+    const length = i32()
+    const value = new TextDecoder('latin1').decode(bytes.subarray(at, at + Math.max(0, length)))
+    at += Math.max(0, length)
+    return value
+  }
+  if (new TextDecoder('latin1').decode(bytes.subarray(0, 10)) !== 'GMDL V1.00') return undefined
+  at = 10
+  const textures = i32()
+  for (let n = 0; n < textures; n++) text()
+  const materials = i32()
+  for (let n = 0; n < materials; n++) {
+    i32()
+    text()
+    at += 1
+    text()
+    at += 4
+  }
+  const objects = i32()
+  i32()
+  i32()
+  i32()
+  const transforms = description
+    ? Array.from(
+        new TextDecoder('latin1').decode(new Uint8Array(description)).matchAll(
+          /Object\s+[^\r\n]+[\s\S]*?Position:\s*([^\r\n]+)[\s\S]*?Quaternion:\s*([^\r\n]+)/g,
+        ),
+        (match) => ({
+          position: match[1].trim().split(/\s+/).map(Number).slice(0, 3),
+          quaternion: match[2].trim().split(/\s+/).map(Number).slice(0, 4),
+        }),
+      )
+    : []
+  const allVertices: number[][] = []
+  const allUv: number[][] = []
+  const allIndices: number[] = []
+  for (let object = 0; object < objects; object++) {
+    text()
+    const vertexCount = i32()
+    const faceCount = i32()
+    const vertices: number[][] = []
+    const uv: number[][] = []
+    for (let n = 0; n < vertexCount; n++) {
+      vertices.push([f32(), f32(), f32()])
+      f32(); f32(); f32()
+      at += 4
+      uv.push([f32(), f32()])
+    }
+    const indices: number[] = []
+    for (let n = 0; n < faceCount; n++) {
+      i32()
+      indices.push(i32(), i32(), i32())
+      at += 12
+    }
+    const transform = transforms[object]
+    const offset = allVertices.length
+    for (const point of vertices) {
+      const position = transform ? rotate(point, transform.quaternion) : point
+      allVertices.push(
+        transform ? position.map((value, axis) => value + transform.position[axis]) : position,
+      )
+    }
+    allUv.push(...uv)
+    allIndices.push(...indices.map((index) => index + offset))
+  }
+  return allVertices.length ? { vertices: allVertices, uv: allUv, indices: allIndices } : undefined
 }
 
 export function loadStoryTask(id: string, progress?: (loaded: number, total: number) => void) {
@@ -69,11 +232,17 @@ export function loadStoryTask(id: string, progress?: (loaded: number, total: num
     const store = typeof caches === 'undefined' ? undefined : await caches.open('meteor-story-9.07-v1')
     let loaded = 0
     progress?.(0, task.bytes)
+    let gmb: ArrayBuffer | undefined
+    let description: ArrayBuffer | undefined
     for (const file of task.files) {
-      loaded += await readFile(task, file, store)
+      const result = await readFile(task, file, store)
+      loaded += result.size
+      if (result.bytes && file.path.endsWith('.gmb')) gmb = result.bytes
+      if (result.bytes && file.path.endsWith('.des')) description = result.bytes
       progress?.(loaded, task.bytes)
     }
-    return { task, files: task.files.length, bytes: task.bytes }
+    const scene = gmb ? parseGmb(gmb, description) : undefined
+    return { task, files: task.files.length, bytes: task.bytes, scene }
   })().catch((error) => {
     jobs.delete(id)
     throw error

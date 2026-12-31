@@ -37,7 +37,8 @@
     "compare:vm907": "node tools/vm907/compare.mjs",
     "report:vm907": "node tools/vm907/report.mjs",
     "test:battle": "node tools/battle.mjs && METEOR_EDITION=1.07 node tools/battle.mjs",
-    "test:dagger-ult": "node tools/dagger-ult-range.mjs"
+    "test:dagger-ult": "node tools/dagger-ult-range.mjs",
+    "test:story": "node tools/story-tasks.mjs"
   },
   "dependencies": {
     "three": "0.170.0"

@@ -147,6 +147,7 @@ else
   node deploy/resource.mjs
   npm ci --include=dev --prefer-offline --ignore-scripts --no-audit --no-fund
   npm run check
+  npm run test:story
   npm run test:route
   if [[ ${FULL_TEST:-0} == 1 ]]; then npm test; else npm run test:weapons; fi
   npm run test:hosted
