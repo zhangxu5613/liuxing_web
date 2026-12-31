@@ -35,7 +35,8 @@ import {
   edition,
   type Edition,
 } from './assets'
-import { initWorld, floor, render, resize, camera, scene, renderer } from './world'
+import { initWorld, floor, render, resize, camera, scene, renderer, applyLighting } from './world'
+import { loadStoryTask, storyTasks, type StoryTask } from './tasks'
 import {
   dt,
   guardStopTicks,
@@ -64,6 +65,7 @@ const defaults = {
   relayOnly: 0,
   browserDirect: 1,
   seconds: 120,
+  task: '',
 }
 let opt = { ...defaults }
 try {
@@ -81,6 +83,7 @@ if (!Number.isInteger(opt.spare) || !weapons[opt.spare] || opt.weapon === opt.sp
 opt.bindings = readBindings(opt.bindings)
 if (!validPlayerName(opt.nickname)) opt.nickname = ''
 if (!durations.includes(opt.seconds)) opt.seconds = 120
+if (typeof opt.task !== 'string') opt.task = ''
 const myName = () => opt.nickname || data.names[opt.id]
 const logical = (code: string) =>
   actions.find(([id]) => opt.bindings[id] === normalizeKey(code))?.[0] || ''
@@ -453,6 +456,28 @@ function select(id, label, names, values = names.map((_, i) => i), elementId = i
     '</select></label>'
   )
 }
+function taskSelect() {
+  const tasks = storyTasks()
+  return (
+    '<label class="row">单机任务<select id="task">' +
+    '<option value="">四方阵练习（不下载任务资源）</option>' +
+    tasks
+      .map(
+        (item) =>
+          '<option value="' +
+          item.id +
+          '" ' +
+          (opt.task === item.id ? 'selected' : '') +
+          '>' +
+          item.title +
+          '　·　' +
+          (item.bytes / 1048576).toFixed(1) +
+          ' MB</option>',
+      )
+      .join('') +
+    '</select></label>'
+  )
+}
 function bind(ids) {
   for (const id of ids)
     $(id).oninput = (e) => {
@@ -467,6 +492,7 @@ let countdown = 0,
   matchDuration = 0
 let confirmLeave = 0
 let roomName = ''
+let activeTask: StoryTask | undefined
 let waitingHost = false,
   showDummy = false
 let inviteCode = '',
@@ -814,7 +840,8 @@ function setup() {
   modal(
     'setup',
     '单机对战',
-    row('出战侠客', data.names[opt.id] + '　·　' + weapons[opt.weapon].name + ' ／ ' + weapons[opt.spare].name) +
+    taskSelect() +
+      row('出战侠客', data.names[opt.id] + '　·　' + weapons[opt.weapon].name + ' ／ ' + weapons[opt.spare].name) +
       select('rival', '对手', data.names) +
       select(
         'arm',
@@ -823,13 +850,53 @@ function setup() {
       ) +
       select('level', '电脑反应', ['低', '中', '高'], [1, 2, 3]) +
       roomDuration() +
+      '<p id="taskStatus">默认只进入四方阵练习，不会下载单机任务资源。选择任务后，首次出阵才会下载并校验对应的 9.07 资源。</p>' +
       '<p>击倒后败方在场边复活，计时继续。时间到时按剩余气血判胜，再开始下一轮。</p>',
     [
-      ['出阵', () => begin(false)],
+      ['出阵', startSelectedTask],
       ['返回', hide],
     ],
   )
   bind(['rival', 'arm', 'level', 'seconds'])
+  $('task').oninput = (e) => {
+    opt.task = (e.target as HTMLSelectElement).value
+    save()
+    $('taskStatus').textContent = opt.task
+      ? '已选择任务。点击出阵后才会开始下载资源。'
+      : '默认只进入四方阵练习，不会下载单机任务资源。'
+  }
+}
+async function startSelectedTask() {
+  const id = String(($('task') as HTMLSelectElement | null)?.value || '')
+  if (!id) {
+    activeTask = undefined
+    applyLighting()
+    begin(false)
+    return
+  }
+  const button = $('btn0') as HTMLButtonElement
+  const status = $('taskStatus')
+  button.disabled = true
+  const task = storyTasks().find((item) => item.id === id)
+  if (!task) {
+    button.disabled = false
+    status.textContent = '没有找到这个单机任务。'
+    return
+  }
+  status.textContent = '正在准备 ' + task.title + '…'
+  try {
+    const loaded = await loadStoryTask(id, (done, total) => {
+      status.textContent =
+        '正在下载 ' + task.title + '　' + Math.floor((100 * done) / Math.max(1, total)) + '%'
+    })
+    activeTask = loaded.task
+    applyLighting(activeTask.lighting || activeTask.id)
+    begin(false)
+  } catch (error) {
+    console.error('单机任务资源加载失败', error)
+    status.textContent = error instanceof Error ? error.message : '单机任务资源加载失败'
+    button.disabled = false
+  }
 }
 function picker() {
   modal(
@@ -1168,6 +1235,8 @@ function home() {
   leaveRoom()
   release()
   hide()
+  activeTask = undefined
+  applyLighting()
   drops.clear()
   effects(0, true)
   rival?.dispose()
@@ -1238,7 +1307,7 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   player.locked = locked
   pitch = 0.255
   zoom = 100
-  emit('note', training ? '武学修炼' : '出阵')
+  emit('note', training ? '武学修炼' : activeTask ? activeTask.title : '出阵')
   captureMouse()
   audio()
   fit()

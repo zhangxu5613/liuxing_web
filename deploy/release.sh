@@ -184,7 +184,7 @@ else
   sudo -n install -m 0644 "$stage"/{index.html,index.html.gz,REVISION,BRIDGE_SOURCE,FILES,SHA256SUMS} "${names[@]/#/$stage/}" "$target/"
   # Rename complete files on one filesystem before switching the HTML.
   # Clients holding an old manifest can continue using its other hashes.
-  sudo -n install -d -m 0755 "$root/files" "$target/publish"
+  sudo -n install -d -m 0755 "$root/files" "$root/tasks" "$target/publish"
   sudo -n install -m 0644 "$stage"/files/* "$target/publish/"
   sudo -n mv -f "$target"/publish/* "$root/files/"
   sudo -n rmdir "$target/publish"

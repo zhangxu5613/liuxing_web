@@ -4,6 +4,11 @@ import { readFileSync, existsSync } from 'node:fs'
 export function gameAssets() {
   const read = name => JSON.parse(readFileSync('assets/' + name + '.json'))
   const data = read('data')
+  // Story missions and the enhanced edition lighting profiles stay as small
+  // metadata files in the initial page. Their binary scene resources are
+  // fetched only after a player selects a mission from the single-player menu.
+  if (existsSync('assets/tasks.json')) data.tasks = read('tasks')
+  if (existsSync('assets/lighting.json')) data.lighting = read('lighting')
   const burst = read('burst')
   data.moves[367] = burst.clip
   Object.assign(data.textures, burst.textures)

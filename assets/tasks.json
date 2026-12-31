@@ -1,0 +1,734 @@
+{
+  "version": 1,
+  "edition": "9.07",
+  "source": "Meteor_9.07_Setup.exe",
+  "tasks": [
+    {
+      "id": "sn01",
+      "level": 1,
+      "title": "单机任务 01",
+      "version": "9.07",
+      "source": "Meteor_9.07_Setup.exe",
+      "resourceBase": "/liuxing/tasks/sn01/",
+      "files": [
+        {
+          "path": "sn01.pak",
+          "size": 4484812,
+          "sha256": "97c4f9cc3fb572546b705a60e3dbbfc1f4d3873ec2764e4937f949d03b146a2b"
+        },
+        {
+          "path": "sn01/sn01.cob",
+          "size": 96758,
+          "sha256": "924379c35615a8ef2a9e8530839fa5be7dc54da294c9c6f88caf9602ab3a53e8"
+        },
+        {
+          "path": "sn01/sn01.des",
+          "size": 37844,
+          "sha256": "45a268b2930c91ebaf8703ec8e262dc93c2f7612543584ad942919c85a9a3015"
+        },
+        {
+          "path": "sn01/sn01.gmb",
+          "size": 803487,
+          "sha256": "494ea1cf379b4b57a9eb29aa51090391ef0277bae91754859f6f3a860c6ba02f"
+        },
+        {
+          "path": "sn01/sn01.pst",
+          "size": 7524,
+          "sha256": "1f1c57029d4bcc4af27072d424173963bd66edf12721ba07c0b1a8bf09a74c30"
+        },
+        {
+          "path": "sn01/sn01.pvb",
+          "size": 5274950,
+          "sha256": "14badc4773a68b7b55f5e26f6092c2e24bbb8aedae3a330ee8e57854e6301a86"
+        },
+        {
+          "path": "Level/sn01.wp",
+          "size": 7856,
+          "sha256": "1cad24806212dd0137b37fd7aa448a3eb57fc41beff86443b16c35b247cd551d"
+        },
+        {
+          "path": "Level/sn01_.pst",
+          "size": 5141,
+          "sha256": "9a612ea03ffc7ad131b572e85d4fbead5dd9321c249abc7f057af9d4ced57808"
+        },
+        {
+          "path": "Level/npc01_01.pst",
+          "size": 513,
+          "sha256": "92567e2ef58b4b3483182b706e66d12db13dece26e77e5111d7f7cdfcf1c79a1"
+        },
+        {
+          "path": "Level/npc01_02.pst",
+          "size": 514,
+          "sha256": "c3bec63cfaf3d22db64b57d77d70c5170f3b573258ac8d779efe6888c747d92d"
+        },
+        {
+          "path": "Level/npc01_03.pst",
+          "size": 514,
+          "sha256": "ce46535d715941678444ca71440b5e6fb579745d79c3ec698429506696c5f65c"
+        }
+      ],
+      "bytes": 10719913,
+      "lighting": "sn01",
+      "status": "resource-ready"
+    },
+    {
+      "id": "sn03",
+      "level": 3,
+      "title": "单机任务 03",
+      "version": "9.07",
+      "source": "Meteor_9.07_Setup.exe",
+      "resourceBase": "/liuxing/tasks/sn03/",
+      "files": [
+        {
+          "path": "sn03.pak",
+          "size": 12974698,
+          "sha256": "bab355f108d32d6cb6ad46cde5ae0b86292f54f37d03fc04a390fa2d11fe02e4"
+        },
+        {
+          "path": "sn03/sn03.cob",
+          "size": 374082,
+          "sha256": "d3eca2359d64eed554197b60e8f1e95633cd13ec6ef13bd5e735b37a28e6b46d"
+        },
+        {
+          "path": "sn03/sn03.des",
+          "size": 71044,
+          "sha256": "606123f26c0e84c66f51a0d9fa7eebe4a9cea8e3ec9f2b94423b7435a0c72423"
+        },
+        {
+          "path": "sn03/sn03.gmb",
+          "size": 1866550,
+          "sha256": "3628fdeb2c97aad4235d59451ab243d7750df1d809e2b6fff8e4c91cc6cbafa2"
+        },
+        {
+          "path": "sn03/sn03.pst",
+          "size": 11006,
+          "sha256": "a105f795f95d738152dcf9320c654eaa4a1d776b2a78a146a50a2a0719ce46d5"
+        },
+        {
+          "path": "sn03/sn03.pvb",
+          "size": 19329201,
+          "sha256": "79184463be3e7d554d7e0e7955c5f0a07dccad488672b133cd63159f3eaeb344"
+        },
+        {
+          "path": "Level/sn03.wp",
+          "size": 11738,
+          "sha256": "428558d9369933eeb3a55c61c60eb6407462643a3b80f1edc82d10f51fee7e3e"
+        },
+        {
+          "path": "Level/sn03_.pst",
+          "size": 6095,
+          "sha256": "fa779edddcd0d901148e563301c92cbdf94225954279e93504ad25f9c8510cab"
+        },
+        {
+          "path": "Level/npc03_01.pst",
+          "size": 523,
+          "sha256": "f5509e6108234364bed0d162a14004069a2a66440211f8f52bf1836043ccb411"
+        },
+        {
+          "path": "Level/npc03_02.pst",
+          "size": 515,
+          "sha256": "63eba35342310a33438aa23ccf333d2c3be0dfc399885e42bc13f81b6e7db28a"
+        },
+        {
+          "path": "Level/npc03_03.pst",
+          "size": 531,
+          "sha256": "5c55a7e13d7d3b667a03dca75d6bc097ec09d14375aa5d745285a75d9a68e9eb"
+        },
+        {
+          "path": "Level/npc03_04.pst",
+          "size": 531,
+          "sha256": "f0f72ba1b872d09ecd5065d4d071b5e8c30ac4e3ae8455efa8ef1192fd9fabeb"
+        },
+        {
+          "path": "Level/npc03_05.pst",
+          "size": 532,
+          "sha256": "44ef7813e5e50878797a8189d15e10d8d9e91a83b1e8be25b6e3ed476f2b5a1e"
+        },
+        {
+          "path": "Level/npc03_06.pst",
+          "size": 534,
+          "sha256": "4c6561fdc61bff3f6f1ccd0d14aca4c7a3b51c689222a86addb95807354badc9"
+        }
+      ],
+      "bytes": 34647580,
+      "lighting": "sn03",
+      "status": "resource-ready"
+    },
+    {
+      "id": "sn04",
+      "level": 4,
+      "title": "单机任务 04",
+      "version": "9.07",
+      "source": "Meteor_9.07_Setup.exe",
+      "resourceBase": "/liuxing/tasks/sn04/",
+      "files": [
+        {
+          "path": "sn04.pak",
+          "size": 7121400,
+          "sha256": "1423a0407868e8a5892feba8a80a79b7efa3598bf7b87e25112e9a936bc9b129"
+        },
+        {
+          "path": "sn04/sn04.cob",
+          "size": 94294,
+          "sha256": "704e1709110a3761d6a31ae7f9d326d88dcb1b6333139edf058fe7e8694d1562"
+        },
+        {
+          "path": "sn04/sn04.des",
+          "size": 50399,
+          "sha256": "c17596dc745c28800aa8eade8bf26dc67b2503b3d5401e9d11f9791859a60128"
+        },
+        {
+          "path": "sn04/sn04.gmb",
+          "size": 1038005,
+          "sha256": "d184cc1bc83067d4d5c20437ee06057ef130213f8bb8c7ccd07ea974a6d0d0bd"
+        },
+        {
+          "path": "sn04/sn04.pst",
+          "size": 5224,
+          "sha256": "94e3e49b0b6f541c7ce27358c38eebdfc9d9caacaaf9bdb19f6829124f83b973"
+        },
+        {
+          "path": "sn04/sn04.pvb",
+          "size": 15786780,
+          "sha256": "9f6d1a64e33bde5b392c9a661fd804d4a12efe32ea36a1ae284cdfed4f310805"
+        },
+        {
+          "path": "Level/sn04.wp",
+          "size": 13849,
+          "sha256": "21cd738cb41d3c4702c09d122d3b0e1ba94994b1b0d16445e55957f9ace901c9"
+        },
+        {
+          "path": "Level/sn04_.pst",
+          "size": 6151,
+          "sha256": "88b544230ec7c861cb0ed96b455ccecf873e9ebe2d74a16c8f1e8ae506cf0662"
+        },
+        {
+          "path": "Level/npc04_01.pst",
+          "size": 500,
+          "sha256": "f2fad2e9332ab829c01b518c7c3d8875e36ce233331c3ff38ac6907b4edb90f2"
+        },
+        {
+          "path": "Level/npc04_02.pst",
+          "size": 499,
+          "sha256": "3ff234c2ed951e0d8a6f7261b508b38eaa484c38f737e79b04e8c6fdbcd3e296"
+        },
+        {
+          "path": "Level/npc04_03.pst",
+          "size": 501,
+          "sha256": "aa4bb3cfe58031183b2aff77d48c1eda6e7db12bb727082984e01eb118ee379b"
+        },
+        {
+          "path": "Level/npc04_04.pst",
+          "size": 499,
+          "sha256": "be69f8e500323856421e9c328256f0820babc7342944660923f3222ac3a5b54a"
+        },
+        {
+          "path": "Level/npc04_05.pst",
+          "size": 499,
+          "sha256": "c5aa1dbf0b453df5e11ff9c805fb1f16f12f7f2253b7d663f5f33ecd586526ec"
+        },
+        {
+          "path": "Level/npc04_06.pst",
+          "size": 531,
+          "sha256": "d1c65cf783ad43d562036fd7bb5ce9249bb2d6833b1503bffc17eeab1d229a29"
+        },
+        {
+          "path": "Level/npc04_07.pst",
+          "size": 530,
+          "sha256": "5ab93201cd4757453c199fb082fe114962b1e969415a01b19186309458211f27"
+        }
+      ],
+      "bytes": 24119661,
+      "lighting": "sn04",
+      "status": "resource-ready"
+    },
+    {
+      "id": "sn05",
+      "level": 5,
+      "title": "单机任务 05",
+      "version": "9.07",
+      "source": "Meteor_9.07_Setup.exe",
+      "resourceBase": "/liuxing/tasks/sn05/",
+      "files": [
+        {
+          "path": "sn05.pak",
+          "size": 7561697,
+          "sha256": "b2d0aa07ed45bc6e9d59064b7a113fd184e5000a3f464aa3c966a836df71ff98"
+        },
+        {
+          "path": "sn05/sn05.cob",
+          "size": 147114,
+          "sha256": "2d602cd1f069cabcdcc320295b93a729a1e0fecd9c56f6cbb7174b54539423d9"
+        },
+        {
+          "path": "sn05/sn05.des",
+          "size": 61934,
+          "sha256": "4e87510b005e5e2d704c91bb594ced80875db40e8d372090759e1362750db693"
+        },
+        {
+          "path": "sn05/sn05.gmb",
+          "size": 1786530,
+          "sha256": "f7e0f0172424b268afffa5a5b2d08625dbe2c56c22e0c054a65c78380b8068bc"
+        },
+        {
+          "path": "sn05/sn05.pst",
+          "size": 695,
+          "sha256": "3c09384a9cea7a55d27f8f888caed6c6c9aad80c74e88c04bd796411eba2e024"
+        },
+        {
+          "path": "sn05/sn05.pvb",
+          "size": 12155841,
+          "sha256": "52abf258724ada9b19daeabdd6564c249a10f8cc311d18e3256f17d0e9107cb3"
+        },
+        {
+          "path": "Level/sn05.wp",
+          "size": 14211,
+          "sha256": "908137bbd961a2b3d9a5ec13f69919f068288f23a8cc23bae209edb5a840a670"
+        },
+        {
+          "path": "Level/sn05_.pst",
+          "size": 14544,
+          "sha256": "74b8c114c0dc139b6e86fe7d3b08132b56b80e076052db517d60d1aa99e8aa1a"
+        },
+        {
+          "path": "Level/npc05_01.pst",
+          "size": 534,
+          "sha256": "f4ab5488036c4c3b94d3ff022e27d3865e0dd02f04536f1534d5467119e8a963"
+        },
+        {
+          "path": "Level/npc05_02.pst",
+          "size": 526,
+          "sha256": "cca41a760c3e45c217363e680f762716f2ef42cdfbe6321edf67545050882b17"
+        },
+        {
+          "path": "Level/npc05_03.pst",
+          "size": 812,
+          "sha256": "e11e9a22d2e6aa33bfb656f85f4d1d58ccfbf4aaa39e75f7c8f6164bc5dbf823"
+        },
+        {
+          "path": "Level/npc05_04.pst",
+          "size": 820,
+          "sha256": "c07101da64f77a4407c7a470ab23b4d70455fa4494ca6acec3214e652c01b734"
+        },
+        {
+          "path": "Level/npc05_05.pst",
+          "size": 536,
+          "sha256": "e669cca71e8568cd972981d1e0a1be8e9ebf44bb08b7a0093ce0a8e7a03f05d8"
+        },
+        {
+          "path": "Level/npc05_06.pst",
+          "size": 541,
+          "sha256": "63b98bddd7fdfb5952f44401786ba8280dedceaad91c4d0766f8dd080cf60c65"
+        },
+        {
+          "path": "Level/npc05_07.pst",
+          "size": 548,
+          "sha256": "b98fc881a1330e807ac7613f023338779bf10d56168678e5d771b50942ab38a9"
+        },
+        {
+          "path": "Level/npc05_08.pst",
+          "size": 572,
+          "sha256": "62915dbeb2a3498a1a63b966f20d913ec6ffe1c7a7793bb95c682fda395f9d25"
+        },
+        {
+          "path": "Level/npc05_09.pst",
+          "size": 511,
+          "sha256": "ec63d35df3dd3ecd661a110f1d30b3fa33c21c68cad7ce40a5ec9f8f9a74123d"
+        }
+      ],
+      "bytes": 21747966,
+      "lighting": "sn05",
+      "status": "resource-ready"
+    },
+    {
+      "id": "sn09",
+      "level": 9,
+      "title": "单机任务 09",
+      "version": "9.07",
+      "source": "Meteor_9.07_Setup.exe",
+      "resourceBase": "/liuxing/tasks/sn09/",
+      "files": [
+        {
+          "path": "sn09.pak",
+          "size": 773539,
+          "sha256": "f93065977476c94e79e31f2e4bc0e12e43adadbdf16856cb1c78303dc2963e2a"
+        },
+        {
+          "path": "sn09/sn09.cob",
+          "size": 19230,
+          "sha256": "3d9bbf3869cbef2ddc52a1620be934d73f45ee541f606f8485d8a860430cc5d4"
+        },
+        {
+          "path": "sn09/sn09.des",
+          "size": 40993,
+          "sha256": "c87d3b4817dc0e428141291c907c18640357c40acb426e72023ae6c7e3d4a554"
+        },
+        {
+          "path": "sn09/sn09.gmb",
+          "size": 376276,
+          "sha256": "70779a43f96a2aea0ffabe9544fd70b11eba5c948b7ff42cd65935d3bf9fddac"
+        },
+        {
+          "path": "sn09/sn09.pst",
+          "size": 1908,
+          "sha256": "6607a311e09b31411e893414e50e8edbe40b4847c5ebe188ef13265596d933f3"
+        },
+        {
+          "path": "sn09/sn09.pvb",
+          "size": 452101,
+          "sha256": "a65b606f8826e5ffe53232d72b703a17a58832f5795e4b00abf03109928160b5"
+        },
+        {
+          "path": "Level/sn09.wp",
+          "size": 4708,
+          "sha256": "315ad209929d46b082f79fba846e10c2b0c0b74ea8fafcb9668855245ec56416"
+        },
+        {
+          "path": "Level/sn09_.pst",
+          "size": 5803,
+          "sha256": "9ccdcf20553b7c6a179890b41541407dc7e270786187d580e2596eedb1ecf50e"
+        },
+        {
+          "path": "Level/npc09_01.pst",
+          "size": 508,
+          "sha256": "adacc1325f0efa18c96c56fab9aefd07d3caa2d984850dbea37861c6e63f2d30"
+        },
+        {
+          "path": "Level/npc09_02.pst",
+          "size": 493,
+          "sha256": "bcbe62194a23dbd83d01dc68a12f6b030d1cf26652af8e669e89faf8afd193d6"
+        }
+      ],
+      "bytes": 1675559,
+      "lighting": "sn09",
+      "status": "resource-ready"
+    },
+    {
+      "id": "sn10",
+      "level": 10,
+      "title": "单机任务 10",
+      "version": "9.07",
+      "source": "Meteor_9.07_Setup.exe",
+      "resourceBase": "/liuxing/tasks/sn10/",
+      "files": [
+        {
+          "path": "sn10.pak",
+          "size": 3616068,
+          "sha256": "ec1bca884446ff1032ec068c77e47b92a7ff397a036463a5a8ec95bcfdce3869"
+        },
+        {
+          "path": "sn10/sn10.cob",
+          "size": 38302,
+          "sha256": "73a5240908e12623d0f233d03c9d61b83c91dcbefe3bad5396188d48cbb332bf"
+        },
+        {
+          "path": "sn10/sn10.des",
+          "size": 42101,
+          "sha256": "0511d919eb7cb115fca54c3a9876e414bd2e9802e7a5022b5ef4dd44f6298f29"
+        },
+        {
+          "path": "sn10/sn10.gmb",
+          "size": 813037,
+          "sha256": "84825932e4942ccd9d4dc684dd6fa0ab8d44e0078e3f154dd36f9bce0be2abfc"
+        },
+        {
+          "path": "sn10/sn10.pst",
+          "size": 376,
+          "sha256": "e3870f2142f7ca141f0991ff6631a025891164f3564356bf8f6cf880380cbcf7"
+        },
+        {
+          "path": "sn10/sn10.pvb",
+          "size": 5887853,
+          "sha256": "6bee194ae0f1eead62c900b4ebab85126f260888010b71497ecdad87deb63710"
+        },
+        {
+          "path": "Level/sn10.wp",
+          "size": 5980,
+          "sha256": "b4dd38efdaf569c899b462ce2792fb1f6fb00217d1269cd59a1bee527f439ecf"
+        },
+        {
+          "path": "Level/sn10_.pst",
+          "size": 13268,
+          "sha256": "ade858b4926ad545dd33d626b4781f2384d48433d308a8c5ac9a9a9c9e73550c"
+        },
+        {
+          "path": "Level/npc10_01.pst",
+          "size": 482,
+          "sha256": "e3ffef6c370050592a81c05f4b863ee452367281b552c01d84afee1378681506"
+        },
+        {
+          "path": "Level/npc10_02.pst",
+          "size": 511,
+          "sha256": "841916c6bcbc4022492c8fa43ed1f8df939c94337bf0ab959c5876ba4376c732"
+        },
+        {
+          "path": "Level/npc10_03.pst",
+          "size": 512,
+          "sha256": "3bb22e9b313352607ed651940d702dfb0bd9aa3d4733598a4eebe0444072b429"
+        },
+        {
+          "path": "Level/npc10_04.pst",
+          "size": 512,
+          "sha256": "68e8bf32772171f718249f4b6de64d1c97147df5b735a3e46ded01057b62400e"
+        },
+        {
+          "path": "Level/npc10_05.pst",
+          "size": 513,
+          "sha256": "27d506189c5812ee78621df600a1ce27a5caa11ead9415567c6cc05e23dc8eae"
+        }
+      ],
+      "bytes": 10419515,
+      "lighting": "sn10",
+      "status": "resource-ready"
+    },
+    {
+      "id": "sn13",
+      "level": 13,
+      "title": "单机任务 13",
+      "version": "9.07",
+      "source": "Meteor_9.07_Setup.exe",
+      "resourceBase": "/liuxing/tasks/sn13/",
+      "files": [
+        {
+          "path": "sn13.pak",
+          "size": 11334537,
+          "sha256": "5c348828c8fccac0295c2bf66f28321c1c7ca0eb61efa1a8027d4f0223ebdd97"
+        },
+        {
+          "path": "sn13/sn13.cob",
+          "size": 258126,
+          "sha256": "fd93b992c269ff187f1321c8158fbd8ee730f8cfc776cbe32ad343e1f1f7a175"
+        },
+        {
+          "path": "sn13/sn13.des",
+          "size": 111938,
+          "sha256": "8e57e5acb5ffa847ce8d5ff176a73aaa4582dc9362f36f5dc30d0ec1f517e51f"
+        },
+        {
+          "path": "sn13/sn13.gmb",
+          "size": 1731176,
+          "sha256": "636ea008b2b165c864fb548e41b1aa5a222ba16dc0a3d52316ce26a1d4efe72c"
+        },
+        {
+          "path": "sn13/sn13.pst",
+          "size": 3903,
+          "sha256": "9f1b3f2d32a14f60902b1f0719a23933af45e80a18e17c056ba7825bb5fdd291"
+        },
+        {
+          "path": "sn13/sn13.pvb",
+          "size": 17259715,
+          "sha256": "223ec5d2c97c24cb50174eafd9eaaf939e1be6620947ba1737a3e011d0037c52"
+        },
+        {
+          "path": "Level/sn13.wp",
+          "size": 23689,
+          "sha256": "67ab9dd91d27d35d6f8ca25b49e4842b5a2cd4cce3af87aca618fe4732cb7967"
+        },
+        {
+          "path": "Level/sn13_.pst",
+          "size": 10126,
+          "sha256": "acf9e05a6103bbe5fad6985ebae43c8f1ea255f27473b30e7bfb7b93a612325c"
+        },
+        {
+          "path": "Level/npc13_01.pst",
+          "size": 503,
+          "sha256": "7b95d07fc2f509fd94264257b67d44bcfd59f869dda9685e9826fa502e4bf115"
+        },
+        {
+          "path": "Level/npc13_02.pst",
+          "size": 535,
+          "sha256": "5f2a0f17230fb2117ab72c0f6abbc88b0cc2c4d893a5c94511bc3ffdc69626dd"
+        },
+        {
+          "path": "Level/npc13_03.pst",
+          "size": 509,
+          "sha256": "c6c99f154fea875d165d7f18e27a937bcf2332a8a9ebef4a6bfcdc25a22b99d3"
+        },
+        {
+          "path": "Level/npc13_04.pst",
+          "size": 509,
+          "sha256": "0a1f37bf02922db21677662cda2c515cecd76041638285be666ed2b4c58b1b75"
+        },
+        {
+          "path": "Level/npc13_05.pst",
+          "size": 498,
+          "sha256": "9b587b26f4eff19d2ca21148001eb90a2f864186772b74d146b1dc3eb04bc9e4"
+        },
+        {
+          "path": "Level/npc13_06.pst",
+          "size": 498,
+          "sha256": "70bb18b61cb65d72e97f13a9c200f1adae218dd16c65cf8bcf87f053a5590b54"
+        },
+        {
+          "path": "Level/npc13_07.pst",
+          "size": 498,
+          "sha256": "0b617486b9e3729820af9f88630afce982113fa5c78b1ffc9c5296738beed293"
+        },
+        {
+          "path": "Level/npc13_08.pst",
+          "size": 500,
+          "sha256": "0f303e5ddc6f39015f62ef62536beb8f38f22e0857ee2e2954f3638d3589f9ec"
+        }
+      ],
+      "bytes": 30737260,
+      "lighting": "sn13",
+      "status": "resource-ready"
+    },
+    {
+      "id": "sn14",
+      "level": 14,
+      "title": "单机任务 14",
+      "version": "9.07",
+      "source": "Meteor_9.07_Setup.exe",
+      "resourceBase": "/liuxing/tasks/sn14/",
+      "files": [
+        {
+          "path": "sn14.pak",
+          "size": 1347335,
+          "sha256": "2fd9130e3b3a7d4d4cd424d59467fd16e7efe509112017dcd74cf4eebea9b12b"
+        },
+        {
+          "path": "sn14/sn14.cob",
+          "size": 82250,
+          "sha256": "edcf8792e51df54456d8dcb683ec9b881b2150dc04d7f83450c5584c6248011c"
+        },
+        {
+          "path": "sn14/sn14.des",
+          "size": 28515,
+          "sha256": "bbfb1fbb654535e844b61e82be207c15a2548f27397a8d838921c0c24930c08a"
+        },
+        {
+          "path": "sn14/sn14.gmb",
+          "size": 403829,
+          "sha256": "2216714c0f92430888e66f974604d6d01b551c7b79affba0a0ed7fbfa08b9ac2"
+        },
+        {
+          "path": "sn14/sn14.pst",
+          "size": 373,
+          "sha256": "4c34082140b5f9894eda7d08d23050d4c1d130bfdd953a89e22a81f39c30ca87"
+        },
+        {
+          "path": "sn14/sn14.pvb",
+          "size": 1145788,
+          "sha256": "d2628abd36e3d7a51946b3238e9d18fbc2affa3a8de8e1deed6eb0b038152209"
+        },
+        {
+          "path": "Level/sn14.wp",
+          "size": 3802,
+          "sha256": "2933cd0a0133b7edb03b672abe132d850b777a96a3b3071589e6d0578c09ace0"
+        },
+        {
+          "path": "Level/sn14_.pst",
+          "size": 4645,
+          "sha256": "21d97ee209a9ce7ed057517bf02f02dad479f367bf87ad93d8a50a934cc7e556"
+        },
+        {
+          "path": "Level/npc14_01.pst",
+          "size": 488,
+          "sha256": "34350e3cd921e83a8ffe41e825de9c7483acb59c8d5aca73f5562778fdfa448c"
+        },
+        {
+          "path": "Level/npc14_02.pst",
+          "size": 491,
+          "sha256": "8cd215dddb89991e611e3be1b0f376c66a19f71ea5361d2f016e7b1c65042f4d"
+        }
+      ],
+      "bytes": 3017516,
+      "lighting": "sn14",
+      "status": "resource-ready"
+    },
+    {
+      "id": "sn15",
+      "level": 15,
+      "title": "单机任务 15",
+      "version": "9.07",
+      "source": "Meteor_9.07_Setup.exe",
+      "resourceBase": "/liuxing/tasks/sn15/",
+      "files": [
+        {
+          "path": "sn15.pak",
+          "size": 6555377,
+          "sha256": "2a2249af5ef369ec529203280702bc448f8e9651b359da8c32d0c17e47cb21dd"
+        },
+        {
+          "path": "sn15/sn15.cob",
+          "size": 119026,
+          "sha256": "6f5fb78a80c028c7f9c833a7d32e637fa2a6f6730d3070dd77a9a6466bfe1810"
+        },
+        {
+          "path": "sn15/sn15.des",
+          "size": 93229,
+          "sha256": "c980bf8ceee1172858a4c0e7965692c79239667f2acdb14b5339342d93629b8d"
+        },
+        {
+          "path": "sn15/sn15.gmb",
+          "size": 1830475,
+          "sha256": "c70b848a22658cd4286c28e6fa7f706a200784563bb1f9cb0503abc353a9488c"
+        },
+        {
+          "path": "sn15/sn15.pst",
+          "size": 376,
+          "sha256": "7ed2291b342fdddf66b95f592f239fca5bf18117273cd9dbc533513e0f9589dd"
+        },
+        {
+          "path": "sn15/sn15.pvb",
+          "size": 10663943,
+          "sha256": "8f8dfce2489db869719681a779005725c12b506803852234b73e8745af21833f"
+        },
+        {
+          "path": "Level/sn15.wp",
+          "size": 11450,
+          "sha256": "1c403b1d48f5573601e656c5ea43a21e379ce416a66f37beb8f227d13b8797e4"
+        },
+        {
+          "path": "Level/sn15_.pst",
+          "size": 17158,
+          "sha256": "08cfa51fb2a2db355aa074b0a6793b8d60923a60f485ed274208cd3a8fd26fd7"
+        },
+        {
+          "path": "Level/npc15_01.pst",
+          "size": 507,
+          "sha256": "ce8a47a9c1576c3e439f68ed6ab271245b9843bf5500f06c4318edf8d05fb1c7"
+        },
+        {
+          "path": "Level/npc15_02.pst",
+          "size": 532,
+          "sha256": "b9ab7bd4c2ef23bc00a9c217fcccd0539a2e667a4681b50d415d643d4f87289c"
+        },
+        {
+          "path": "Level/npc15_03.pst",
+          "size": 536,
+          "sha256": "f81240c10a29418a803c9cf02b47805349a983f127922ca58e8e20888faf27e4"
+        },
+        {
+          "path": "Level/npc15_04.pst",
+          "size": 504,
+          "sha256": "31af52d2f867384662971fdc70e7790f3be6606995d5e9e3b97d2a9078ee45f7"
+        },
+        {
+          "path": "Level/npc15_05.pst",
+          "size": 505,
+          "sha256": "eec2db8e5a56aeef5f1c0e4b204add3564ff3e2e3f3ea552fbb7207bf87b3c37"
+        },
+        {
+          "path": "Level/npc15_06.pst",
+          "size": 537,
+          "sha256": "6800b4eb2f49363bce722ec7018876d2da6969bff4f15d390919a7940185bd67"
+        },
+        {
+          "path": "Level/npc15_07.pst",
+          "size": 531,
+          "sha256": "4afa2c56ad6e1e669f28173f0b4df996b072e29c9538de2a1d26b511723a2963"
+        },
+        {
+          "path": "Level/npc15_08.pst",
+          "size": 506,
+          "sha256": "8b6fc9073f3c471030fb1e1307bfd911c2d17d8e170521efe2c502a4b4e82d67"
+        }
+      ],
+      "bytes": 19295192,
+      "lighting": "sn15",
+      "status": "resource-ready"
+    }
+  ]
+}

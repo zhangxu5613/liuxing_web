@@ -1,0 +1,456 @@
+{
+  "version": 1,
+  "source": "流星蝴蝶剑·七夜听雪(光影增强版).7z",
+  "profiles": {
+    "sn01": {
+      "global": {
+        "enabled": true,
+        "ambientColor": [
+          236,
+          231,
+          223,
+          255
+        ],
+        "fogType": "Common",
+        "fogStart": 0.0,
+        "fogEnd": 0.231,
+        "fogColor": [
+          0.91018,
+          0.88673,
+          0.85931
+        ],
+        "fogHeight": -441.0,
+        "fogHeightScale": 0.01,
+        "enableHollowEffect": true,
+        "hollowThreshold": 0.3
+      },
+      "light": {
+        "color": [
+          226,
+          236,
+          243,
+          255
+        ],
+        "brightness": 0.46,
+        "shadowsEnabled": true,
+        "shadowStrength": 0.0,
+        "shadowMaxDistance": 1.0,
+        "godrayEnabled": false,
+        "godRays": {
+          "color": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "sampleCount": 50,
+          "density": 1.0,
+          "weight": 0.01,
+          "decay": 1.0,
+          "exposure": 1.0,
+          "scale": 1.0
+        }
+      }
+    },
+    "sn10": {
+      "global": {
+        "enabled": true,
+        "ambientColor": [
+          200,
+          210,
+          215,
+          255
+        ],
+        "fogType": "Common",
+        "fogStart": 0.0,
+        "fogEnd": 1.0,
+        "fogColor": [
+          0.81731,
+          0.89245,
+          0.92016
+        ],
+        "fogHeight": 0.0,
+        "fogHeightScale": 0.5,
+        "enableHollowEffect": true,
+        "hollowThreshold": 0.3
+      },
+      "light": {
+        "color": [
+          132,
+          145,
+          155,
+          255
+        ],
+        "brightness": 0.93,
+        "shadowsEnabled": true,
+        "shadowStrength": 0.0,
+        "shadowMaxDistance": 0.5,
+        "godrayEnabled": false,
+        "godRays": {
+          "color": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "sampleCount": 50,
+          "density": 1.0,
+          "weight": 0.01,
+          "decay": 1.0,
+          "exposure": 1.0,
+          "scale": 1.0
+        }
+      }
+    },
+    "sn04": {
+      "global": {
+        "enabled": true,
+        "ambientColor": [
+          214,
+          200,
+          208,
+          255
+        ],
+        "fogType": "Common",
+        "fogStart": 0.0,
+        "fogEnd": 0.542,
+        "fogColor": [
+          0.86826,
+          0.64221,
+          0.40034
+        ],
+        "fogHeight": 0.0,
+        "fogHeightScale": 0.5,
+        "enableHollowEffect": false,
+        "hollowThreshold": 0.4
+      },
+      "light": {
+        "color": [
+          199,
+          208,
+          224,
+          255
+        ],
+        "brightness": 0.98,
+        "shadowsEnabled": true,
+        "shadowStrength": 0.0,
+        "shadowMaxDistance": 0.5,
+        "godrayEnabled": false,
+        "godRays": {
+          "color": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "sampleCount": 50,
+          "density": 1.0,
+          "weight": 0.01,
+          "decay": 1.0,
+          "exposure": 1.0,
+          "scale": 1.0
+        }
+      }
+    },
+    "sn13": {
+      "global": {
+        "enabled": true,
+        "ambientColor": [
+          210,
+          214,
+          215,
+          255
+        ],
+        "fogType": "Common",
+        "fogStart": 0.0,
+        "fogEnd": 0.585,
+        "fogColor": [
+          0.83383,
+          0.9301,
+          0.97605
+        ],
+        "fogHeight": -82.0,
+        "fogHeightScale": 0.01,
+        "enableHollowEffect": false,
+        "hollowThreshold": 0.4
+      },
+      "light": {
+        "color": [
+          113,
+          123,
+          128,
+          255
+        ],
+        "brightness": 0.92,
+        "shadowsEnabled": true,
+        "shadowStrength": 0.0,
+        "shadowMaxDistance": 0.8,
+        "godrayEnabled": false,
+        "godRays": {
+          "color": [
+            87,
+            169,
+            255,
+            255
+          ],
+          "sampleCount": 50,
+          "density": 1.0,
+          "weight": 0.01,
+          "decay": 1.0,
+          "exposure": 1.381,
+          "scale": 2.0
+        }
+      }
+    },
+    "sn05": {
+      "global": {
+        "enabled": true,
+        "ambientColor": [
+          213,
+          226,
+          233,
+          255
+        ],
+        "fogType": "None",
+        "fogStart": 0.0,
+        "fogEnd": 0.128,
+        "fogColor": [
+          0.51297,
+          0.50841,
+          0.50478
+        ],
+        "fogHeight": -483.0,
+        "fogHeightScale": 0.00269,
+        "enableHollowEffect": false,
+        "hollowThreshold": 0.3
+      },
+      "light": {
+        "color": [
+          196,
+          209,
+          209,
+          255
+        ],
+        "brightness": 0.91,
+        "shadowsEnabled": true,
+        "shadowStrength": 0.0,
+        "shadowMaxDistance": 0.5,
+        "godrayEnabled": false,
+        "godRays": {
+          "color": [
+            0,
+            0,
+            38,
+            255
+          ],
+          "sampleCount": 50,
+          "density": 1.0,
+          "weight": 0.01,
+          "decay": 1.0,
+          "exposure": 1.0,
+          "scale": 1.0
+        }
+      }
+    },
+    "sn09": {
+      "global": {
+        "enabled": true,
+        "ambientColor": [
+          207,
+          223,
+          237,
+          255
+        ],
+        "fogType": "Common",
+        "fogStart": 0.0,
+        "fogEnd": 0.239,
+        "fogColor": [
+          0.84631,
+          0.81367,
+          0.77874
+        ],
+        "fogHeight": -1491.0,
+        "fogHeightScale": 0.00232,
+        "enableHollowEffect": false,
+        "hollowThreshold": 0.4
+      },
+      "light": {
+        "color": [
+          194,
+          212,
+          238,
+          255
+        ],
+        "brightness": 0.93,
+        "shadowsEnabled": true,
+        "shadowStrength": 0.0,
+        "shadowMaxDistance": 0.5,
+        "godrayEnabled": false,
+        "godRays": {
+          "color": [
+            71,
+            154,
+            242,
+            255
+          ],
+          "sampleCount": 50,
+          "density": 1.0,
+          "weight": 0.01,
+          "decay": 1.0,
+          "exposure": 1.0,
+          "scale": 4.0
+        }
+      }
+    },
+    "sn14": {
+      "global": {
+        "enabled": true,
+        "ambientColor": [
+          221,
+          226,
+          227,
+          255
+        ],
+        "fogType": "Common",
+        "fogStart": 0.0,
+        "fogEnd": 0.504,
+        "fogColor": [
+          0.88024,
+          0.86589,
+          0.80293
+        ],
+        "fogHeight": 1223.0,
+        "fogHeightScale": 0.00552,
+        "enableHollowEffect": false,
+        "hollowThreshold": 0.4
+      },
+      "light": {
+        "color": [
+          202,
+          222,
+          224,
+          255
+        ],
+        "brightness": 0.73,
+        "shadowsEnabled": true,
+        "shadowStrength": 0.0,
+        "shadowMaxDistance": 0.5,
+        "godrayEnabled": false,
+        "godRays": {
+          "color": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "sampleCount": 50,
+          "density": 1.0,
+          "weight": 0.01,
+          "decay": 1.0,
+          "exposure": 1.0,
+          "scale": 1.0
+        }
+      }
+    },
+    "sn15": {
+      "global": {
+        "enabled": true,
+        "ambientColor": [
+          229,
+          232,
+          236,
+          255
+        ],
+        "fogType": "Height",
+        "fogStart": 0.0,
+        "fogEnd": 1.0,
+        "fogColor": [
+          0.96208,
+          0.92666,
+          0.88526
+        ],
+        "fogHeight": 686.0,
+        "fogHeightScale": 0.00934,
+        "enableHollowEffect": false,
+        "hollowThreshold": 0.3
+      },
+      "light": {
+        "color": [
+          191,
+          221,
+          233,
+          255
+        ],
+        "brightness": 0.93,
+        "shadowsEnabled": true,
+        "shadowStrength": 0.0,
+        "shadowMaxDistance": 0.5,
+        "godrayEnabled": false,
+        "godRays": {
+          "color": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "sampleCount": 50,
+          "density": 1.0,
+          "weight": 0.01,
+          "decay": 1.0,
+          "exposure": 1.0,
+          "scale": 1.0
+        }
+      }
+    },
+    "sn03": {
+      "global": {
+        "enabled": true,
+        "ambientColor": [
+          234,
+          221,
+          222,
+          255
+        ],
+        "fogType": "None",
+        "fogStart": 0.0,
+        "fogEnd": 0.1,
+        "fogColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "fogHeight": 0.0,
+        "fogHeightScale": 0.5,
+        "enableHollowEffect": false,
+        "hollowThreshold": 0.4
+      },
+      "light": {
+        "color": [
+          198,
+          211,
+          216,
+          255
+        ],
+        "brightness": 0.91,
+        "shadowsEnabled": true,
+        "shadowStrength": 0.0,
+        "shadowMaxDistance": 0.5,
+        "godrayEnabled": true,
+        "godRays": {
+          "color": [
+            0,
+            0,
+            0,
+            255
+          ],
+          "sampleCount": 50,
+          "density": 1.0,
+          "weight": 0.01,
+          "decay": 0.999,
+          "exposure": 1.402,
+          "scale": 3.0
+        }
+      }
+    }
+  }
+}

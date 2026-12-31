@@ -86,6 +86,7 @@ export function settingsPage(
       '</div></section>' +
       '<section id="settings2" hidden>' +
       choose('quality', '渲染精度', ['节能', '均衡', '高清'], [1, 1.5, 2]) +
+      '<p class="setting-note">画面按浏览器与显示器刷新率渲染，支持 120Hz/120 FPS 设备。战斗仿真与联机输入仍固定 60Hz，以保持碰撞和回放一致。</p>' +
       slider('music', '音乐音量') +
       slider('sfx', '音效音量') +
       '</section>' +

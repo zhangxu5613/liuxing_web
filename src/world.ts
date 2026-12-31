@@ -183,7 +183,8 @@ const sky = landscape()
 scene.fog = new T.FogExp2(0x7c9ba9, 0.00168)
 const sun = new T.DirectionalLight(0xffe3c2, 2.15)
 sun.position.set(-100, -120, 230)
-scene.add(sun, new T.HemisphereLight(0xd6ecff, 0xa3a6bf, 1.58))
+const hemi = new T.HemisphereLight(0xd6ecff, 0xa3a6bf, 1.58)
+scene.add(sun, hemi)
 const rim = new T.DirectionalLight(0x9bddff, 2.7)
 rim.position.set(20, 130, 65)
 scene.add(rim)
@@ -193,6 +194,40 @@ let arena,
   leafGroup,
   leaves = [],
   motes
+
+function color(value: unknown, fallback: number) {
+  if (!Array.isArray(value) || value.length < 3) return new T.Color(fallback)
+  return new T.Color(Number(value[0]) / 255, Number(value[1]) / 255, Number(value[2]) / 255)
+}
+
+// The enhanced edition stores one render profile beside each story scene.
+// Apply the safe subset to the WebGL scene while keeping the combat geometry
+// and deterministic simulation independent from visual settings.
+export function applyLighting(profileId?: string | null) {
+  const profile = (data as any).lighting?.profiles?.[profileId || '']
+  if (!profile) {
+    sun.color.set(0xffe3c2)
+    sun.intensity = 2.15
+    hemi.color.set(0xd6ecff)
+    rim.intensity = 2.7
+    scene.fog = new T.FogExp2(0x7c9ba9, 0.00168)
+    return
+  }
+  const global = profile.global || {}
+  const light = profile.light || {}
+  if (global.ambientColor) hemi.color.copy(color(global.ambientColor, 0xd6ecff))
+  if (light.color) {
+    sun.color.copy(color(light.color, 0xffe3c2))
+    sun.intensity = Math.max(0.15, Number(light.brightness || 1) * 2.15)
+  }
+  rim.intensity = light.godrayEnabled ? 3.25 : 2.7
+  if (global.fogType === 'None') scene.fog = null
+  else {
+    const end = Math.max(0.02, Number(global.fogEnd || 0.24))
+    const fog = new T.FogExp2(color(global.fogColor, 0x7c9ba9), 0.00168 / end)
+    scene.fog = fog
+  }
+}
 
 export function initWorld() {
   const [g, m] = geometry(data.stage, false, true)
