@@ -1,0 +1,148 @@
+{
+  "generated": "2026-12-31",
+  "vm": "lab1",
+  "conversion": "流星版本转换器 V3.01 -> V1.07.16, executed from C:\\Meteor907",
+  "input": "practice guard, S+W+W+left click, 24-unit start distance",
+  "notes": [
+    "The executable title remains V9.07.16 because its version label is fixed in the binary. The converter status and converted data directory were used as the edition check.",
+    "The native NPC continues its scripted motion after guard recovery, so defender displacement is reported only across the block-pose window.",
+    "Web verification is tools/guard-editions.mjs with METEOR_EDITION=1.07, 108 guard combinations, plus guard-displacement.mjs."
+  ],
+  "weapons": [
+    {
+      "weapon": 0,
+      "attackPose": 277,
+      "blockPose": 142,
+      "enterMs": 379.0,
+      "exitMs": 739.0,
+      "recovery60Hz": 21.6,
+      "recoveryMs": 360.0,
+      "defenderDisplacement": 0.0,
+      "defenderDelta": [
+        0.0,
+        0.0,
+        -0.0
+      ]
+    },
+    {
+      "weapon": 1,
+      "attackPose": 0,
+      "blockPose": 142,
+      "enterMs": 209.0,
+      "exitMs": 533.0,
+      "recovery60Hz": 19.44,
+      "recoveryMs": 324.0,
+      "defenderDisplacement": 0.202,
+      "defenderDelta": [
+        -0.202,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "weapon": 2,
+      "attackPose": 303,
+      "blockPose": 142,
+      "enterMs": 526.0,
+      "exitMs": 895.0,
+      "recovery60Hz": 22.14,
+      "recoveryMs": 369.0,
+      "defenderDisplacement": 0.0,
+      "defenderDelta": [
+        0.0,
+        0.0,
+        -0.0
+      ]
+    },
+    {
+      "weapon": 3,
+      "attackPose": 243,
+      "blockPose": 142,
+      "enterMs": 501.0,
+      "exitMs": 881.0,
+      "recovery60Hz": 22.8,
+      "recoveryMs": 380.0,
+      "defenderDisplacement": 6.815,
+      "defenderDelta": [
+        -6.815,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "weapon": 4,
+      "attackPose": 0,
+      "blockPose": 142,
+      "enterMs": 276.0,
+      "exitMs": 643.0,
+      "recovery60Hz": 22.02,
+      "recoveryMs": 367.0,
+      "defenderDisplacement": 0.062,
+      "defenderDelta": [
+        -0.062,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "weapon": 5,
+      "attackPose": 0,
+      "blockPose": 142,
+      "enterMs": 141.0,
+      "exitMs": 471.0,
+      "recovery60Hz": 19.8,
+      "recoveryMs": 330.0,
+      "defenderDisplacement": 0.05,
+      "defenderDelta": [
+        -0.05,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "weapon": 6,
+      "attackPose": 143,
+      "blockPose": 142,
+      "enterMs": 72.0,
+      "exitMs": 464.0,
+      "recovery60Hz": 23.52,
+      "recoveryMs": 392.0,
+      "defenderDisplacement": 0.07,
+      "defenderDelta": [
+        -0.07,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "weapon": 7,
+      "attackPose": 143,
+      "blockPose": 142,
+      "enterMs": 78.0,
+      "exitMs": 464.0,
+      "recovery60Hz": 23.16,
+      "recoveryMs": 386.0,
+      "defenderDisplacement": 0.057,
+      "defenderDelta": [
+        -0.057,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "weapon": 8,
+      "attackPose": 473,
+      "blockPose": 142,
+      "enterMs": 522.0,
+      "exitMs": 834.0,
+      "recovery60Hz": 18.72,
+      "recoveryMs": 312.0,
+      "defenderDisplacement": 0.098,
+      "defenderDelta": [
+        -0.098,
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}
