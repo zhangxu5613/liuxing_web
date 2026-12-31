@@ -44,23 +44,20 @@ function hex(bytes: ArrayBuffer) {
 async function readFile(task: StoryTask, file: TaskFile, store: Cache | undefined) {
   const target = url(task, file.path)
   let response = store && (await store.match(target))
+  const cached = !!response
   if (!response) {
     response = await fetch(target, { cache: 'no-cache' })
     if (!response.ok) throw Error('任务资源 ' + file.path + ' HTTP ' + response.status)
-    const bytes = await response.arrayBuffer()
-    if (bytes.byteLength !== file.size) throw Error('任务资源长度错误 ' + file.path)
-    const digest = await crypto.subtle.digest('SHA-256', bytes)
-    if (hex(digest) !== file.sha256) throw Error('任务资源校验失败 ' + file.path)
-    // Keep a browser cache copy, but do not retain the binary in the game
-    // heap. The current renderer consumes the parsed task index and can
-    // release the download immediately.
-    if (store) await store.put(target, new Response(bytes))
-    return bytes.byteLength
   }
-  const length = Number(response.headers.get('content-length'))
-  if (Number.isFinite(length) && length !== file.size)
-    throw Error('缓存任务资源长度错误 ' + file.path)
-  return file.size
+  const bytes = await response.arrayBuffer()
+  if (bytes.byteLength !== file.size) throw Error('任务资源长度错误 ' + file.path)
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  if (hex(digest) !== file.sha256) throw Error('任务资源校验失败 ' + file.path)
+  // Keep a browser cache copy, but do not retain the binary in the game heap.
+  // Cached responses are hashed again so a partial or corrupt browser cache
+  // can never silently become a playable task.
+  if (store && !cached) await store.put(target, new Response(bytes))
+  return bytes.byteLength
 }
 
 export function loadStoryTask(id: string, progress?: (loaded: number, total: number) => void) {
