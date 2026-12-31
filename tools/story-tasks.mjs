@@ -4,7 +4,13 @@ import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
 
 const root = path.resolve(new URL('..', import.meta.url).pathname)
-const sourceRoot = path.resolve(root, 'work', 'task-publish')
+const resourceCandidates = [
+  process.env.METEOR_TASK_ROOT,
+  path.resolve(root, 'work', 'task-publish'),
+  '/srv/liuxing/tasks',
+].filter(Boolean)
+const sourceRoot = resourceCandidates.find((candidate) => fs.existsSync(candidate))
+assert.ok(sourceRoot, '9.07 task resource root missing')
 const catalog = JSON.parse(fs.readFileSync(path.join(root, 'assets/tasks.json'), 'utf8'))
 assert.equal(catalog.edition, '9.07')
 assert.equal(catalog.tasks.length, 9)
