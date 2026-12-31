@@ -146,8 +146,22 @@ else
   fi
   node deploy/resource.mjs
   # Scene PAKs are kept outside Git. Extract only the image files referenced
-  # by each GMB before the manifest/resource checks and browser build.
-  python3 tools/extract-story-textures.py /srv/liuxing/tasks /srv/liuxing/tasks "$PWD/assets/tasks.json"
+  # by each GMB before the manifest/resource checks and browser build. The
+  # source task directory is owned by the resource account, so extraction is
+  # staged in the release checkout and installed with the site's permissions.
+  texture_stage="$PWD/.story-textures"
+  rm -rf "$texture_stage"
+  python3 tools/extract-story-textures.py /srv/liuxing/tasks "$texture_stage" "$PWD/assets/tasks.json"
+  for task_dir in "$texture_stage"/*; do
+    [[ -d $task_dir ]] || continue
+    task_id=${task_dir##*/}
+    target_dir="$root/tasks/$task_id/textures"
+    sudo -n install -d -m 0755 "$target_dir"
+    for texture in "$task_dir"/textures/*; do
+      [[ -f $texture ]] || continue
+      sudo -n install -m 0644 "$texture" "$target_dir/"
+    done
+  done
   npm ci --include=dev --prefer-offline --ignore-scripts --no-audit --no-fund
   npm run check
   npm run test:story
