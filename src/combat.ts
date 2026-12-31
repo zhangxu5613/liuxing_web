@@ -1430,6 +1430,11 @@ export class Fighter {
       dist = move.length(),
       aim = input.aim ?? this.face
     let cmd = input.command
+    // Holding defense takes priority over every new ground command. The
+    // original client keeps the defender planted and does not buffer an
+    // attack, switch, dodge or burst behind the guard input.
+    const defending = this.wi >= 0 && input.guard && !this.jumps && !this.prone
+    if (defending) cmd = ''
     // HITATTACK bypasses both hit recovery and the ordinary link window.
     if (cmd === 'burst') {
       if (this.hp > 0 && this.rage >= 60 && this.id !== 367) {
@@ -2577,7 +2582,7 @@ export class Fighter {
     }
     if (state === 'air' || state === 'land') this.f = Math.min(this.length, this.f)
     else this.f %= this.length
-    if (dist && !this.jumps)
+    if (dist && !this.jumps && !guard)
       this.move(
         move.clone().multiplyScalar(dt * rules.walkSpeed[walk] * ((this.bonus(5) || 100) / 100)),
       )
