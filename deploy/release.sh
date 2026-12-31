@@ -145,6 +145,9 @@ else
     exit 0
   fi
   node deploy/resource.mjs
+  # Scene PAKs are kept outside Git. Extract only the image files referenced
+  # by each GMB before the manifest/resource checks and browser build.
+  python3 tools/extract-story-textures.py /srv/liuxing/tasks /srv/liuxing/tasks "$PWD/assets/tasks.json"
   npm ci --include=dev --prefer-offline --ignore-scripts --no-audit --no-fund
   npm run check
   npm run test:story

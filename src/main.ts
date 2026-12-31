@@ -504,6 +504,11 @@ type StoryRuntime = {
   npc?: StoryNpc
 }
 let storyRuntime: StoryRuntime | undefined
+type StoryActor = { npc: StoryNpc; fighter: Fighter }
+// Keep every OnStart NPC in the scene.  The active opponent is still the only
+// actor wired into the combat simulation, while the remaining actors stay at
+// their authored waypoints until the task script advances to them.
+let storyActors: StoryActor[] = []
 let waitingHost = false,
   showDummy = false
 let inviteCode = '',
@@ -1258,6 +1263,7 @@ function home() {
   applyLighting()
   drops.clear()
   effects(0, true)
+  clearStoryActors()
   rival?.dispose()
   rival = null
   mode = 'home'
@@ -1287,22 +1293,51 @@ function storyPoint(spawn: number, salt = 0) {
 function storyNpc(task: StoryTask, id: string) {
   return task.story?.npcs.find((npc) => npc.id === id)
 }
+function clearStoryActors() {
+  for (const entry of storyActors) if (entry.fighter !== rival) entry.fighter.dispose()
+  storyActors = []
+}
+function configureStoryNpc(fighter: Fighter, npc: StoryNpc) {
+  fighter.maxHp = storyHealth(npc.hp)
+  fighter.think = Math.max(0.05, npc.think / 100)
+  fighter.reactionScale = 0.82 + Math.max(0, Math.min(100, npc.aim)) / 250
+}
+function prepareStoryActors() {
+  if (!storyRuntime || !activeTask?.story) return
+  clearStoryActors()
+  const [px, py] = storyPoint(activeTask.story.player.spawn, 0)
+  storyRuntime.order.forEach((id, index) => {
+    const npc = storyNpc(activeTask!, id)
+    if (!npc) return
+    const fighter = new Fighter(npc.model, npc.weapon, true, emit, npc.spare)
+    configureStoryNpc(fighter, npc)
+    const [x, y] = storyPoint(npc.spawn, index)
+    fighter.reset(x, y, Math.atan2(px - x, py - y))
+    // The first actor is repositioned by spawnStoryNpc.  The other actors are
+    // visible from the start, matching the native OnStart AddNPC flow.
+    fighter.rig.group.visible = fighter.shadow.visible = fighter.marker.visible = true
+    storyActors.push({ npc, fighter })
+  })
+}
 function spawnStoryNpc() {
   if (!storyRuntime || !activeTask?.story) return
   const id = storyRuntime.order[storyRuntime.index]
-  const npc = storyNpc(activeTask, id)
+  const entry = storyActors.find((candidate) => candidate.npc.id === id)
+  const npc = entry?.npc || storyNpc(activeTask, id)
   if (!npc) return
-  rival?.dispose()
-  rival = new Fighter(npc.model, npc.weapon, true, emit, npc.spare)
-  rival.maxHp = storyHealth(npc.hp)
-  rival.think = Math.max(0.05, npc.think / 100)
-  rival.reactionScale = 0.82 + Math.max(0, Math.min(100, npc.aim)) / 250
+  if (rival && rival !== entry?.fighter) {
+    rival.rig.group.visible = rival.shadow.visible = rival.marker.visible = false
+    if (!storyActors.some((candidate) => candidate.fighter === rival)) rival.dispose()
+  }
+  rival = entry?.fighter || new Fighter(npc.model, npc.weapon, true, emit, npc.spare)
+  configureStoryNpc(rival, npc)
   const [x, y] = storyPoint(npc.spawn, storyRuntime.index)
   const [px, py] = storyPoint(activeTask.story.player.spawn, 0)
   const dx = x - px, dy = y - py
   const length = Math.hypot(dx, dy) || 1
   const distance = Math.min(115, Math.max(38, length))
   rival.reset(px + (dx / length) * distance, py + (dy / length) * distance, Math.atan2(px - rival.p.x, py - rival.p.y))
+  rival.rig.group.visible = rival.shadow.visible = rival.marker.visible = true
   storyRuntime.npc = npc
   storyRuntime.wait = 0
   rivalStart.copy(rival.p)
@@ -1329,6 +1364,7 @@ function updateStoryTask() {
   storyRuntime.wait += dt
   if (storyRuntime.wait < 1.1) return
   storyRuntime.defeated++
+  rival.rig.group.visible = rival.shadow.visible = rival.marker.visible = false
   storyRuntime.index++
   if (storyRuntime.index >= storyRuntime.order.length) completeStoryTask()
   else spawnStoryNpc()
@@ -1339,6 +1375,7 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   hide()
   drops.clear()
   effects(0, true)
+  clearStoryActors()
   player?.dispose()
   rival?.dispose()
   lastContact = lastCast = lastInput = ''
@@ -1377,7 +1414,10 @@ function begin(practice, wi = opt.weapon, opponent?: Loadout) {
   const [x, y] = story ? storyPoint(story.player.spawn) : data.waypoints[12]
   const offset = practice ? 18 : guest ? -48 : 48
   player.reset(x, y - offset, story ? (story.player.dir * Math.PI) / 180 : guest ? Math.PI : 0)
-  if (story) spawnStoryNpc()
+  if (story) {
+    prepareStoryActors()
+    spawnStoryNpc()
+  }
   else rival.reset(x, y + offset, guest ? 0 : Math.PI)
   if (solo()) {
     rival.rig.group.visible = rival.shadow.visible = false
@@ -1728,7 +1768,7 @@ function view(t, instant = false) {
     Math.min(225, (width * lockBlend * 1.22) / Math.max(0.5, camera.aspect)),
     (height + 57) * lockBlend * 1.24 + Math.max(0, height - 80) * lockBlend * 0.36,
   )
-  if (locked && lockBlend > 0.001) {
+  if (locked && lockBlend > 0.001 && !storySceneReady) {
     const tilt = rimPitch(cameraPitch, radius, (distance) =>
       Number.isFinite(floor(a.x - dir.x * distance, a.y - dir.y * distance)),
     )

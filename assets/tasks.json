@@ -65,9 +65,144 @@
           "path": "Level/npc01_03.pst",
           "size": 514,
           "sha256": "ce46535d715941678444ca71440b5e6fb579745d79c3ec698429506696c5f65c"
+        },
+        {
+          "path": "textures/km_01t.jpg",
+          "size": 100927,
+          "sha256": "a93c9aca4edcbf4c91eecfbc95e4d2496c6d0b6ff971e23cf8f44a9b99902ade"
+        },
+        {
+          "path": "textures/s53f.ifl",
+          "size": 195,
+          "sha256": "048860debe5be5c922acf2bc7e988e9338fe81007fcc39ae46f174428ca91a3a"
+        },
+        {
+          "path": "textures/sn01-s.jpg",
+          "size": 41093,
+          "sha256": "627b48732859b4bf4c57b56d3accb6bf418b7e3138fdd952e126477a669dd92b"
+        },
+        {
+          "path": "textures/sn01b1.jpg",
+          "size": 65099,
+          "sha256": "998abb02c01aa03aa0e6a2061364efe4f8b23f1d327ad91ea1047a27c5c1c49a"
+        },
+        {
+          "path": "textures/sn01b2.jpg",
+          "size": 62870,
+          "sha256": "eb14e433426288a2acf106627e2521d84d51798078f32072279015d60719a352"
+        },
+        {
+          "path": "textures/sn01l.jpg",
+          "size": 4779,
+          "sha256": "0cd2ec19aa64beb84c697103aaf9ccad522fe77617b00a1813ac9f5cd6de31d0"
+        },
+        {
+          "path": "textures/sn01s2.jpg",
+          "size": 41465,
+          "sha256": "8b3443628b9010c9a2aabfd82e24c7ad7d798347d1328aa796c93ee67427f6ea"
+        },
+        {
+          "path": "textures/sn01sky.jpg",
+          "size": 16596,
+          "sha256": "473b5b79c033bd782bc5b69f599f032ac045e219b9785d837f39d5e221c1282e"
+        },
+        {
+          "path": "textures/sn01t-03.jpg",
+          "size": 37843,
+          "sha256": "cc6c92aef0502c42f02c3d8b9a28c6fa7f0d13954dff1d0419e156950f8189d4"
+        },
+        {
+          "path": "textures/sn01t-05.jpg",
+          "size": 38743,
+          "sha256": "ec0b70be890a20756ac155072613008cd507e56c4225a63333f1b3197b1284ee"
+        },
+        {
+          "path": "textures/sn01t-07.jpg",
+          "size": 14548,
+          "sha256": "5d932dae90cd99032adc073c0c3a8e45b824e26497dcf6da29540d6d42c99d1b"
+        },
+        {
+          "path": "textures/sn01t-08.jpg",
+          "size": 134907,
+          "sha256": "17c9b952b2a64e731ad93011b0d89936d488942458689a113eafa691eac3fd44"
+        },
+        {
+          "path": "textures/sn01t-1.jpg",
+          "size": 31362,
+          "sha256": "cab8f856f449d56f78229872aec3129ea16cc442a9f791637ef11c9d18d9c18b"
+        },
+        {
+          "path": "textures/sn01t-1a.jpg",
+          "size": 32603,
+          "sha256": "35d1842c2b57b06e696f6b732f76bcc8a473a5c72f7e81538ea523ad3d262f43"
+        },
+        {
+          "path": "textures/sn01t-1b.jpg",
+          "size": 32154,
+          "sha256": "0ab15e05d9388fdfe590845362de6e1bc3829b397720799d4f1d33cab6879518"
+        },
+        {
+          "path": "textures/sn01t-1c.jpg",
+          "size": 31749,
+          "sha256": "f3b1763967aaa340bab94cfb0e86e59d12def82d433024b101e361788cb2acfa"
+        },
+        {
+          "path": "textures/sn01t-1d.jpg",
+          "size": 32651,
+          "sha256": "1a95f1ee8e22c4d3556da0ff43bdc9d40aa1d51dba75f38d588e9af3c1bb83bd"
+        },
+        {
+          "path": "textures/sn01t-1e.jpg",
+          "size": 31662,
+          "sha256": "e68e6f3bd9cff197c343509711e7a3eb63be80db91ea77eb005e0ffade3f1249"
+        },
+        {
+          "path": "textures/sn01t-1f.jpg",
+          "size": 29659,
+          "sha256": "d53642cca97f65de52e4fde87303eef567220d694fca0252557cf72ffb1a7353"
+        },
+        {
+          "path": "textures/sn01w-l2.jpg",
+          "size": 129078,
+          "sha256": "6ceedd2ac50f902f17b24757a2352eae37ae10ee3f0565577a814f4688d560b8"
+        },
+        {
+          "path": "textures/sn01wall.jpg",
+          "size": 31116,
+          "sha256": "297f2cc9649af8c3d058ad035657d8e4992189721c896c75061bb5dcee619a60"
+        },
+        {
+          "path": "textures/sn01yin2.jpg",
+          "size": 3725,
+          "sha256": "1d3976cfb6bacd08a747f17a6b48a6dc747acf0a9fa6e074e3b630d87f255dc7"
+        },
+        {
+          "path": "textures/sn01z1.jpg",
+          "size": 13519,
+          "sha256": "2c7da64b29056642a3063b1353fa140b483d8b8ec413f168197630fdcc1d087f"
+        },
+        {
+          "path": "textures/sn01z2.jpg",
+          "size": 11326,
+          "sha256": "42cdfdca184c2ad243011a937583cda51f250e90d17fbf3be1be347eabcb1f11"
+        },
+        {
+          "path": "textures/sn01z3.jpg",
+          "size": 21878,
+          "sha256": "0fa5595c15231be5e603ee1e1ffbd2ab39c24b12c17323648252ac1af13d88c9"
+        },
+        {
+          "path": "textures/sn01z4.jpg",
+          "size": 154506,
+          "sha256": "73f5f86bcc3133a4c6e0d0a28427275ca5775390f820c50a764ca0faf9bbfb13"
+        },
+        {
+          "path": "textures/t-02.jpg",
+          "size": 42181,
+          "sha256": "8b5804c0cb5c6221327950fe99e0100c208f34048d6d058eee924acd3d04b5c9"
         }
       ],
-      "bytes": 10719913,
+      "bytes": 11908147,
       "lighting": "sn01",
       "status": "converted",
       "story": {
@@ -2836,9 +2971,234 @@
           "path": "Level/npc03_06.pst",
           "size": 534,
           "sha256": "4c6561fdc61bff3f6f1ccd0d14aca4c7a3b51c689222a86addb95807354badc9"
+        },
+        {
+          "path": "textures/asn354.jpg",
+          "size": 11478,
+          "sha256": "5bafa920c3932623cadd9e8d44a66e101c33fc6473b49341ecfaaf47189ed3c1"
+        },
+        {
+          "path": "textures/asn3wu.jpg",
+          "size": 2026,
+          "sha256": "5bd197f015a4e7a74a12145c9925ae58b4b97f3feea581dcae0d944e8ba8713c"
+        },
+        {
+          "path": "textures/km320.jpg",
+          "size": 89560,
+          "sha256": "0e710ead2ac68d3d668789c83f62d11f6c0b1c1bf8b0b2c007c705bb1853d15b"
+        },
+        {
+          "path": "textures/km321.jpg",
+          "size": 82955,
+          "sha256": "68756d12f4092f6cceee340c11f67bac568c9fec7e1cda13272ac828d39be150"
+        },
+        {
+          "path": "textures/kms03t01.jpg",
+          "size": 90102,
+          "sha256": "42012015459fc560f5bf312f8435685c588de4b51d19952e1fff3102b3e88f7a"
+        },
+        {
+          "path": "textures/kmzb01.jpg",
+          "size": 86767,
+          "sha256": "c6c7e9923f49da08bc925b873b0d79eaefdeb38a613b74a6a93ea4eb07f3f061"
+        },
+        {
+          "path": "textures/kmzb02.jpg",
+          "size": 88001,
+          "sha256": "ef60bc08b636e2c1256379ae780c3c82d23d2b66e70fe79346c0aa9294c36e49"
+        },
+        {
+          "path": "textures/sn300c.jpg",
+          "size": 11570,
+          "sha256": "8cdc3d686f7be6d4cc27130c71dd65aa4bd3045f55a2ebbf78e65ade80bed165"
+        },
+        {
+          "path": "textures/sn301.jpg",
+          "size": 19068,
+          "sha256": "ee8f5293f3accebbad83280531fa029879f6e652c0d794d40faf62327cff2fbd"
+        },
+        {
+          "path": "textures/sn302.jpg",
+          "size": 39706,
+          "sha256": "67c467a9d84cbfc59874af5a74c4e2f8c9a8fcc72792a749fc7eca27692660cc"
+        },
+        {
+          "path": "textures/sn304.jpg",
+          "size": 40902,
+          "sha256": "e8fc61c8f8ff7a2762af958d8e12a62bd935c66813513e675539b7ba9876f6d5"
+        },
+        {
+          "path": "textures/sn306.jpg",
+          "size": 8445,
+          "sha256": "70bab435961aae8d09511372cd3154f988c3840a5c3beb4b32790edd261c78cf"
+        },
+        {
+          "path": "textures/sn308.jpg",
+          "size": 18507,
+          "sha256": "76a27c988bff59be54154cc2940bbb369c3428343464ba54286900de34e66b76"
+        },
+        {
+          "path": "textures/sn309.jpg",
+          "size": 17707,
+          "sha256": "179443e22c2592e84adfa1d19f075367ee7e80d51de1f58dfd7f3af25f7caf3f"
+        },
+        {
+          "path": "textures/sn310.jpg",
+          "size": 18457,
+          "sha256": "730f7e06d52e833b7745a9dd442ba37a20e5b1e64dce2b7e53d5d684024e2b17"
+        },
+        {
+          "path": "textures/sn312.jpg",
+          "size": 15428,
+          "sha256": "d8adc78a3e04b812610e3b86155bbc58de72f518ae948150b71fc8b3c985e494"
+        },
+        {
+          "path": "textures/sn313.jpg",
+          "size": 15637,
+          "sha256": "61f7a9bccdb83cf5ffe3939f13c927d15886969d85327d556b2b480b7722e03f"
+        },
+        {
+          "path": "textures/sn314.jpg",
+          "size": 17120,
+          "sha256": "df03ab5555982fb9c2216f73ea91cc441317bd6796cfacb87df68ccdadd1b850"
+        },
+        {
+          "path": "textures/sn316.jpg",
+          "size": 17504,
+          "sha256": "96a273565f3e56397f45a7fee0de89a51de236514705161864abc48e6de0643d"
+        },
+        {
+          "path": "textures/sn317.jpg",
+          "size": 17493,
+          "sha256": "0b2786d8070b3062aaa775714fb4a4c7aff352474e1b5a0f0a5f9035d7486f9e"
+        },
+        {
+          "path": "textures/sn318.jpg",
+          "size": 8295,
+          "sha256": "d57cf426b93fd1254bf5723cfda5a73444df05f4679f3c1f8c65ce3fd7886328"
+        },
+        {
+          "path": "textures/sn319.jpg",
+          "size": 8813,
+          "sha256": "91deb3b3754e0a6839abb4d78e9951561059039aeb461cd075bb30e9c45263c5"
+        },
+        {
+          "path": "textures/sn320.jpg",
+          "size": 41392,
+          "sha256": "8f6618fc28bbd9708b574cbd01fe173264c619a6a18961fc60635a55dd6c5bc9"
+        },
+        {
+          "path": "textures/sn321.jpg",
+          "size": 38173,
+          "sha256": "a3f3093696a499610c42a57e02215bd7a37405bf738565fb29bf8289d62312c2"
+        },
+        {
+          "path": "textures/sn322.jpg",
+          "size": 6209,
+          "sha256": "4cf5cca91d25e5cb72311458ce4ba8d60ac493ac14a5d33f95787174bc4f50e7"
+        },
+        {
+          "path": "textures/sn323.jpg",
+          "size": 44692,
+          "sha256": "13ab258bf49b03e3778f6b33ee126c0ab23a69fc881c750a09de08adc9a988d7"
+        },
+        {
+          "path": "textures/sn333.jpg",
+          "size": 15889,
+          "sha256": "c14b9d83cc95d2074f4738b07518b32f66c371a0f1f338fe797bc58440cf0077"
+        },
+        {
+          "path": "textures/sn34e4.jpg",
+          "size": 19700,
+          "sha256": "a5398a1345efd18c85b6493df548f5fee9a9741643263b36400cc48052c3531f"
+        },
+        {
+          "path": "textures/sn34e6.jpg",
+          "size": 26276,
+          "sha256": "ea78d4ad997fa53d3cdcc3d593203024a24ccbee31814f25c54ab8e319a2121f"
+        },
+        {
+          "path": "textures/sn34e7.jpg",
+          "size": 13674,
+          "sha256": "f0fa652113ef3d2b75ff0799e4e18465f4f5237be8e6bb99dfe4a826bda1e6c3"
+        },
+        {
+          "path": "textures/sn34e8.jpg",
+          "size": 4297,
+          "sha256": "ca252fd7044732cf198bc2c93108857ec16a03a742ccc249713c08402810c671"
+        },
+        {
+          "path": "textures/sn3door.jpg",
+          "size": 7834,
+          "sha256": "82ab1b9b3eb6c0fdb1148e3c4b6e11339b7949a14b6ef6561a18d85b3d13cb3b"
+        },
+        {
+          "path": "textures/sn3door2.jpg",
+          "size": 10439,
+          "sha256": "8f6a75d0fa40bc5a362e825302cfe712095521f20e3271fd84a9d39662df63d2"
+        },
+        {
+          "path": "textures/sn3ewd1.jpg",
+          "size": 20109,
+          "sha256": "f61b725ed88a784b04769324e69799a709552711f1a81f06f2d9f92c4498cce6"
+        },
+        {
+          "path": "textures/sn3ewd3.jpg",
+          "size": 19080,
+          "sha256": "da9373100dab5c9a1acfe14ae327a24f17737e7dfe0ab6f2e96e773ba07646b9"
+        },
+        {
+          "path": "textures/sn3rbb1.jpg",
+          "size": 15728,
+          "sha256": "6bd7ab8aea63421dd6577c271c6a872cee629242b9c1189157fab80084a7aa17"
+        },
+        {
+          "path": "textures/sn3rcb1.jpg",
+          "size": 14958,
+          "sha256": "4f19c8227548fba37711c59daa4544a6e2d84d009e7c2171d1a3101122af7ef6"
+        },
+        {
+          "path": "textures/sn3rcb2.jpg",
+          "size": 13262,
+          "sha256": "da9003ab8b956ca0b4366ba276f09c38b4449ed1d6b0adc9465c042fac88d71a"
+        },
+        {
+          "path": "textures/sn3rw1.jpg",
+          "size": 13224,
+          "sha256": "8307d84a4a55e70f35ef70f5e0ebf4e20d7213192795c7756e0fc715b033bf98"
+        },
+        {
+          "path": "textures/sn3rw2.jpg",
+          "size": 13091,
+          "sha256": "b4802e09b41768081e138f4331a4941106b700123800e2edfa7982cde39bb6fd"
+        },
+        {
+          "path": "textures/sn3rw3.jpg",
+          "size": 23052,
+          "sha256": "41d3b08799fe96629f0d912af18b63705f7349c495ef835d65f48e1d2a4fdb2c"
+        },
+        {
+          "path": "textures/sn3rwd4.jpg",
+          "size": 5983,
+          "sha256": "6417529a968f38f415f45c69c41d933903836ec71ac7f4713c4ecd4a78caf81b"
+        },
+        {
+          "path": "textures/sn3sky.jpg",
+          "size": 15788,
+          "sha256": "e6173a6d07be3c3ec0b74338472426fba6184f492f6c46c21f9c22c10b7138a5"
+        },
+        {
+          "path": "textures/sn3tr.jpg",
+          "size": 9247,
+          "sha256": "7479120bbf8b8e6143a3cd082902743a37a690569bdac3de7f90e212b6e5d2b4"
+        },
+        {
+          "path": "textures/sn3tr4.jpg",
+          "size": 8924,
+          "sha256": "5950dfb21bdc093f86f21175b31ebdfe2b97f93a47fa9da88224111ed66e63ae"
         }
       ],
-      "bytes": 34647580,
+      "bytes": 35774142,
       "lighting": "sn03",
       "status": "converted",
       "story": {
@@ -7513,9 +7873,229 @@
           "path": "Level/npc04_07.pst",
           "size": 530,
           "sha256": "5ab93201cd4757453c199fb082fe114962b1e969415a01b19186309458211f27"
+        },
+        {
+          "path": "textures/asn0437.jpg",
+          "size": 2026,
+          "sha256": "c3d3fdbe2ef29742b03710b0ba7cbfde515615e5d3b3a08f0ebb6134ad79044c"
+        },
+        {
+          "path": "textures/b1gsc08.jpg",
+          "size": 4980,
+          "sha256": "f4d98346782a386c3bdf1875f39761767f634a6f7d0888428695266c6631bf8f"
+        },
+        {
+          "path": "textures/l1w01.jpg",
+          "size": 13647,
+          "sha256": "c8db77f4960cea554134e6ed89276899cb3eefa6ddfed5475fb75775e3a89975"
+        },
+        {
+          "path": "textures/lho01.jpg",
+          "size": 15219,
+          "sha256": "22bb696f53f0e37c3e4e5d50556add0fb7fc77a57511e510f94f41427ef27d95"
+        },
+        {
+          "path": "textures/lho04.jpg",
+          "size": 14420,
+          "sha256": "a7b6fe478b5b7662b0042e73a43fa398e28d8decbda46f238facdc3cbdf265aa"
+        },
+        {
+          "path": "textures/sn0401.jpg",
+          "size": 35995,
+          "sha256": "cde7aefc40c391fb4f5fcfa87202eca71c4753f437e22d239e1a754deb5b6fa5"
+        },
+        {
+          "path": "textures/sn0403.jpg",
+          "size": 4721,
+          "sha256": "56ba3a522b47eadf2fd21c602cce8cdf987e9fbcea6dccb864907c7c14a3ea28"
+        },
+        {
+          "path": "textures/sn0404.jpg",
+          "size": 4695,
+          "sha256": "6e47c7e76e187e96939ef5c90970d341ba72033b8fb6b28b60cd0349eaf0d7e2"
+        },
+        {
+          "path": "textures/sn0405.jpg",
+          "size": 5950,
+          "sha256": "e531822f540903898fa0bf89914576c9de7ec2c7a62a05d215e691c44f8570b0"
+        },
+        {
+          "path": "textures/sn0406.jpg",
+          "size": 5080,
+          "sha256": "a86af32df77de37c92563f8e2022e7f69a35c28c2ae91b8eee8bea8844916089"
+        },
+        {
+          "path": "textures/sn0407.jpg",
+          "size": 15113,
+          "sha256": "6ab71d3f91ee98e6a718b76c04f941866ea0dc5deebc47d8b7d41dd90c4c7788"
+        },
+        {
+          "path": "textures/sn0410.jpg",
+          "size": 6108,
+          "sha256": "411a964951a57a14199df766d01e312ed66d9dbea6755286a672bd4014892caf"
+        },
+        {
+          "path": "textures/sn0411.jpg",
+          "size": 3427,
+          "sha256": "9fcdb224cd9e931bc65d3089d527526bf521166e8a4ba05bea81b0db98e09235"
+        },
+        {
+          "path": "textures/sn0412.jpg",
+          "size": 11557,
+          "sha256": "d24a95393fb14d4ab69a7b6a6970fda7b4bdfeeab9c56aab312a2ed13e51ae02"
+        },
+        {
+          "path": "textures/sn0413.jpg",
+          "size": 14974,
+          "sha256": "fa6af0da4ee9cfcfbf73a29546fce40dea780079dbb05102fbf7142b5d3657b5"
+        },
+        {
+          "path": "textures/sn0414.jpg",
+          "size": 15672,
+          "sha256": "1c9177c7ab724b72e0fae47817ecea93a311a035835088705f2eba840e6c71b3"
+        },
+        {
+          "path": "textures/sn0415.jpg",
+          "size": 17827,
+          "sha256": "2e8e4b9785de1bfc02406f1f3f4ef9d21ee979de34418740418add5f21dcdd72"
+        },
+        {
+          "path": "textures/sn0416.jpg",
+          "size": 2132,
+          "sha256": "14006ddbdf3606baacd88a3fd134c8174f2cff2efc36fbf50745f7f195d3c4c7"
+        },
+        {
+          "path": "textures/sn0417.jpg",
+          "size": 16742,
+          "sha256": "b83332c92781517ddb38d04d417aa034fa4ae2f3ccabfea3e35f8cc08b486f0c"
+        },
+        {
+          "path": "textures/sn0418.jpg",
+          "size": 3712,
+          "sha256": "a1cbe0dae97b51f1d587b6a706f3e9de9c83122a3ad944aec6ca22660a911dd8"
+        },
+        {
+          "path": "textures/sn0419.jpg",
+          "size": 4140,
+          "sha256": "336cd858910454b28b2d9d1fe242ab563d3097b8794f74e338081b7a49e07e25"
+        },
+        {
+          "path": "textures/sn0420.jpg",
+          "size": 18387,
+          "sha256": "283434028ca424c8fc5cb3a3e6fcc616f86bf305e02f5427a387bce27baea07f"
+        },
+        {
+          "path": "textures/sn0421.jpg",
+          "size": 15527,
+          "sha256": "26277e17c591a2498e5106281b50a767ed45e6600f4e16610934297d34247c6f"
+        },
+        {
+          "path": "textures/sn0422.jpg",
+          "size": 17683,
+          "sha256": "e8c7de302402100392452c985c27fe9819fd1105817de4480497e44b28e75c74"
+        },
+        {
+          "path": "textures/sn0423.jpg",
+          "size": 17390,
+          "sha256": "9fdea79ca666003ce795bf456c94564d27c9a64a2423d963078d30eadf97d48f"
+        },
+        {
+          "path": "textures/sn0425.jpg",
+          "size": 5222,
+          "sha256": "b043b7d644304a12de87dc8c718dbed4da86ed2bb374be339233ed587e3e9b47"
+        },
+        {
+          "path": "textures/sn0426.jpg",
+          "size": 18276,
+          "sha256": "ce23092acd3446377eb844f5770f45dfaf8e44f292ed2d80564f5419c93faea7"
+        },
+        {
+          "path": "textures/sn0427.jpg",
+          "size": 17450,
+          "sha256": "42e13ee3fc49a4dfa5f61e858b68ae7dfbaa141eb8343127ef2c4d61ac107fd3"
+        },
+        {
+          "path": "textures/sn0428.jpg",
+          "size": 16844,
+          "sha256": "226c322b35aaeebd610d69d3cf626b7e4c1e12527e275d0f9799be67901ce4fa"
+        },
+        {
+          "path": "textures/sn0429.jpg",
+          "size": 17106,
+          "sha256": "523ccd145c43e3b92301ca85b52a014a3f581d665f702cdcf2803b56154f233f"
+        },
+        {
+          "path": "textures/sn0430.jpg",
+          "size": 30860,
+          "sha256": "d3089bad18d29f97a3dd452d92512cc0b37f5f7d064b4c215776de155f1bb1e3"
+        },
+        {
+          "path": "textures/sn0431.jpg",
+          "size": 5921,
+          "sha256": "212e6830e759169b51b1ee47933a823e7529625163e39ace3a31f400fa348a89"
+        },
+        {
+          "path": "textures/sn0432.jpg",
+          "size": 14994,
+          "sha256": "685851bd7dbc83f4d88b980be5df7455d7b9ba56efff0d394149e8a0413237e3"
+        },
+        {
+          "path": "textures/sn0433.jpg",
+          "size": 35869,
+          "sha256": "e13f920920696aef88f7b44088f053894c571b2e11d1b687e86134eea0d64ca9"
+        },
+        {
+          "path": "textures/sn0434.jpg",
+          "size": 12185,
+          "sha256": "fc5af1e572ad829ba041402652c722e496a8d356511717f03a61f0f704db9c39"
+        },
+        {
+          "path": "textures/sn0435.jpg",
+          "size": 20303,
+          "sha256": "4be93813387311beb9f272a7da4ea185c66b3a9e65d6bed8d10acdd4a97e59d5"
+        },
+        {
+          "path": "textures/sn0438.jpg",
+          "size": 35072,
+          "sha256": "49c18b02dc624b2a3580775b073e80ee5de2eea84677a308123796f392465240"
+        },
+        {
+          "path": "textures/sn0439.jpg",
+          "size": 4453,
+          "sha256": "0b2ece9c4377ad7e6ccea76e67b932d5a47b34f504ddf03fbecacd1f1c870380"
+        },
+        {
+          "path": "textures/sn0440.jpg",
+          "size": 4058,
+          "sha256": "4e2c19bc17fef89ae1b68e86498340ba6979704982ae8648b8b2621a832876d6"
+        },
+        {
+          "path": "textures/sn0441.jpg",
+          "size": 16806,
+          "sha256": "d44b943548e4c41ee25c1ad7857684609da42a1076f7c0e39171e10c7fd0bcc2"
+        },
+        {
+          "path": "textures/sn0442.jpg",
+          "size": 15035,
+          "sha256": "dc7bbe549ea21a163512a475147e9b8f7b4c13ac8833f1835f97a3e901190706"
+        },
+        {
+          "path": "textures/sn0443.jpg",
+          "size": 18971,
+          "sha256": "840b23b6f9508bc7c32f5e632b1b56f32d29acf4c6ad3089d8881f8138cbae47"
+        },
+        {
+          "path": "textures/sn0445.jpg",
+          "size": 10189,
+          "sha256": "189cb010227b34d9f1584b645786f349c1ec6a590c252d7c0a4b8b9747407868"
+        },
+        {
+          "path": "textures/sn4sky.jpg",
+          "size": 24025,
+          "sha256": "31258f6c91399cb7817f8f843efb1ef667618a6129b01d5d21a8a6a03889d354"
         }
       ],
-      "bytes": 24119661,
+      "bytes": 24730424,
       "lighting": "sn04",
       "status": "converted",
       "story": {
@@ -11582,9 +12162,209 @@
           "path": "Level/npc05_09.pst",
           "size": 511,
           "sha256": "ec63d35df3dd3ecd661a110f1d30b3fa33c21c68cad7ce40a5ec9f8f9a74123d"
+        },
+        {
+          "path": "textures/103.jpg",
+          "size": 7822,
+          "sha256": "be8992bad418233fd6bf33185478b4bd0fe18175ecc4653e8af181e92bea11d5"
+        },
+        {
+          "path": "textures/1rwd01.jpg",
+          "size": 42678,
+          "sha256": "b0b1a61f106161de538713483a5c434e09f37697be9be19ac7ab08d3b3ad7653"
+        },
+        {
+          "path": "textures/303w27.jpg",
+          "size": 29193,
+          "sha256": "60c8bd68931318cd3637b5712d350501b4ec07afa3a3201815927ca8314af9a4"
+        },
+        {
+          "path": "textures/4.jpg",
+          "size": 29170,
+          "sha256": "2942bf50639451b151a72a1ea546c33b9cf268cbb3599f58bcb894a46510196b"
+        },
+        {
+          "path": "textures/amed1wu.jpg",
+          "size": 5180,
+          "sha256": "e44c131909c242743a84b768fe9721a5254b7a5e5b3f8ea2bbd5227ff7901711"
+        },
+        {
+          "path": "textures/kmn05r2.jpg",
+          "size": 178520,
+          "sha256": "844c1d048065fa50ea73f845acae79f3b72b0605adc9e93096ee96b5d121f721"
+        },
+        {
+          "path": "textures/kmsn03t01.jpg",
+          "size": 62225,
+          "sha256": "af45ade84ac9f007df1d554c48ee5ec39a0ab721ec12531fef84a84488cfbf85"
+        },
+        {
+          "path": "textures/kmtree01.jpg",
+          "size": 106143,
+          "sha256": "320ba1a06bad2e85da9daf4d97e76821478c7316c192b67800cd4c84f57039d5"
+        },
+        {
+          "path": "textures/light.jpg",
+          "size": 4173,
+          "sha256": "0e0b47c8ccc30b6eee05d931bf65bf41db16383cb9776e2bb5883d2b7f3447d4"
+        },
+        {
+          "path": "textures/s1-g.jpg",
+          "size": 8056,
+          "sha256": "d15546c3c5df34ce63c20193de3458eb45c514b29c0e47ca7cc7e551f25c516d"
+        },
+        {
+          "path": "textures/s1.jpg",
+          "size": 9006,
+          "sha256": "32d2668db8d9aa4cc9453292b3865ad788810cf259316eda812f776cee452ec2"
+        },
+        {
+          "path": "textures/s2-g.jpg",
+          "size": 5954,
+          "sha256": "e5e526feb23f54492063ae5736b5125484e833d3446760e1059201b69669e0d8"
+        },
+        {
+          "path": "textures/s3-g.jpg",
+          "size": 7654,
+          "sha256": "78ab29cb39bcaf716dff47afa2df9ea29e574ce21b9d8fe67aca9e0605486d24"
+        },
+        {
+          "path": "textures/sn052.jpg",
+          "size": 15388,
+          "sha256": "f95b007c016f104dcfa703476b40cb9fa837ae5d7afd85826362e8f5edb4bad2"
+        },
+        {
+          "path": "textures/sn05d.jpg",
+          "size": 44172,
+          "sha256": "88f937fe953179f663e57036848af95a490ca7bcf1f599b7b56d64aa790f0802"
+        },
+        {
+          "path": "textures/sn05dor.jpg",
+          "size": 15646,
+          "sha256": "6297d7c4722dfb76de5b60eaa68113c853926a0578067c4b36568079e51b2028"
+        },
+        {
+          "path": "textures/sn05g.jpg",
+          "size": 28570,
+          "sha256": "b10bfa348bea081112c983f5be232502ef3dec87846770b556a192784996a889"
+        },
+        {
+          "path": "textures/sn05rf.jpg",
+          "size": 33655,
+          "sha256": "dadae51d604ef3ca456571874029be08076c59988c29c136af94a95ca4592b0d"
+        },
+        {
+          "path": "textures/sn05rf2.jpg",
+          "size": 27215,
+          "sha256": "09cd2eca7adac54c8276df430b8ee46a99dd16643ece5832ff7eb7bd05f1e289"
+        },
+        {
+          "path": "textures/sn05rfc.jpg",
+          "size": 10623,
+          "sha256": "7b722756e2be961e3cc0eb36167a8dadeb7f18d73430de368e62d7bbd6391c09"
+        },
+        {
+          "path": "textures/sn05roof.jpg",
+          "size": 34229,
+          "sha256": "9c1fd8e16e22a36fb0e128674fa8e0fb6581e0f17042d8904033a1a6f5b2e506"
+        },
+        {
+          "path": "textures/sn05s1.jpg",
+          "size": 10563,
+          "sha256": "98dd5d39f055bf1789c65dbcf1a94f92e75e67a0d4a01dbcdb737e785c956818"
+        },
+        {
+          "path": "textures/sn05s2.jpg",
+          "size": 7934,
+          "sha256": "e832d234cead9ab33d0de595085b21a61f496f0472cf64e6ab609c07672fd1f2"
+        },
+        {
+          "path": "textures/sn05s3.jpg",
+          "size": 11414,
+          "sha256": "c5c688a8e1925a0a240ead83ad0d06873a7a2947ccaa9008eb962ef5bc5b5047"
+        },
+        {
+          "path": "textures/sn05sky.jpg",
+          "size": 9513,
+          "sha256": "4b070f08077c2a35586ac25de0ffdf2075e2dc594170c308841e46e198462d09"
+        },
+        {
+          "path": "textures/sn05sky1.jpg",
+          "size": 9677,
+          "sha256": "718dacc42332bd576ce3764aca226767993c115b2450e65c611a37782ed64463"
+        },
+        {
+          "path": "textures/sn05t.jpg",
+          "size": 12949,
+          "sha256": "f20294cc31ce2be3f8d6c328652b4d4985d3984bbfb64df11b374cb7638306ba"
+        },
+        {
+          "path": "textures/sn05wa2.jpg",
+          "size": 14926,
+          "sha256": "1d10cc005a3cfea201c8809551409b6aa2ef4336962070bb968297c954460b84"
+        },
+        {
+          "path": "textures/sn05wal1.jpg",
+          "size": 11607,
+          "sha256": "616bafa58ee6d03389b7cb99be165b16434c6a0eaf8acfb2526e401e8c4a0b71"
+        },
+        {
+          "path": "textures/sn05wal3.jpg",
+          "size": 88214,
+          "sha256": "4b8e8a4b71f3c912be72d1f8ac3b2ff9b15ea33b4f82a550c1604a2f122ab88c"
+        },
+        {
+          "path": "textures/sn05wal4.jpg",
+          "size": 18803,
+          "sha256": "8a937922100151e304ee9f9b93b2e35e145964bf1126322ea7f76d7a993aedf1"
+        },
+        {
+          "path": "textures/sn05y.jpg",
+          "size": 21846,
+          "sha256": "c2799ca9adb36fb5c20bdb73af36a4ed8d68c99c53adafd2470c5427e3894f74"
+        },
+        {
+          "path": "textures/sn05z.jpg",
+          "size": 5586,
+          "sha256": "327cf30c547e1456db2d605d13f5cba9c6940e447b92b6ed34145bb9ae48168d"
+        },
+        {
+          "path": "textures/sn05zc.jpg",
+          "size": 31893,
+          "sha256": "333f21704a902565eb6727549562b571a08730c79fc54c21ab4b0b47299fdb4b"
+        },
+        {
+          "path": "textures/sn05zu.jpg",
+          "size": 12570,
+          "sha256": "d5a2a0b748be3043ada17cde14055e7cb2652ba8f16dd5c4b210f4a3d7bd4ef6"
+        },
+        {
+          "path": "textures/sn3tr4.jpg",
+          "size": 21045,
+          "sha256": "882b29f6ca6dbe98600490aca471eb4be595d9b77199af1a56c46837948c4e26"
+        },
+        {
+          "path": "textures/sn5door.jpg",
+          "size": 28374,
+          "sha256": "064123b1f127a39b8e81f16950cb1263cca7ffe55005826e2f8a47ae9bda7d3b"
+        },
+        {
+          "path": "textures/sn5door1.jpg",
+          "size": 24495,
+          "sha256": "04277483ecb1bcd488f6d82c8c0a49ee63eedf775e39c916014093a6f043f136"
+        },
+        {
+          "path": "textures/sn5roof.jpg",
+          "size": 23240,
+          "sha256": "25e55e29fbc05492c120633eeda0fee8f1440f500e19d9ccb1f88a8da019e573"
+        },
+        {
+          "path": "textures/snw.jpg",
+          "size": 9323,
+          "sha256": "a0864f372e3fac0f5a848017193962b1625652226fed0374c0ed5161c0a813cc"
         }
       ],
-      "bytes": 21747966,
+      "bytes": 22827210,
       "lighting": "sn05",
       "status": "converted",
       "story": {
@@ -16372,9 +17152,99 @@
           "path": "Level/npc09_02.pst",
           "size": 493,
           "sha256": "bcbe62194a23dbd83d01dc68a12f6b030d1cf26652af8e669e89faf8afd193d6"
+        },
+        {
+          "path": "textures/km901.jpg",
+          "size": 26877,
+          "sha256": "84c738e738e6410e318beb597286e8009bc1086a0a9cbdd9adb8b29813b85507"
+        },
+        {
+          "path": "textures/nay0100.ifl",
+          "size": 195,
+          "sha256": "c0597f9359137762cf23252d7a8e1098ed2fd5cad859e4b0db33917953518353"
+        },
+        {
+          "path": "textures/sn902.jpg",
+          "size": 22636,
+          "sha256": "5adea3b2dad15c93f9880deb7a841cbf9d00313901b07c18c45972c9bae79b2a"
+        },
+        {
+          "path": "textures/sn903.jpg",
+          "size": 82107,
+          "sha256": "f30bdbf902d191dc1ed2cfdf21af234194edf51a1d23df5f8de6c76ac074e83e"
+        },
+        {
+          "path": "textures/sn904.jpg",
+          "size": 92527,
+          "sha256": "8b849b5c8632cc9b25f7a96783d24fafaa4ab689f89db12681f5121729863a2f"
+        },
+        {
+          "path": "textures/sn905.jpg",
+          "size": 33710,
+          "sha256": "dc2e7f97ccd346b95ed7f2771c26caa4a2ffc554228952bc9fd186ac6cbf0dae"
+        },
+        {
+          "path": "textures/sn906.jpg",
+          "size": 9945,
+          "sha256": "7bfc0c084e4fdcad3c6945fa9ec8e39835ed9f215e32a201a370c238138a3658"
+        },
+        {
+          "path": "textures/sn907.jpg",
+          "size": 2333,
+          "sha256": "ab6f12d24394ea97abb7f6c719784eb1a435cdba612ae5fa55a1f30ba0f3d7d9"
+        },
+        {
+          "path": "textures/sn910.jpg",
+          "size": 8306,
+          "sha256": "00967bba08a19214616b4f8611b8fefedf76865e08ff0087c31890f1709e2850"
+        },
+        {
+          "path": "textures/sn911.jpg",
+          "size": 25514,
+          "sha256": "9f64aa2f9a96f64cd9aab92906212e97aba9e28d6cca4a262cbd53ee2aa607e7"
+        },
+        {
+          "path": "textures/sn913.jpg",
+          "size": 4848,
+          "sha256": "eba5c514970d062b72dc444776f50073dec3346748adad618a394a8c22654bce"
+        },
+        {
+          "path": "textures/sn914.jpg",
+          "size": 10073,
+          "sha256": "3852a384d7b3c0bd6805af6b90d0b1ddde8b6855d684988f1180b91ec399cb62"
+        },
+        {
+          "path": "textures/sn915.jpg",
+          "size": 7606,
+          "sha256": "3e97dbf18e9ef91ccf9466b29052c266ce9d5455c48655cda9391a07f16e2450"
+        },
+        {
+          "path": "textures/sn916.jpg",
+          "size": 17497,
+          "sha256": "516039a8816489de7d79e8fb668dceb80f8bba7defafae8f6398649d64cc3e94"
+        },
+        {
+          "path": "textures/sn917.jpg",
+          "size": 27675,
+          "sha256": "79011f452f180d11dc1e276fd8b89887ffbf5897984fccc62e223c83846e0079"
+        },
+        {
+          "path": "textures/sn918.jpg",
+          "size": 826,
+          "sha256": "dd4742beba7252ab25771754652cd48651ad0839a413a23c87f60aa1229b90be"
+        },
+        {
+          "path": "textures/sn919.jpg",
+          "size": 26219,
+          "sha256": "466b74c74dd51907432606cc668467cb9b15fd229adad1072e39b8a8f206a5b3"
+        },
+        {
+          "path": "textures/sn930.jpg",
+          "size": 16128,
+          "sha256": "0030fcb0b34bc6be83e2ce6eccad045bfd67e9912e4b0563a325b612b54c99e6"
         }
       ],
-      "bytes": 1675559,
+      "bytes": 2090581,
       "lighting": "sn09",
       "status": "converted",
       "story": {
@@ -18903,9 +19773,94 @@
           "path": "Level/npc10_05.pst",
           "size": 513,
           "sha256": "27d506189c5812ee78621df600a1ce27a5caa11ead9415567c6cc05e23dc8eae"
+        },
+        {
+          "path": "textures/asn1008.bmp",
+          "size": 49208,
+          "sha256": "4cbb163e2eb6e0db4422917cda3566038c6b7d6a66ef9320c781ea606e718e73"
+        },
+        {
+          "path": "textures/asn14026.jpg",
+          "size": 12601,
+          "sha256": "b3fe096ef7478d708493c477958c0058080d8f4e62b79fab87acbaf8bc76af06"
+        },
+        {
+          "path": "textures/ksn10.bmp",
+          "size": 66612,
+          "sha256": "46d7025e8cf334adaa6590ffb391de412fc4885a57ec197887cfd3dc4ddaa81e"
+        },
+        {
+          "path": "textures/ksn10b.bmp",
+          "size": 263224,
+          "sha256": "55fc9b0d8941b341a81d9537ab8a4b111ac4a757143f68f1ed406711d02ec91f"
+        },
+        {
+          "path": "textures/ksn10c.bmp",
+          "size": 66616,
+          "sha256": "9166e7141539639662ce9caba8bae7c7a5dcc9643ca7b977e39e9524d8c2d6f4"
+        },
+        {
+          "path": "textures/sn1007.jpg",
+          "size": 18484,
+          "sha256": "6f18211dafcd8f4a7f65da354b8e1cc0d7cae33876bedbd95d48a543e60b4eaf"
+        },
+        {
+          "path": "textures/sn1009.jpg",
+          "size": 21928,
+          "sha256": "db69a00f5633430b1a0dceed0472426f3232088c1dcf834961e03189031c4598"
+        },
+        {
+          "path": "textures/sn1011.jpg",
+          "size": 17709,
+          "sha256": "90b3ca33ef2ae5845dc8698f939c21e63c52f1f90cdd54f09baf2673f91242ba"
+        },
+        {
+          "path": "textures/sn1012.jpg",
+          "size": 23955,
+          "sha256": "1729575ded7a8e5ef970fa63bfed75825f2ec0ed7328e92fa8b47a8502443925"
+        },
+        {
+          "path": "textures/sn1016.jpg",
+          "size": 37301,
+          "sha256": "9853075eadf86da410a840deda0d79066c403ab8e071825839cb65cd3b791409"
+        },
+        {
+          "path": "textures/sn1020.jpg",
+          "size": 11419,
+          "sha256": "2af44c5d22c844cea60041b2a497e071bce3cce3803fcec0b2c142eed6b51de0"
+        },
+        {
+          "path": "textures/sn1025.jpg",
+          "size": 46932,
+          "sha256": "cb3da8ce3920f6c91a1584e00550a94df1b036271c9daf288bb98c414be53a73"
+        },
+        {
+          "path": "textures/sn1027.jpg",
+          "size": 52090,
+          "sha256": "c5cae5574ebcff96d79ecee3e6908e28e5c30c6f04cbda864b0786440b5da091"
+        },
+        {
+          "path": "textures/sn1028.jpg",
+          "size": 46810,
+          "sha256": "d57a2e68b4b004c57d9d12887703cfaf8a79f6ae546ae6be387b40ff58573c23"
+        },
+        {
+          "path": "textures/sn1029.jpg",
+          "size": 38023,
+          "sha256": "7db184a6bddc52890fd939672eb5693d0971a08fde6eb5e7d31bd614bdb43721"
+        },
+        {
+          "path": "textures/sn10f00.ifl",
+          "size": 182,
+          "sha256": "3d8be2e26e17ed889854cbe23a1ba5f19dd50f42f4054f1212c351cec02ee59a"
+        },
+        {
+          "path": "textures/sn10s00.ifl",
+          "size": 156,
+          "sha256": "8f8e638ed9466d5e6c105f02a634d6bc894dc1d6d0a50449766ff217548e794e"
         }
       ],
-      "bytes": 10419515,
+      "bytes": 11192765,
       "lighting": "sn10",
       "status": "converted",
       "story": {
@@ -21706,9 +22661,234 @@
           "path": "Level/npc13_08.pst",
           "size": 500,
           "sha256": "0f303e5ddc6f39015f62ef62536beb8f38f22e0857ee2e2954f3638d3589f9ec"
+        },
+        {
+          "path": "textures/am2sky1.jpg",
+          "size": 6183,
+          "sha256": "b94537fcaf293f4d0c60e4fa22d9488f616429057d0dd442329960df56cbef8c"
+        },
+        {
+          "path": "textures/aree02.jpg",
+          "size": 13299,
+          "sha256": "eecd186da4cd9459be70f156ede40c98f2109c63f8d0af623b40dd777de1a353"
+        },
+        {
+          "path": "textures/deco3.jpg",
+          "size": 12402,
+          "sha256": "097153e55a0fa4e78e0c9a567f750c1ece4152e1860e75d4902ed2e77a8c2adb"
+        },
+        {
+          "path": "textures/deco4.jpg",
+          "size": 19050,
+          "sha256": "cceaeff41492fa874f5f667071a7f8afea79ac1b03b42c9a571a8d3f70cfa27b"
+        },
+        {
+          "path": "textures/f14o04.jpg",
+          "size": 3812,
+          "sha256": "81d8592aafbdfbab2fc24af82e9d974a476ad5e84f1870346b1f968064539cd7"
+        },
+        {
+          "path": "textures/s2.jpg",
+          "size": 13899,
+          "sha256": "882477de55a548d18421e8698cb9cbf5833cbccfae432916508900894c7b8301"
+        },
+        {
+          "path": "textures/shd1.jpg",
+          "size": 9324,
+          "sha256": "d00bad9d02976a6faf7878551b86e1da68a3e71b37a2a526c390076e9fdb98a9"
+        },
+        {
+          "path": "textures/shd2.jpg",
+          "size": 9557,
+          "sha256": "a3a276fd337c01ec5cbd8bdd406a1780b7bfb38c21686d26278cd68ee4240d8d"
+        },
+        {
+          "path": "textures/shd3.jpg",
+          "size": 9112,
+          "sha256": "b48b08d433378028cb4a801562b221054ef5741294eac17b0c0d2be384fbd76e"
+        },
+        {
+          "path": "textures/shd4.jpg",
+          "size": 4751,
+          "sha256": "697dbc691645648c69bdce40de11b638fc9b9eee453b25e946f6ae353898284b"
+        },
+        {
+          "path": "textures/shd5.jpg",
+          "size": 3567,
+          "sha256": "8cf6b168e45413983e46ed24de3f1dae14e68a499ca1b0e18c69133eea0dfa8b"
+        },
+        {
+          "path": "textures/shd6.jpg",
+          "size": 3923,
+          "sha256": "6363c8a3e18350509e1566d9aeab0158c6fdc50bc90027ad19d5838350ecdd7d"
+        },
+        {
+          "path": "textures/shd7.jpg",
+          "size": 3240,
+          "sha256": "aaf5822a6924b4bec477ff4863973d0169ab73f40cf22e03ee61e7df87511a3a"
+        },
+        {
+          "path": "textures/shdin.jpg",
+          "size": 3307,
+          "sha256": "6d7344553d470ccb2e72a504e8b72b2b4a821893f10a52691373f78a19ac4bb6"
+        },
+        {
+          "path": "textures/sky1.bmp",
+          "size": 196662,
+          "sha256": "668c5c15c2c453c2eef7a2c66b8c5cdb51c9efa047a4359fe95fe7bdaf6875cd"
+        },
+        {
+          "path": "textures/sky2.bmp",
+          "size": 196662,
+          "sha256": "ab74556b9638e8f28623280c5bb862f7e727c89703c667616fb245edaa0fda0f"
+        },
+        {
+          "path": "textures/sky3.bmp",
+          "size": 196662,
+          "sha256": "87e995cf7420f1bfab40190f2e0bbcc125cc558410f2623c6bc3a47aad649b47"
+        },
+        {
+          "path": "textures/sn13h01.jpg",
+          "size": 26351,
+          "sha256": "ef088236785438904ff19a12adec5467da4e80f89417563ed3ceabacd7cbb68b"
+        },
+        {
+          "path": "textures/sn13h02.jpg",
+          "size": 13863,
+          "sha256": "e8a4d976bf401d785e136124060ff2a0cf1b948a44bd933aee811e7dc4a2dd87"
+        },
+        {
+          "path": "textures/sn13h03.jpg",
+          "size": 10585,
+          "sha256": "e779234d3f436be65c3ecb76ea4876d0b00eafd2bde78daf53e0f716e698e6b5"
+        },
+        {
+          "path": "textures/sn13h04.jpg",
+          "size": 32938,
+          "sha256": "a318750158ab211422f86534931a9b240a86483540637bc52737f8709b0d26ba"
+        },
+        {
+          "path": "textures/sn13h05.jpg",
+          "size": 17409,
+          "sha256": "cfb985df621cf7b496117b5e94138d3c8c228769c03d7cebbe2500bee5218b4a"
+        },
+        {
+          "path": "textures/sn13h06.jpg",
+          "size": 15442,
+          "sha256": "2d094a9652fcaecc31d6907e633887d83f4ef52ee532653b0db86f9fbcc5e98f"
+        },
+        {
+          "path": "textures/sn13h07.jpg",
+          "size": 32110,
+          "sha256": "d78999d63a37ca043d722ff6c7499c0ad27cd5494d1f0d7c5b3ecf10d95e07ba"
+        },
+        {
+          "path": "textures/sn13h08.jpg",
+          "size": 30228,
+          "sha256": "31c67376e8da3a21b2b91abcc3cbfcd74aa592ff0396378d3be9357e15e3b3d1"
+        },
+        {
+          "path": "textures/sn13h10.jpg",
+          "size": 33799,
+          "sha256": "471dc09d2875bc3e027c55efab9e9978a977db7e45e29efa257cb4a724e6d6f9"
+        },
+        {
+          "path": "textures/sn13h14.jpg",
+          "size": 14160,
+          "sha256": "74206b142a565d91b32ecad6083c6a230c07da50d1e981327126b50953e49645"
+        },
+        {
+          "path": "textures/sn13r01.jpg",
+          "size": 217258,
+          "sha256": "2299a668ee2af2be202c84577d606b13d8dac2a7c84b3d7aea8c11ecc0da6af6"
+        },
+        {
+          "path": "textures/sn13r02.jpg",
+          "size": 18595,
+          "sha256": "ef16b5a579fec33f8823b7e8c79512af4e4387ea40c3562e5049c0a5352ab414"
+        },
+        {
+          "path": "textures/sn13r03.jpg",
+          "size": 18251,
+          "sha256": "a363e3e4be1f32c838c3982f74f029eb8efc5881169490df56889216ae9b4df3"
+        },
+        {
+          "path": "textures/sn13r04.jpg",
+          "size": 17878,
+          "sha256": "5eb325266a6c84685377a9119b9661b7c116b98512f39b88b38a5e543d62ade1"
+        },
+        {
+          "path": "textures/sn13r05.jpg",
+          "size": 38274,
+          "sha256": "df837f85544d2e3b653b72c5b998836bda835cadf8a828fc949216c393e489dc"
+        },
+        {
+          "path": "textures/sn13r06.jpg",
+          "size": 37140,
+          "sha256": "b1edb431016916220a3b508c6886029c742a2634642f23edeb7586f5855523f9"
+        },
+        {
+          "path": "textures/sn13r08.jpg",
+          "size": 149072,
+          "sha256": "c7e24ccaac3bc27f191944ef7ff6af75d0bc27f85fa86c250ae607dc03678641"
+        },
+        {
+          "path": "textures/sn13r09.jpg",
+          "size": 16970,
+          "sha256": "50211bcbee177f4b96518cf8cc3e93db33e8c0f8fa38df9b4fd613a4fbc0cb10"
+        },
+        {
+          "path": "textures/sn13r10.jpg",
+          "size": 16640,
+          "sha256": "6b5e5bd0cb8d2c8b1e38b6d4b582d8d323462f9d2e92cb4bde5d48088d815638"
+        },
+        {
+          "path": "textures/sn13r11.jpg",
+          "size": 37128,
+          "sha256": "afe37e4abe475c41c584fa918a95c7fa1439f0491acb78619213b46ac1d98fb4"
+        },
+        {
+          "path": "textures/sn13r12.jpg",
+          "size": 37135,
+          "sha256": "059d5521b19a37cc5d870eeebe48f9d49657c62b4ce1922215429359f991bc07"
+        },
+        {
+          "path": "textures/sn13r13.jpg",
+          "size": 231149,
+          "sha256": "cdda8b4b7d1afa4f03076271e720c2c6df8e609e8ac144b2c4be30d1d27b873a"
+        },
+        {
+          "path": "textures/sn13r14.jpg",
+          "size": 220940,
+          "sha256": "c319ee15f2763626b0bbf4beb05845c3495a21a0d7ef4305eb438d07dc04dcf8"
+        },
+        {
+          "path": "textures/sn13r15.jpg",
+          "size": 209534,
+          "sha256": "826ac414110b9b20ac8e27e556f6fad50561e28197a2ccd860451693200adbd8"
+        },
+        {
+          "path": "textures/sn13r16.jpg",
+          "size": 119612,
+          "sha256": "b036361fec81150a1873fe0582936db50b1ca567f0113adb094a7796bdc87cb9"
+        },
+        {
+          "path": "textures/sn13t01.jpg",
+          "size": 17323,
+          "sha256": "b73c57f56713acfa2eb68e61d7bdbd39479bf62784a3bf189b628bd302e58448"
+        },
+        {
+          "path": "textures/sn13w01.jpg",
+          "size": 10073,
+          "sha256": "9b5761974ca7eaab4e6ff4df0ce3c872a191b9f102876e021dddadca4b2374ec"
+        },
+        {
+          "path": "textures/sn13w02.jpg",
+          "size": 9896,
+          "sha256": "f415bdd1eab819f9fe0fff2024b56c5cef3604489cedd84205799dd893c5071f"
         }
       ],
-      "bytes": 30737260,
+      "bytes": 33092425,
       "lighting": "sn13",
       "status": "converted",
       "story": {
@@ -29518,9 +30698,144 @@
           "path": "Level/npc14_02.pst",
           "size": 491,
           "sha256": "8cd215dddb89991e611e3be1b0f376c66a19f71ea5361d2f016e7b1c65042f4d"
+        },
+        {
+          "path": "textures/asn14012.jpg",
+          "size": 6263,
+          "sha256": "bd815542dafabbec8f41bb63451f8e3ce91cebc4a3fe3d40f313d9cbd1f372f0"
+        },
+        {
+          "path": "textures/asn14019.jpg",
+          "size": 11654,
+          "sha256": "87dd174b541bbccc2908b8b3447209f7cf349ce3f4d2a3cb6cc4723b5b747d05"
+        },
+        {
+          "path": "textures/asn14020.jpg",
+          "size": 4375,
+          "sha256": "fd049229beaf6c81c53957c9e5abafb01908b82e37267de21890a435bb2ee99a"
+        },
+        {
+          "path": "textures/asn14022.jpg",
+          "size": 68458,
+          "sha256": "f3b03657609bb6f2e632d50d5550b4371acae4745deb62bbe2a2add82997336f"
+        },
+        {
+          "path": "textures/asn14026.jpg",
+          "size": 12601,
+          "sha256": "b3fe096ef7478d708493c477958c0058080d8f4e62b79fab87acbaf8bc76af06"
+        },
+        {
+          "path": "textures/sn14002.jpg",
+          "size": 22171,
+          "sha256": "97774342cf5df47f570516cc30843d496293df76bb518e09d3641c3f066e5de3"
+        },
+        {
+          "path": "textures/sn14003.jpg",
+          "size": 23379,
+          "sha256": "d7243ce06fee66e368f4cf6b2f2285877c611ec03e4ca2305373e8ce12fe96bd"
+        },
+        {
+          "path": "textures/sn14004.jpg",
+          "size": 19767,
+          "sha256": "a0d2fde0650fbbc8b4d6f772993e619b3049dbfa256d138ecb926bd629f2aa01"
+        },
+        {
+          "path": "textures/sn14005.jpg",
+          "size": 21440,
+          "sha256": "f13fa194f004a281d5089c169a36240cfd119846c063a6334ee472c2fc600429"
+        },
+        {
+          "path": "textures/sn14006.jpg",
+          "size": 21030,
+          "sha256": "74d9ef679d6ded59b1152b91f5fbbb3ae8068fdfcb597d1ec213a9c0c91a9659"
+        },
+        {
+          "path": "textures/sn14007.jpg",
+          "size": 21688,
+          "sha256": "8474e9881e8400fe0667f61c1b1cf03018c438c4f810518b2c902b7a26a52a01"
+        },
+        {
+          "path": "textures/sn14008.jpg",
+          "size": 20752,
+          "sha256": "c7db24d889a2b095fb45f0f6f3341c206ced324b6a39a77adc060598d6f96fd7"
+        },
+        {
+          "path": "textures/sn14009.jpg",
+          "size": 48946,
+          "sha256": "aa0100906951f976f78a247faaf4d6408ae26d474e079231e6202d91853c1892"
+        },
+        {
+          "path": "textures/sn14010.jpg",
+          "size": 44989,
+          "sha256": "3c119e2dec8e5aba926f7d84ad721cfd9b3d0d891059dd5551df46d06fcf443f"
+        },
+        {
+          "path": "textures/sn14012.jpg",
+          "size": 6263,
+          "sha256": "bd815542dafabbec8f41bb63451f8e3ce91cebc4a3fe3d40f313d9cbd1f372f0"
+        },
+        {
+          "path": "textures/sn14014.jpg",
+          "size": 20206,
+          "sha256": "4ab30d626b26373471a487645bea300f6f6aabf7f64c2d7568cb754ed2f861ba"
+        },
+        {
+          "path": "textures/sn14015.jpg",
+          "size": 22264,
+          "sha256": "06c527a1686643809e62c38932ae63768e063133ff002c467c7fce5d93de1291"
+        },
+        {
+          "path": "textures/sn14016.jpg",
+          "size": 18811,
+          "sha256": "b7f4347f9fb7d34b52567ebcac7805fcce2ed1cae53ba7fd46125d52af2df56a"
+        },
+        {
+          "path": "textures/sn14020.jpg",
+          "size": 2599,
+          "sha256": "2d71168042ff607058d04e86a135c36b4cf11125c400e1bb5f8b32e74a6f2feb"
+        },
+        {
+          "path": "textures/sn14023.jpg",
+          "size": 3370,
+          "sha256": "c8bb26038712395be372015b4a0deb977666d250cc29a0eb59983e63cca65e12"
+        },
+        {
+          "path": "textures/sn14027.jpg",
+          "size": 3044,
+          "sha256": "15445bcd5a96ef9ae6fe88dd85a44839b5ef19a0952fac70275486751f0569f5"
+        },
+        {
+          "path": "textures/sn14031.jpg",
+          "size": 39958,
+          "sha256": "533d69f240607d8ad61c96e633553ff1d7d04c734d8333e16724c09eca2b39fa"
+        },
+        {
+          "path": "textures/sn14032.jpg",
+          "size": 42896,
+          "sha256": "106c8fafc02ac009498df620a585a7175e8ee1ece12ef1dffd34bb0ea66a2ec6"
+        },
+        {
+          "path": "textures/sn14033.jpg",
+          "size": 18145,
+          "sha256": "f7d34d29c24c932068ee88c763082d0326a06759862afa35d1854cabda1322c3"
+        },
+        {
+          "path": "textures/sn14h00.ifl",
+          "size": 143,
+          "sha256": "2a4655ef43aede2788473da9aa2a046b38c2ba0cc0f1e7026043260ee4f32723"
+        },
+        {
+          "path": "textures/sn14h01.ifl",
+          "size": 143,
+          "sha256": "ccb6620d804f42a1342934814c51f2e212240d41b6aca1db20daa575f73e603e"
+        },
+        {
+          "path": "textures/sn14h02.ifl",
+          "size": 143,
+          "sha256": "73ae8773737d989eab74d00e7c005a5c5b03dfd3c93cfe361da0602e93498ca2"
         }
       ],
-      "bytes": 3017516,
+      "bytes": 3543014,
       "lighting": "sn14",
       "status": "converted",
       "story": {
@@ -31388,9 +32703,394 @@
           "path": "Level/npc15_08.pst",
           "size": 506,
           "sha256": "8b6fc9073f3c471030fb1e1307bfd911c2d17d8e170521efe2c502a4b4e82d67"
+        },
+        {
+          "path": "textures/a1505.jpg",
+          "size": 11967,
+          "sha256": "3d37b83ee4031880332c18ab2005b68aab8c814eaa7621beab49a39126ca9f6c"
+        },
+        {
+          "path": "textures/kay0100.ifl",
+          "size": 195,
+          "sha256": "467f9e1217e3e0855f823ce7f8c7f30a6f24c88e3833e1840ca30e0b1d194dec"
+        },
+        {
+          "path": "textures/km15004.jpg",
+          "size": 6960,
+          "sha256": "f259c1e90b64a5574f7ad5cd877b1718c9fd3daa2273d17e0ab2e8d67df8bdb4"
+        },
+        {
+          "path": "textures/km1507.jpg",
+          "size": 3123,
+          "sha256": "411cb9c2f83c38b218ec650dc6c72a12c4070c3002a8c08a811186e2aa4e3148"
+        },
+        {
+          "path": "textures/km1596.jpg",
+          "size": 1567,
+          "sha256": "0528652b8b67cfc0094161daf9a134ef0d43d196b6ee89c94eee5f529a06789b"
+        },
+        {
+          "path": "textures/sn1501.jpg",
+          "size": 24586,
+          "sha256": "69abb7ca45bbc9b65db6a8f498adf1341ef736fade89fe4b55f8bae53e204045"
+        },
+        {
+          "path": "textures/sn1503.jpg",
+          "size": 18988,
+          "sha256": "66dfe80339736b625dff366a9582c60ccdfe3faaf154b65d3fe3032f89f8a115"
+        },
+        {
+          "path": "textures/sn1504.jpg",
+          "size": 18106,
+          "sha256": "b98b853fb75fe4030a14db5ee16ef84264c1611abc0c66d9d0f1700ccd94077e"
+        },
+        {
+          "path": "textures/sn1505.jpg",
+          "size": 19824,
+          "sha256": "0328523a9f05936b19e3649757b4ad7a8160bcd48ee0722936d874d2b791a797"
+        },
+        {
+          "path": "textures/sn1506.jpg",
+          "size": 3948,
+          "sha256": "c2198e226bd6282221fd731e233d3e453334f9e4b13ded8a5b11645bd8a305bc"
+        },
+        {
+          "path": "textures/sn1507.jpg",
+          "size": 17703,
+          "sha256": "4f1411c9591acfaf71ad39c5ade43e371a5dd9ad1084013ca79c9be8f245c382"
+        },
+        {
+          "path": "textures/sn1508.jpg",
+          "size": 15355,
+          "sha256": "b8cb56b44b7e85e1f3de1dce5fd999d3ea47bcbd3f80df7fb721ca781b036006"
+        },
+        {
+          "path": "textures/sn1510.jpg",
+          "size": 16621,
+          "sha256": "b91961f56041f160af880a152879f0886c6b795587f2151764048b736c090c37"
+        },
+        {
+          "path": "textures/sn1511.jpg",
+          "size": 19545,
+          "sha256": "5c636f8583f2beb06b1e34e52376ba45126d55fe772006d5b2a030c690024876"
+        },
+        {
+          "path": "textures/sn1513.jpg",
+          "size": 16725,
+          "sha256": "0041750d908b8fd3b84f5ebf7862385dd082d9228813798e323b72fd436d8a52"
+        },
+        {
+          "path": "textures/sn1514.jpg",
+          "size": 10432,
+          "sha256": "9e6bbc549ed52f7d6e9896bbb4f5009cbfe44132ae95f7d49090bcef7cbdec4d"
+        },
+        {
+          "path": "textures/sn1515.jpg",
+          "size": 4524,
+          "sha256": "c84a5ef013b263af6de83fb07ec9b54f91af68b4b4592c2f1a437d3dbb0f0f29"
+        },
+        {
+          "path": "textures/sn1516.jpg",
+          "size": 4756,
+          "sha256": "e87816cfb81681ffe459c6a1307e1b263e915df6ce87df8d0320256427b8df8d"
+        },
+        {
+          "path": "textures/sn1518.jpg",
+          "size": 6173,
+          "sha256": "99d929996205323469046e85849a8b3da45cf6aa64613b93984658a54d74a48f"
+        },
+        {
+          "path": "textures/sn1519.jpg",
+          "size": 18888,
+          "sha256": "18b944cc05959d7f61bf30283d18fdd4ac22cb086a81d4e2fc5c6bb3c9a6e60c"
+        },
+        {
+          "path": "textures/sn1520.jpg",
+          "size": 4547,
+          "sha256": "3fcd6b9babccfb5b930f64ea81be2c06adcc2be5b39d818ca62702ef4de5f4ff"
+        },
+        {
+          "path": "textures/sn1521.jpg",
+          "size": 4159,
+          "sha256": "bd7523e1dea930deefe416c6fffaf1cdfbffb2810f48bdcc79573e48eddfe7b5"
+        },
+        {
+          "path": "textures/sn1522.jpg",
+          "size": 6381,
+          "sha256": "adb95057db1fb95e335aa91fbcae6eff746be1d81d3ad2a6d2b9c440e7d2498b"
+        },
+        {
+          "path": "textures/sn1523.jpg",
+          "size": 6744,
+          "sha256": "7e9d527e9e61050a370fe9499ff77ddf9e108f615408ba5073839457b8c485f8"
+        },
+        {
+          "path": "textures/sn1525.jpg",
+          "size": 5004,
+          "sha256": "2458bfe1d5106a843ed7456b85a459a56668c89df48c23718fcf79e6dd0d00c4"
+        },
+        {
+          "path": "textures/sn1526.jpg",
+          "size": 16511,
+          "sha256": "9925950a3192b0a507530758698e91cfcf1f0d36438e3e27295d3d5243cc41a8"
+        },
+        {
+          "path": "textures/sn1527.jpg",
+          "size": 19697,
+          "sha256": "c6cf8b1fd6bd3f6e09888a228ca95537fc0a81c2bfced9c66c7e85dcf7b96df4"
+        },
+        {
+          "path": "textures/sn1528.jpg",
+          "size": 4153,
+          "sha256": "7e55db1aaf4a9ff4f9fed95cde071f8e1e15c5144af733a95898d118bd311fa1"
+        },
+        {
+          "path": "textures/sn1529.jpg",
+          "size": 5779,
+          "sha256": "87683dd670872b58e3a4db41e49d33520aae4a28f0bd9bfa72f120898f8d75ce"
+        },
+        {
+          "path": "textures/sn1531.jpg",
+          "size": 6487,
+          "sha256": "f0c91e542c572efa33ddd8569a336804a82e7b24c19af2f1c1290cb9da9264a5"
+        },
+        {
+          "path": "textures/sn1532.jpg",
+          "size": 15921,
+          "sha256": "1e12a3f57a866fdf090cb48f2d30838f7a9a1449bce12a8305fbe3e5575e7dec"
+        },
+        {
+          "path": "textures/sn1533.jpg",
+          "size": 15717,
+          "sha256": "20934f49986a36ea98ed10fe0285899886d9f1f3769be596cacca9b6ab9ab37a"
+        },
+        {
+          "path": "textures/sn1534.jpg",
+          "size": 19271,
+          "sha256": "234d2ae5ea71a3f8a7b975ac88060177023c55eb9c22848eb83c3637452b230c"
+        },
+        {
+          "path": "textures/sn1536.jpg",
+          "size": 21105,
+          "sha256": "638825b1f657a921e2cb50d57fe995054e8c76803fff4caf88eea53b6a7fd139"
+        },
+        {
+          "path": "textures/sn1537.jpg",
+          "size": 10311,
+          "sha256": "e7a7c2e7815f6b07db11af18437c2de3926ad8f0e87da672034c27c460062d5b"
+        },
+        {
+          "path": "textures/sn1538.jpg",
+          "size": 8445,
+          "sha256": "dfc4b5c1ed6453ce3b01f2750a4fbb6d0421878e0a7a9177f78f31b647a446f0"
+        },
+        {
+          "path": "textures/sn1539.jpg",
+          "size": 16719,
+          "sha256": "43ea0cccdf8ca64ec82e451a5d306bdbb2f5fa9682c5850376bcfb253f105e19"
+        },
+        {
+          "path": "textures/sn1540.jpg",
+          "size": 14803,
+          "sha256": "f3710afe1871414605e1cd6d72e20ef299b5bb28f95a50dd705ce373c8366a9c"
+        },
+        {
+          "path": "textures/sn1541.jpg",
+          "size": 26391,
+          "sha256": "7d0a4eb8f269b069169ded0facfa6aa3e811babd42dedd4de8f0615450222b08"
+        },
+        {
+          "path": "textures/sn1543.jpg",
+          "size": 16927,
+          "sha256": "0fdf5abce72d07fbf78cb52ed45cd6d101ad20af0cc1d4d631dd54b76bcb5f5e"
+        },
+        {
+          "path": "textures/sn1544.jpg",
+          "size": 10345,
+          "sha256": "d5b0aeada7d285002896c674cf511276e85e732f0548be5b83f5cc36252898b3"
+        },
+        {
+          "path": "textures/sn1545.jpg",
+          "size": 18433,
+          "sha256": "b832629ac74f6195358a3f7cf418ea854e0da2cc4dbe5cffd9135e0f091a6382"
+        },
+        {
+          "path": "textures/sn1547.jpg",
+          "size": 2596,
+          "sha256": "105a8af8f2216aac23de1c177273efd31ee933d2edd1d49e7392366737706f69"
+        },
+        {
+          "path": "textures/sn1548.jpg",
+          "size": 4748,
+          "sha256": "b5b27ee6fd43864b7452b4e1b550f4da3e4d0a36de2d4087dba6cc4465a7e8c5"
+        },
+        {
+          "path": "textures/sn1549.jpg",
+          "size": 5016,
+          "sha256": "98bbab323347c63cc09b4ed3df6cd30956422dc46a33dc9dd59b8f000907fa8d"
+        },
+        {
+          "path": "textures/sn1550.jpg",
+          "size": 19273,
+          "sha256": "7077e1832908bd133760ef3f0c326df1603f7ebe42726fcf753f069a67369f79"
+        },
+        {
+          "path": "textures/sn1551.jpg",
+          "size": 13597,
+          "sha256": "84bb231769825103165877eaf72ff8f5489a2a7a2237859c48e4c57733143503"
+        },
+        {
+          "path": "textures/sn1552.jpg",
+          "size": 12513,
+          "sha256": "73dbf9b7f948693a6a57a9e00eabe354453ccfa9a04a3bd11d11812c53fb2ee5"
+        },
+        {
+          "path": "textures/sn1553.jpg",
+          "size": 10480,
+          "sha256": "d51730694c5d1fc18b843730e6a223c2d9dbd6ea28146105f1b44a8fc061ce26"
+        },
+        {
+          "path": "textures/sn1554.jpg",
+          "size": 24077,
+          "sha256": "2029fa92bed09a5ca58e1cbabe27e5819553962989da6678c236eea531b29d39"
+        },
+        {
+          "path": "textures/sn1555.jpg",
+          "size": 8060,
+          "sha256": "33e77c31331887680d06cac750f8b5f797901cd9be48cfeafd8633514e51d129"
+        },
+        {
+          "path": "textures/sn1556.jpg",
+          "size": 4732,
+          "sha256": "b18c2f50913ffc7fd515ed9046a283f37fc64a3a099b38676d686eab0646766e"
+        },
+        {
+          "path": "textures/sn1557.jpg",
+          "size": 7978,
+          "sha256": "69c07a0799bef9d3811dfbcb1959f83173ff737c5698251aff0558e527b3d26a"
+        },
+        {
+          "path": "textures/sn1558.jpg",
+          "size": 6423,
+          "sha256": "98ed0145989381141e6f970fdaf08e2b5f0120a15ba6db9ead305cc3d72eab83"
+        },
+        {
+          "path": "textures/sn1559.jpg",
+          "size": 3827,
+          "sha256": "7aa9be4cd0b2b2f1736a5ee690bee20ae24d4561708947610af79a1e59756837"
+        },
+        {
+          "path": "textures/sn1560.jpg",
+          "size": 1829,
+          "sha256": "ab02eea530f68b3d79142f088bcd47951f196c40856f3fa107c77b1af0bfc626"
+        },
+        {
+          "path": "textures/sn1562.jpg",
+          "size": 20057,
+          "sha256": "c9e730db8fb64310d1504b56772d4d1059ccdee2c965fdc7e674ec9878403665"
+        },
+        {
+          "path": "textures/sn1563.jpg",
+          "size": 7317,
+          "sha256": "f22060c41ec72b18f60f5422ce493a331f9b9158ad49ad00c2ce4d7b341cdb9d"
+        },
+        {
+          "path": "textures/sn1564.jpg",
+          "size": 6226,
+          "sha256": "b66a07fe492453c843049de89ed7056979a0fb895189bdd3b98aeecb92511f4e"
+        },
+        {
+          "path": "textures/sn1565.jpg",
+          "size": 14592,
+          "sha256": "ce02c4f8b4dd810bbbd49d8934a53a60ff1aa1e1deb8c0e999b494e23f78ae21"
+        },
+        {
+          "path": "textures/sn1569.jpg",
+          "size": 5423,
+          "sha256": "2df90dd754a90ccc6ee4f78fbf077e6f5c4857267580725823fdbc81ecca400a"
+        },
+        {
+          "path": "textures/sn1570.jpg",
+          "size": 4296,
+          "sha256": "01536100a7f1dd9e3d243b1f24929bfa9e183a7125eece401b36774070f832a3"
+        },
+        {
+          "path": "textures/sn1571.jpg",
+          "size": 7826,
+          "sha256": "331dab1a252e5bdd253698a1861c35ebeed3f4229f4f1cd3b54576d980ba75cf"
+        },
+        {
+          "path": "textures/sn1573.jpg",
+          "size": 4944,
+          "sha256": "3b6b4f37b081efa56b68448abf61135152254fb34e6133d9581bc7a02f2fe017"
+        },
+        {
+          "path": "textures/sn1575.jpg",
+          "size": 4572,
+          "sha256": "0d37d565bc2ecd6e917f51025479cde2969a99f1ce5fa48af7a7fb6a62037e79"
+        },
+        {
+          "path": "textures/sn1576.jpg",
+          "size": 6346,
+          "sha256": "e820b7697fe0e7f9da5eff84534f73c7899bdfd2abed8968ebcc04c948670bba"
+        },
+        {
+          "path": "textures/sn1577.jpg",
+          "size": 12253,
+          "sha256": "cba360c4702976d505826b3943fc8c72efbb0b5974c60c203672bfdb5adea2cb"
+        },
+        {
+          "path": "textures/sn1578.jpg",
+          "size": 2793,
+          "sha256": "a25bda1a2f57e5996e62a6a912b112773282d91cba69ae03eddb8029342fee39"
+        },
+        {
+          "path": "textures/sn1579.jpg",
+          "size": 7247,
+          "sha256": "99fd91d2a6d3e4443c4689173617b75d88fe0ec9f6299a02388ad430c81581b4"
+        },
+        {
+          "path": "textures/sn1580.jpg",
+          "size": 1264,
+          "sha256": "3953577565338c67603fb56ae52b6d99cff559b499c773aeba7d7ff40412a1a9"
+        },
+        {
+          "path": "textures/sn1581.jpg",
+          "size": 2071,
+          "sha256": "ab76b492a40304158fd036fa6297145cb3039d61bbecda10a370b65afb323019"
+        },
+        {
+          "path": "textures/sn1582.jpg",
+          "size": 2257,
+          "sha256": "a072f1e1ff7689d2d134aafd3d270beaa3ccc54afe6ebeb924a00a8537a90139"
+        },
+        {
+          "path": "textures/sn1583.jpg",
+          "size": 4456,
+          "sha256": "47fd10890e016deefe525acbd439643fa9d5deefadd11822d1381d402f445ee4"
+        },
+        {
+          "path": "textures/sn1584.jpg",
+          "size": 873,
+          "sha256": "3298cf3175e3a6e5ea48fa6073b09cc22bc4391f32b4262a3142a6980e5d08ec"
+        },
+        {
+          "path": "textures/sn1585.jpg",
+          "size": 10588,
+          "sha256": "65b00c0f338ed3296afb0e2e873012870b1aad230c714964816bb4a40dc07b9b"
+        },
+        {
+          "path": "textures/sn1586.jpg",
+          "size": 10334,
+          "sha256": "1dbdf924c54bb7cd40aa6f1235f296800b951c8180cb00f10c4c52a376b24d72"
+        },
+        {
+          "path": "textures/sn1587.jpg",
+          "size": 16076,
+          "sha256": "1bd8d403998ee8b50b1e23be9ec9837e3cab581b7c8dbd1f3a833dbc2249bf8d"
         }
       ],
-      "bytes": 19295192,
+      "bytes": 20085988,
       "lighting": "sn15",
       "status": "converted",
       "story": {

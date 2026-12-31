@@ -195,6 +195,7 @@ let arena,
   leafGroup,
   leaves = [],
   motes
+let storyAnimated: { material: T.MeshBasicMaterial; base: string; frames: string[]; last: number }[] = []
 
 function color(value: unknown, fallback: number) {
   if (!Array.isArray(value) || value.length < 3) return new T.Color(fallback)
@@ -296,12 +297,42 @@ export type StorySceneMesh = {
   vertices: number[][]
   uv: number[][]
   indices: number[]
+  materials?: { texture?: string; sequence?: string[]; start: number; count: number }[]
+  resourceBase?: string
+}
+const storyTextureCache = new Map<string, T.Texture>()
+const storyTextureLoader = new T.TextureLoader()
+function storyTexture(base: string | undefined, name: string | undefined) {
+  if (!base || !name) return undefined
+  const key = base + name
+  const cached = storyTextureCache.get(key)
+  if (cached) return cached
+  const target = base + 'textures/' + encodeURIComponent(name)
+  const texture = storyTextureLoader.load(
+    target,
+    (loaded) => {
+      loaded.colorSpace = T.SRGBColorSpace
+      loaded.needsUpdate = true
+    },
+    undefined,
+    () => {
+      storyTextureCache.delete(key)
+    },
+  )
+  texture.colorSpace = T.SRGBColorSpace
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+  storyTextureCache.set(key, texture)
+  return texture
 }
 export function applyStoryScene(mesh: StorySceneMesh | undefined, tint = 0x67747a) {
   storyArena?.removeFromParent()
   storyArena?.geometry.dispose()
-  storyArena?.material.dispose()
+  if (storyArena) {
+    const materials = Array.isArray(storyArena.material) ? storyArena.material : [storyArena.material]
+    for (const material of materials) material.dispose()
+  }
   storyArena = undefined
+  storyAnimated = []
   if (!mesh || mesh.vertices.length < 3 || mesh.indices.length < 3) {
     resetFloor()
     if (arena) arena.visible = true
@@ -313,14 +344,26 @@ export function applyStoryScene(mesh: StorySceneMesh | undefined, tint = 0x67747
     geometry.setAttribute('uv', new T.Float32BufferAttribute(mesh.uv.flat(), 2))
   geometry.setIndex(mesh.indices)
   geometry.computeVertexNormals()
-  storyArena = new T.Mesh(
-    geometry,
-    // The original GMB package does not include browser-ready texture files.
-    // A softly translucent unlit material keeps walls and props readable
-    // under every task lighting profile instead of turning back-facing
-    // polygons into black silhouettes.
-    new T.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.72, side: T.DoubleSide }),
-  )
+  const groups = mesh.materials?.length ? mesh.materials : [{ start: 0, count: mesh.indices.length }]
+  const materials = groups.map((group) => {
+    const map = storyTexture(mesh.resourceBase, group.texture)
+    const material = new T.MeshBasicMaterial({
+      color: map ? 0xffffff : tint,
+      map,
+      side: T.DoubleSide,
+      alphaTest: map ? 0.02 : 0,
+      fog: false,
+    })
+    if (group.sequence?.length && mesh.resourceBase) {
+      storyAnimated.push({ material, base: mesh.resourceBase, frames: group.sequence, last: -1 })
+    }
+    return material
+  })
+  for (let index = 0; index < groups.length; index++) {
+    const group = groups[index]
+    geometry.addGroup(group.start, group.count, index)
+  }
+  storyArena = new T.Mesh(geometry, materials)
   scene.add(storyArena)
   if (arena) arena.visible = false
   setStoryFloor(mesh.vertices, mesh.indices)
@@ -354,6 +397,16 @@ export function render(time, yaw, pitch, menu) {
     last = k
   }
   for (let l of lights) l.quaternion.copy(camera.quaternion)
+  for (const track of storyAnimated) {
+    const frame = Math.floor(time * 12) % track.frames.length
+    if (frame === track.last) continue
+    track.last = frame
+    const map = storyTexture(track.base, track.frames[frame])
+    if (map && track.material.map !== map) {
+      track.material.map = map
+      track.material.needsUpdate = true
+    }
+  }
   const size = menu ? 160 : 410
   for (let i = 0; i < leaves.length; i++) {
     const [u, v, z, s] = leaves[i],

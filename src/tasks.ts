@@ -88,6 +88,8 @@ export type StoryScene = {
   vertices: number[][]
   uv: number[][]
   indices: number[]
+  materials: { texture?: string; sequence?: string[]; start: number; count: number }[]
+  resourceBase: string
 }
 
 const catalog = ((data as any).tasks?.tasks || []) as StoryTask[]
@@ -124,13 +126,19 @@ async function readFile(task: StoryTask, file: TaskFile, store: Cache | undefine
   if (store && !cached) await store.put(target, new Response(bytes))
   return {
     size: bytes.byteLength,
-    bytes: file.path.endsWith('.gmb') || file.path.endsWith('.des') ? bytes : undefined,
+    bytes:
+      file.path.endsWith('.gmb') || file.path.endsWith('.des') || file.path.endsWith('.ifl')
+        ? bytes
+        : undefined,
   }
 }
 
 function rotate(point: number[], q: number[]) {
   const [x, y, z] = point
-  const [qx, qy, qz, qw] = q
+  // Meteor's DES exporter writes quaternions as w, x, y, z.  Treating the
+  // first value as x flips most props 180 degrees around X and makes a level
+  // look like a set of floating slabs.
+  const [qw, qx, qy, qz] = q
   const tx = 2 * (qy * z - qz * y)
   const ty = 2 * (qz * x - qx * z)
   const tz = 2 * (qx * y - qy * x)
@@ -141,7 +149,12 @@ function rotate(point: number[], q: number[]) {
   ]
 }
 
-function parseGmb(raw: ArrayBuffer, description?: ArrayBuffer): StoryScene | undefined {
+function parseGmb(
+  raw: ArrayBuffer,
+  description?: ArrayBuffer,
+  resourceBase = '',
+  sequences: Map<string, string[]> = new Map(),
+): StoryScene | undefined {
   const bytes = new Uint8Array(raw)
   const view = new DataView(raw)
   let at = 0
@@ -164,10 +177,11 @@ function parseGmb(raw: ArrayBuffer, description?: ArrayBuffer): StoryScene | und
   if (new TextDecoder('latin1').decode(bytes.subarray(0, 10)) !== 'GMDL V1.00') return undefined
   at = 10
   const textures = i32()
-  for (let n = 0; n < textures; n++) text()
+  const textureNames = Array.from({ length: textures }, () => text().split(/[\\/]/).pop()!.toLowerCase())
   const materials = i32()
+  const materialTextures: number[] = []
   for (let n = 0; n < materials; n++) {
-    i32()
+    materialTextures.push(i32())
     text()
     at += 1
     text()
@@ -190,7 +204,7 @@ function parseGmb(raw: ArrayBuffer, description?: ArrayBuffer): StoryScene | und
     : []
   const allVertices: number[][] = []
   const allUv: number[][] = []
-  const allIndices: number[] = []
+  const grouped = new Map<number, number[]>()
   for (let object = 0; object < objects; object++) {
     text()
     const vertexCount = i32()
@@ -203,10 +217,10 @@ function parseGmb(raw: ArrayBuffer, description?: ArrayBuffer): StoryScene | und
       at += 4
       uv.push([f32(), f32()])
     }
-    const indices: number[] = []
+    const faces: { material: number; indices: number[] }[] = []
     for (let n = 0; n < faceCount; n++) {
-      i32()
-      indices.push(i32(), i32(), i32())
+      const material = i32()
+      faces.push({ material, indices: [i32(), i32(), i32()] })
       at += 12
     }
     const transform = transforms[object]
@@ -218,9 +232,33 @@ function parseGmb(raw: ArrayBuffer, description?: ArrayBuffer): StoryScene | und
       )
     }
     allUv.push(...uv)
-    allIndices.push(...indices.map((index) => index + offset))
+    for (const face of faces) {
+      const target = grouped.get(face.material) || []
+      target.push(...face.indices.map((index) => index + offset))
+      grouped.set(face.material, target)
+    }
   }
-  return allVertices.length ? { vertices: allVertices, uv: allUv, indices: allIndices } : undefined
+  const allIndices: number[] = []
+  const groupedMaterials: { texture?: string; sequence?: string[]; start: number; count: number }[] = []
+  for (const [material, indices] of grouped) {
+    const start = allIndices.length
+    allIndices.push(...indices)
+    // The original converter uses Python's negative indexing for material
+    // -1, which is the final material slot in several scene GMBs.
+    const materialSlot = material < 0 ? materialTextures.length + material : material
+    const textureIndex = materialTextures[materialSlot]
+    const texture = textureNames[textureIndex]
+    const sequence = texture ? sequences.get(texture) : undefined
+    groupedMaterials.push({
+      texture: sequence?.[0] || texture,
+      sequence,
+      start,
+      count: indices.length,
+    })
+  }
+  return allVertices.length
+    ? { vertices: allVertices, uv: allUv, indices: allIndices, materials: groupedMaterials, resourceBase }
+    : undefined
 }
 
 export function loadStoryTask(id: string, progress?: (loaded: number, total: number) => void) {
@@ -234,14 +272,24 @@ export function loadStoryTask(id: string, progress?: (loaded: number, total: num
     progress?.(0, task.bytes)
     let gmb: ArrayBuffer | undefined
     let description: ArrayBuffer | undefined
+    const sequences = new Map<string, string[]>()
     for (const file of task.files) {
       const result = await readFile(task, file, store)
       loaded += result.size
       if (result.bytes && file.path.endsWith('.gmb')) gmb = result.bytes
       if (result.bytes && file.path.endsWith('.des')) description = result.bytes
+      if (result.bytes && file.path.endsWith('.ifl')) {
+        const name = file.path.split('/').pop()!.toLowerCase()
+        const frames = new TextDecoder('latin1')
+          .decode(new Uint8Array(result.bytes))
+          .split(/\r?\n/)
+          .map((line) => line.trim().toLowerCase())
+          .filter(Boolean)
+        sequences.set(name, frames)
+      }
       progress?.(loaded, task.bytes)
     }
-    const scene = gmb ? parseGmb(gmb, description) : undefined
+    const scene = gmb ? parseGmb(gmb, description, task.resourceBase, sequences) : undefined
     return { task, files: task.files.length, bytes: task.bytes, scene }
   })().catch((error) => {
     jobs.delete(id)
