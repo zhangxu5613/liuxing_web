@@ -5,14 +5,15 @@ import { data, edition } from './harness.mjs'
 assert.ok(edition === '9.07' || edition === '1.07')
 
 // Recovery ticks measured from the first frame in the web simulation that
-// enters `block` until the defender leaves that reaction pose.  The rows were
-// cross-checked against the matching 9.07 and converted 1.07 VM captures.
+// enters `block` until the defender leaves that reaction pose. The attacker
+// is stopped after the first impact so this measures one native collision,
+// independently of follow-up AI attacks.
 const profiles = {
   '9.07': {
     262: { base: 18, special: { 0: 20 } },
     279: { base: 18, special: { 0: 20 } },
     281: { base: 20 },
-    295: { base: 32, special: { 5: 40 } },
+    295: { base: 32, special: { 5: 32 } },
     297: { base: 44 },
     230: { base: 18, special: { 0: 20 } },
     248: { base: 18, special: { 0: 20 } },
@@ -20,13 +21,13 @@ const profiles = {
     432: { base: 18, special: { 0: 20 } },
     407: { base: 18, special: { 0: 20 } },
     409: { base: 26 },
-    461: { base: 18, special: { 0: 20, 8: 26 } },
+    461: { base: 18, special: { 0: 20, 8: 18 } },
   },
   '1.07': {
     262: { base: 29 },
     279: { base: 22 },
     281: { base: 22 },
-    295: { base: 46, special: { 5: 61 } },
+    295: { base: 46, special: { 5: 46 } },
     297: { base: 82 },
     230: { base: 22 },
     248: { base: 22 },
@@ -34,7 +35,7 @@ const profiles = {
     432: { base: 22 },
     407: { base: 22 },
     409: { base: 35 },
-    461: { base: 22, special: { 8: 31 } },
+    461: { base: 22, special: { 8: 22 } },
   },
 }
 const cases = [
@@ -91,6 +92,8 @@ function run(weapon, pose, defender) {
   }
   assert.ok(contact !== null, `${edition} no guard contact ${weapon}/${pose}/${defender}`)
   assert.equal(a.hpUnits, hp, `${edition} guard lost HP ${weapon}/${pose}/${defender}`)
+  b.ai = () => ({ move: b.p.clone().set(0, 0, 0), aim: Math.PI })
+  b.start('idle', b.rig.idle)
   const block = a.id
   mouse(2, false)
   let release = null

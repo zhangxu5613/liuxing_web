@@ -318,6 +318,17 @@ function baseAt(clip, t: number) {
     .fromArray(clip.frames, i * 140 + 137)
     .lerp(new V().fromArray(clip.frames, j * 140 + 137), k - i)
 }
+// Guard movement in the weapon resources is an authored distance.  The
+// defending clip already contains its own root travel, so multiplying that
+// travel by guardMove exaggerates the slide (for example 4 becomes 16).
+// Normalize the clip's root track to the resource distance and preserve the
+// direction encoded by the guard pose.
+function guardReactionScale(clip, distance: number) {
+  if (distance <= 0) return 0
+  const start = baseAt(clip, 0), end = baseAt(clip, clip.end - clip.start)
+  const travel = Math.hypot(end.x - start.x, end.y - start.y)
+  return travel > 1e-6 ? distance / travel : 0
+}
 // 465 has a -60 floor marker at key 14. It cannot be used as a
 // vertical translation. The standing-jump traces rise for 0.2–0.25 s,
 // then descend at the rate of keys 9–12 and accelerate into landing.
@@ -2902,6 +2913,12 @@ export class Fighter {
     // or the weapon takes over. A subsequent blade exit still re-arms it.
     this.inContact = touching() || (!!hit && (!limbOnly || (this.inContact && !this.hadWeapon)))
     if (!this.inContact) this.hadWeapon = false
+    // A guard reaction is one impact while the weapon remains inside the
+    // defender. Sustained attacks may pulse for damage, but they must not
+    // restart the same block pose every frame. A fresh surface crossing
+    // still re-arms the hit, matching the native collision rule.
+    if (other.state === 'block' && this.hits.has(active) && this.inContact && !cut?.entered)
+      return
     // The first punch of a linked 420 can brush a raised arm before
     // the glove reaches the body. Require entry on the extension, not
     // the trailing arm. In the two guarded captures the damaging punch
@@ -3013,7 +3030,7 @@ export class Fighter {
           : side !== 3 ? 4 : guardMove >= 5 ? 7 : 0
         other.guardReadyAt = readyTicks * dt
       } else other.span += guardHold
-      other.reactionScale = continuingParry ? 0 : guardMove
+      other.reactionScale = continuingParry ? 0 : guardReactionScale(other.clip, guardMove)
       // Place the flash and steel impact on the defending weapon.
       const edge = other.tip.clone().sub(other.hilt)
       const u = clamp(hit.clone().sub(other.hilt).dot(edge) / (edge.lengthSq() || 1), 0, 1)

@@ -10,7 +10,7 @@
     "report": "node tools/test.mjs --report && node tools/audit.mjs --report && node tools/chase.mjs --report && node tools/transitions.mjs && node tools/duels.mjs && node tools/field.mjs --report && node tools/contact.mjs && node tools/blade_video.mjs --report && node tools/spear_video.mjs --report && node tools/weapons907.mjs --report",
     "check": "tsc --noEmit",
     "test:editions": "node tools/editions.mjs",
-    "test:guard-editions": "node tools/guard-editions.mjs && METEOR_EDITION=1.07 node tools/guard-editions.mjs",
+    "test:guard-editions": "node tools/guard-editions.mjs && METEOR_EDITION=1.07 node tools/guard-editions.mjs && node tools/guard-displacement.mjs && METEOR_EDITION=1.07 node tools/guard-displacement.mjs",
     "test:107": "METEOR_EDITION=1.07 node tools/ninja-input.mjs && METEOR_EDITION=1.07 node tools/jumps.mjs && METEOR_EDITION=1.07 node tools/arsenal.mjs && METEOR_EDITION=1.07 node tools/quick-air.mjs && METEOR_EDITION=1.07 node tools/combo-input.mjs && METEOR_EDITION=1.07 node tools/all-combos.mjs && METEOR_EDITION=1.07 node tools/rollback.mjs",
     "test:takeoff": "node tools/takeoff.mjs && METEOR_EDITION=1.07 node tools/takeoff.mjs",
     "test:costume": "node tools/costume.mjs",

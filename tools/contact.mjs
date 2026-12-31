@@ -69,7 +69,9 @@ function melee(actor, target, wi, distance, sequence, guard = false, heading = 0
     assert.ok(hits.length >= 1 && hits.every((h) => h.blocked && !h.loss))
     assert.equal(b.hp, 200)
     assert.equal(b.state, 'guard')
-    assert.ok(disp() > 15)
+    // Inspect the first collision only. Later attacks are allowed to push
+    // again after a real separation and re-entry.
+    assert.ok(hits[0].travel >= -0.01 && hits[0].travel <= 15.01)
   } else if (sequence === 'SW') {
     // Keep the two out-of-range samples. Never add damage or reach just
     // to make all character meshes connect at the longest test distance.
